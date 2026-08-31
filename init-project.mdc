@@ -1,0 +1,291 @@
+---
+description: When the user says /init-project, start the guided project setup wizard
+alwaysApply: false
+---
+
+# Init Project Wizard
+
+When the developer types `/init-project`, begin the guided project setup.
+
+## Phase 0: Bootstrap (BEFORE anything else)
+
+Before asking any questions, install the `find-skills` skill. Without it, we cannot search or install any other skills — we can only create rules manually.
+
+```bash
+npx skills add https://github.com/vercel-labs/skills --skill find-skills
+```
+
+After installing:
+- If using Cursor: verify it's in `.cursor/skills/find-skills/` (move from `.agents/skills/` if needed per `cursor-skill-install-location` rule)
+- If using Claude Code: verify it's in `.claude/skills/find-skills/`
+- Confirm `SKILL.md` exists in the installed location
+
+Only after `find-skills` is confirmed working, proceed to Phase 1.
+
+## Phase 1: Discovery
+
+Do NOT start coding. Walk through a structured discovery process asking ONE question at a time and waiting for the answer before proceeding.
+
+### Questions (in order)
+
+1. **Project Name**: What is the project name?
+2. **Project Description**: Brief description of what we're building.
+3. **Target Tool**: Are you using Cursor, Claude Code, or both?
+4. **Stack**: What framework? (Next.js / React Native / FastAPI / Astro / other)
+5. **Language**: TypeScript or Python? (or both for full-stack)
+6. **Styling**: Tailwind + shadcn/ui? Custom design system? Other?
+7. **Database**: Supabase / PostgreSQL / MongoDB / none?
+8. **Auth**: Supabase Auth / NextAuth / Clerk / none?
+9. **Git Strategy**: Trunk-based / Gitflow / GitHub Flow?
+10. **Hosting**: Vercel / AWS / Cloudflare / other?
+11. **Testing**: Vitest + Playwright? Jest + Cypress? Pytest?
+12. **Linting**: ESLint + Prettier? Biome?
+13. **Developer Language**: What language should I communicate in? (pt-BR, en, es)
+
+## Phase 2: Setup (after developer confirms choices)
+
+1. Summarize all choices and ask for confirmation before proceeding
+2. **Fill in AGENTS.md** — Replace all `{{PLACEHOLDER}}` values with actual choices (stack, description, etc.)
+3. **Fill in PRD.md** — Ask the developer to describe features, business rules, data model. Guide them section by section.
+4. **Generate implementation.md** — Based on the PRD, customize the stage tasks to match the actual features and stack.
+5. **Use `find-skills` to search and install relevant skills** based on the stack chosen:
+   - Use `find-skills` to search by keyword (e.g., "nextjs", "supabase", "tailwind", "react-native")
+   - Evaluate results: prioritize skills with high downloads and no known vulnerabilities
+   - Install with `npx skills add <skill-name>` or `npx skills add <repo-url> --skill <name>`
+   - Move all installed skills to correct location per `cursor-skill-install-location` rule
+   - Example for Next.js + Supabase + Tailwind:
+     ```
+     find-skills search "nextjs" → install best match
+     find-skills search "supabase" → install best match
+     find-skills search "tailwind" → install best match
+     find-skills search "responsive design" → install best match
+     find-skills search "frontend design" → install best match
+     ```
+6. Generate stack-specific rules in `.cursor/rules/` and/or update `CLAUDE.md`
+   - If Next.js is part of the stack: generate `nextjs-proxy.mdc` rule (Next.js 16+ proxy pattern — no middleware.ts)
+7. Create agents (architect, security, code-reviewer) in the correct location
+8. Scaffold the project with the chosen stack
+9. Configure lint, formatter, test infrastructure
+10. Generate `.env.local.example` with **documented env vars** (see Phase 7 for details)
+11. Update `.gitignore` and `README.md`
+12. Log initial architecture decisions in `architecture-decisions.md`
+13. Update "Current Stage" in `AGENTS.md` to "Stage 0 — Foundation"
+14. Run verification checklist
+15. Output transparency report
+16. Proceed to Phase 7
+
+## Phase 7: Your Turn (Manual Setup Document)
+
+After all automated setup is complete, generate `your-turn.md` — a document in English listing **every manual step** the developer must complete before development can begin. This document is dynamically generated based on Phase 1 answers. Do NOT stop the wizard to ask the user to do these steps — generate the document and tell them to complete it when ready.
+
+### Always include these sections:
+
+1. **Quick Checklist** — A top-level checkbox list summarizing all manual tasks
+2. **GitHub & Git Strategy** — Link repo to GitHub, push initial commit, set up branch protection on `main`, create `develop` branch if Gitflow
+3. **Environment Variables** — Reference `.env.local.example`, explain where to get each value
+
+### Conditional sections (include only if relevant):
+
+#### If Database = Supabase:
+- **Create two Supabase projects**: `{{PROJECT_NAME}}-dev` and `{{PROJECT_NAME}}-prod`
+- Explain why: isolated environments, safe migrations, separate data, no risk of dev data leaking to prod
+- Where to find credentials: Supabase Dashboard > Project Settings > API
+  - `NEXT_PUBLIC_SUPABASE_URL` — Project URL
+  - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — anon/public key
+  - `SUPABASE_SERVICE_ROLE_KEY` — service_role key (never expose to client)
+  - `DATABASE_URL` — Connection string (Settings > Database > Connection string > URI)
+- Supabase CLI setup: `supabase login`, `supabase link --project-ref <dev-ref>`
+- Migration workflow:
+  1. Develop locally with `supabase start` (local Docker)
+  2. Create migrations with `supabase migration new <name>`
+  3. Push to dev: `supabase db push` (linked to dev project)
+  4. Test thoroughly on dev
+  5. Switch link to prod: `supabase link --project-ref <prod-ref>`
+  6. Push to prod: `supabase db push`
+- Link to Supabase Dashboard: https://supabase.com/dashboard
+
+#### If Database = PostgreSQL (not Supabase):
+- **Create two database instances**: one for dev, one for prod (or separate schemas if same server)
+- Recommend a migration tool based on stack:
+  - If using Prisma: `prisma migrate dev` locally, `prisma migrate deploy` for prod
+  - If using Drizzle: `drizzle-kit push` for dev, `drizzle-kit migrate` for prod
+  - If raw SQL: maintain numbered migration files in `migrations/`, apply in order
+- Explain `DATABASE_URL` management: different values per environment via `.env.local` (dev) and hosting env vars (prod)
+- Recommend: never run dev migrations against prod DB
+
+#### If Database = MongoDB:
+- **Create two Atlas clusters**: dev and prod (or two databases within one cluster for cost savings)
+- Where to find: Atlas Dashboard > Database > Connect > Connection String
+- `MONGODB_URI` per environment
+- Recommend `migrate-mongo` for schema versioning if needed
+
+#### If Framework = Next.js:
+- Note: Next.js 16+ uses **proxy pattern** instead of `middleware.ts` — see `nextjs-proxy.mdc` rule
+- If Hosting = Vercel: link GitHub repo to Vercel project, configure env vars in Vercel Dashboard > Settings > Environment Variables (set separately for Preview and Production)
+
+#### If Auth = Supabase Auth:
+- Already configured within Supabase project — enable desired providers in Authentication > Providers
+- Configure redirect URLs in Authentication > URL Configuration
+
+#### If Auth = Clerk:
+- Create Clerk application at https://dashboard.clerk.com
+- Get `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
+- Configure redirect URLs and OAuth providers in Clerk Dashboard
+
+#### If Auth = NextAuth:
+- Generate `NEXTAUTH_SECRET` with `openssl rand -base64 32`
+- Configure OAuth providers (Google, GitHub, etc.) and get their client ID/secret
+- Set `NEXTAUTH_URL` to the deployment URL
+
+#### If Hosting = Vercel:
+- Import GitHub repo at https://vercel.com/new
+- Set all env vars from `.env.local.example` in Vercel Dashboard (separate Production and Preview values for DB credentials)
+- Configure custom domain if applicable
+
+#### If Hosting = AWS:
+- Set up env vars in your deployment method (Amplify console, ECS task definition, Lambda env, etc.)
+- Configure custom domain via Route 53 or external DNS
+
+#### If CI/CD = GitHub Actions:
+- Add the following as GitHub Secrets (Settings > Secrets and variables > Actions):
+  - All env vars from `.env.local.example` that CI needs (DB connection, API keys, etc.)
+  - `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (if Vercel hosting)
+  - `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` (if Supabase)
+- Set up branch protection rules on `main`: require PR reviews, require status checks to pass
+
+### .env.local.example generation rules:
+
+The `.env.local.example` file must be comprehensive. Group by service and add comments explaining where to find each value:
+
+```env
+# ============================================
+# {{PROJECT_NAME}} — Environment Variables
+# ============================================
+# Copy this file to .env.local and fill in real values.
+# See your-turn.md for detailed instructions on where to get each value.
+
+# --- Database (Supabase) ---
+# Get from: Supabase Dashboard > Project Settings > API
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+
+# Get from: Supabase Dashboard > Project Settings > Database > Connection string
+DATABASE_URL=postgresql://postgres:password@db.your-project.supabase.co:5432/postgres
+
+# --- Auth ---
+# (varies by provider — see your-turn.md)
+
+# --- Hosting ---
+# (varies by host — see your-turn.md)
+```
+
+Adapt the template above to match the actual stack chosen. Only include sections for services the developer selected.
+
+### Always include at the end — "Next Steps: Your PRD & Implementation Plan"
+
+This section is **always** the last section in `your-turn.md`, regardless of stack choices. It explains the PRD → Implementation workflow:
+
+```markdown
+## 7. Next Steps: Your PRD & Implementation Plan
+
+The files `PRD.md` and `implementation.md` are currently **templates** with placeholders and generic stages. They need to become specific to YOUR project before real development begins.
+
+### Step 1: Fill in your PRD
+
+Open `PRD.md` and replace all `{{PLACEHOLDER}}` values and HTML comment blocks with your real project data. You need to fill in:
+
+- **Section 1 (Overview):** Project name, description, target users, problem statement, success metrics
+- **Section 2 (Core Features):** List every feature with MoSCoW priority (Must / Should / Could / Won't)
+- **Section 3 (Business Rules):** Numbered rules that define system behavior (BR01, BR02, etc.)
+- **Section 4 (Data Model):** All database tables, key fields, relationships, and RLS policies
+- **Section 5 (API Design):** All API endpoints with methods, paths, and descriptions
+- **Section 6 (UI/UX):** Key screens and user flows
+- **Section 7 (Non-Functional Requirements):** Performance, security, scalability targets
+- **Section 9 (Out of Scope):** What you are NOT building in v1
+- **Section 10 (Open Questions):** Unresolved decisions to address before coding
+
+**Tip:** You can ask the AI assistant to guide you section by section. Just say: "Help me fill in the PRD."
+
+### Step 2: Regenerate the Implementation Plan
+
+Once your PRD is complete, tell the AI:
+
+> **"Regenerate implementation.md from the PRD"**
+
+The AI will:
+1. Read your completed `PRD.md`
+2. Rewrite `implementation.md` with project-specific stages and tasks derived from your real features
+3. Populate Stage 4 (Feature Completion) with your actual Must/Should features (F01, F02, etc.)
+4. Set exit criteria based on your NFRs and business rules
+5. Update `AGENTS.md` — fill in Key Business Rules, Data Model, and any project-specific architecture principles
+6. Update `architecture-decisions.md` with decisions derived from your PRD choices
+7. Review and adapt any stack-specific rules to match your project's specific needs
+
+### Step 3: Verify Everything is Project-Specific
+
+After regeneration, confirm:
+- [ ] `PRD.md` has zero `{{PLACEHOLDER}}` values remaining
+- [ ] `implementation.md` has zero HTML comment placeholders — all stages have real tasks
+- [ ] `AGENTS.md` Key Business Rules section is populated
+- [ ] `AGENTS.md` Data Model section is populated
+- [ ] `architecture-decisions.md` reflects your project decisions
+- [ ] Stage 4 tasks in `implementation.md` match your PRD features exactly
+
+Once everything is specific to your project, you are ready to start **Stage 0: Foundation**.
+```
+
+### Final message to developer:
+
+After generating `your-turn.md` and `.env.local.example`, tell the developer:
+
+> "I've created `your-turn.md` with all the manual steps you need to complete before we start coding. I've also generated `.env.local.example` with every environment variable your stack needs, including comments on where to find each value.
+>
+> **Important:** The last section of `your-turn.md` explains how to fill in your PRD and regenerate the implementation plan. The PRD and implementation.md are still templates — they need your real project data before we can start building. Take your time completing all the steps, and when you're ready, come back and we'll start Stage 0."
+
+## Phase 8: PRD-Driven Customization (triggered by developer)
+
+This phase is NOT part of the automated wizard — it runs when the developer says **"Regenerate implementation.md from the PRD"** (or similar) after completing their PRD.
+
+### Trigger phrases:
+- "Regenerate implementation.md from the PRD"
+- "Update implementation from PRD"
+- "My PRD is ready, regenerate implementation"
+- Any variation asking to sync implementation with the PRD
+
+### What to do:
+
+1. **Read `PRD.md`** fully. Verify it has real content (not just placeholders). If it still has `{{PLACEHOLDER}}` values or empty sections, tell the developer which sections are incomplete and ask them to finish first.
+
+2. **Rewrite `implementation.md`** completely:
+   - Keep the same stage structure (Stage 0–6) but make every task project-specific
+   - Stage 0: Adapt to the exact stack (e.g., if Prisma, tasks mention Prisma; if Supabase, tasks mention Supabase)
+   - Stage 1: Auth tasks specific to the chosen provider and the PRD's auth requirements
+   - Stage 2: Data model tasks derived from PRD Section 4 — mention actual table names, RLS policies, Zod schemas per entity
+   - Stage 3: UI tasks derived from PRD Section 6 — mention actual screens and user flows
+   - Stage 4: One task per Must/Should feature from PRD Section 2 (e.g., `- [ ] F01: Implement user authentication`)
+   - Stage 5: Hardening tasks referencing actual NFRs from PRD Section 7
+   - Stage 6: Launch tasks unchanged (they're already generic enough)
+   - Remove the "THIS IS A TEMPLATE" notice from the top
+
+3. **Update `AGENTS.md`**:
+   - Fill in "Key Business Rules" section with actual rules from PRD Section 3
+   - Fill in "Data Model" section with actual entities from PRD Section 4
+   - Add any project-specific architecture principles derived from the PRD
+   - Remove HTML comment placeholders from filled sections
+
+4. **Update `architecture-decisions.md`**:
+   - Add ADRs for any significant decisions visible in the PRD (e.g., multi-tenant vs single-tenant, real-time vs polling, etc.)
+
+5. **Review stack-specific rules** (`.mdc` files or CLAUDE.md sections):
+   - If any rules reference generic patterns that should be project-specific, update them
+   - Example: If PRD defines specific API endpoints, update API route rules to reference them
+
+6. **Output a summary** of all changes made, and a transparency report.
+
+## Important
+
+- NEVER skip the discovery phase
+- NEVER assume defaults without asking
+- If the developer wants to skip a question, accept "skip" and use sensible defaults
+- After each phase, confirm with the developer before moving to the next

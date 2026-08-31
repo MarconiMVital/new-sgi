@@ -1,0 +1,21 @@
+---
+description: Normalize installed skills to .cursor/skills and remove project .agents duplicates
+alwaysApply: true
+---
+
+# Cursor Skill Install Location
+
+When installing skills for this project, always standardize the final location.
+
+## Required Flow
+
+1. Install with `npx skills add ...` as requested.
+2. If installed under `.agents/skills/<skill-name>`, copy it to `.cursor/skills/<skill-name>`.
+3. Verify `.cursor/skills/<skill-name>` exists and contains `SKILL.md`.
+4. Remove `.agents/skills/<skill-name>` in the project after a successful copy.
+
+## Important Notes
+
+- Keep only one project-local copy in `.cursor/skills/<skill-name>` to avoid ambiguity.
+- Do not delete any source folder until the destination is verified.
+- If install fails due to private repository/authentication, request/handle auth first; if a local trusted copy already exists, use it as fallback.

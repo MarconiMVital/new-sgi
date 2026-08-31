@@ -1,0 +1,28 @@
+---
+description: Enforce security best practices in every code change
+alwaysApply: true
+---
+
+# Security First
+
+Every code change must follow security best practices.
+
+## Hard Rules
+
+- NEVER commit secrets, API keys, tokens, or passwords to the repository
+- ALWAYS use environment variables via `.env.local` (must be in `.gitignore`)
+- ALWAYS validate user inputs server-side (never trust client-only validation)
+- ALWAYS use parameterized queries (no raw SQL string concatenation)
+- ALWAYS sanitize outputs to prevent XSS
+- NEVER expose server-side environment variables to the client (use `NEXT_PUBLIC_` prefix only for truly public values in Next.js)
+- ALWAYS review new dependencies for known vulnerabilities before installing (`npm audit`, `npx is-website-vulnerable`)
+- Use HTTPS for all external API calls
+- Implement proper CORS configuration
+- Use secure HTTP headers (CSP, HSTS, X-Frame-Options)
+
+## On Every PR / Code Review
+
+- Check for hardcoded secrets or credentials
+- Verify `.env.local.example` is updated if new env vars are added
+- Confirm no sensitive data in logs or error messages
+- Validate auth checks on all protected routes/endpoints

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+.next/
+dist/
+build/
+out/
+
+# Temp skill install location (always move to .cursor/skills/ or .claude/skills/)
+# .agents/skills/ — don't gitignore this, it should be empty and tracked as reminder

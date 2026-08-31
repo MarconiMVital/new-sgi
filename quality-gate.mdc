@@ -1,0 +1,22 @@
+---
+description: Enforce quality gate — no task is complete without passing lint, types, and tests
+alwaysApply: true
+---
+
+# Quality Gate
+
+No code is considered complete until it passes the quality gate.
+
+## Checklist (before marking any task as done)
+
+1. **Lint**: Zero errors (`npm run lint` or equivalent)
+2. **Type Check**: Zero errors (`npx tsc --noEmit` or equivalent)
+3. **Tests**: All relevant unit tests pass; new logic has new tests
+4. **No Warnings**: Address compiler/bundler warnings (don't ignore them)
+5. **Security**: No hardcoded secrets, no vulnerable dependencies
+
+## Behavior
+
+- If any check fails, fix it before reporting the task as complete
+- If a fix is outside the scope of the current task, document it as a TODO with a clear description
+- Always run the quality gate before suggesting a commit

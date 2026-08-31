@@ -1,0 +1,74 @@
+---
+description: Next.js 16+ uses proxy pattern instead of middleware.ts for auth and redirects
+alwaysApply: true
+---
+
+# Next.js 16+ — Proxy Pattern (No middleware.ts)
+
+Starting with Next.js 16, `middleware.ts` is **not compatible** with the new architecture. Use the proxy pattern instead for auth checks, redirects, and request interception.
+
+## Hard Rules
+
+- **NEVER** create or use `middleware.ts` / `middleware.js` in the project root
+- **NEVER** rely on `NextResponse.redirect()` or `NextResponse.rewrite()` inside middleware
+- **ALWAYS** use one of the approved proxy patterns below
+
+## Approved Patterns
+
+### 1. Auth via Server Components (preferred)
+
+Check auth state directly in Server Components or layouts:
+
+```tsx
+// app/(protected)/layout.tsx
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth";
+
+export default async function ProtectedLayout({ children }) {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  return <>{children}</>;
+}
+```
+
+### 2. API Route Proxy
+
+For request interception, use API route handlers as a proxy layer:
+
+```tsx
+// app/api/proxy/[...path]/route.ts
+import { NextRequest, NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+
+export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // proxy logic here
+}
+```
+
+### 3. next.config.ts Rewrites
+
+For simple URL mapping, use `rewrites` in `next.config.ts`:
+
+```ts
+// next.config.ts
+const nextConfig = {
+  async rewrites() {
+    return [
+      { source: "/api/external/:path*", destination: "https://api.example.com/:path*" },
+    ];
+  },
+};
+export default nextConfig;
+```
+
+## Why?
+
+Next.js 16 introduced a new rendering pipeline that is incompatible with the legacy middleware execution model. The middleware API may still exist but produces unpredictable behavior with the new Partial Prerendering (PPR) and streaming architecture. The proxy pattern is the officially recommended approach.
+
+## On Every PR / Code Review
+
+- Reject any PR that introduces `middleware.ts` or `middleware.js`
+- Verify auth checks use Server Component layout pattern or API route proxy
+- Confirm no imports from `next/middleware` or usage of `NextMiddleware` type
