@@ -1,7 +1,7 @@
 # lowcode-starter — AI-Assisted Development Starter Kit
 
 > Maintained by lowcode.agency
-> Compatible with: Cursor, Claude Code
+> Compatible with: Cursor, Claude Code, Codex (see `AGENTS.md` for Codex entry)
 
 ## Purpose
 
@@ -17,10 +17,10 @@ linting, and more — then installs the correct skills, rules, and agents automa
 ### 1. Skill Installation Location (Cursor)
 When installing skills via `npx skills add ...`:
 - Skills get installed to `.agents/skills/<skill-name>` by default
-- This is the WRONG location for Cursor
+- This is the repository skill location for Codex, not the Cursor-specific destination
 - Always copy installed skills to `.cursor/skills/<skill-name>`
 - Verify `.cursor/skills/<skill-name>/SKILL.md` exists
-- Remove `.agents/skills/<skill-name>` after successful copy
+- Remove a source copy only if it is temporary and not used by Codex; preserve tracked skills
 - For Claude Code: skills stay in `.claude/skills/` (no move needed)
 
 ### 2. Transparency Report
@@ -57,21 +57,11 @@ Agents/Subagents used: [list or "none"]
 
 ## Init-Project Wizard (`/init-project`)
 
-When the developer says `/init-project`, start the guided setup wizard.
+When the developer says `/init-project`, read the root `init-project.mdc` and run that wizard. It is the source of truth for discovery, confirmation, and multi-tool setup. The abbreviated notes below are secondary and do not authorize commands before confirmation.
 
-### Phase 0: Bootstrap (BEFORE anything else)
+### Phase 0: Bootstrap
 
-Install the `find-skills` skill first. Without it, we cannot search or install other skills.
-
-```bash
-npx skills add https://github.com/vercel-labs/skills --skill find-skills
-```
-
-- If Cursor: move from `.agents/skills/find-skills/` → `.cursor/skills/find-skills/`
-- If Claude Code: ensure it's in `.claude/skills/find-skills/`
-- Verify `SKILL.md` exists in the final location
-
-Only proceed after `find-skills` is confirmed working.
+Follow the read-only preflight in `init-project.mdc`. Defer skill installation and scaffolding until the developer approves the plan.
 
 ### Phase 1: Discovery (ask these questions one at a time)
 
@@ -112,6 +102,7 @@ npx skills add <skill-name>
 **After installing each skill:**
 - If target is Cursor: move from `.agents/skills/` → `.cursor/skills/`
 - If target is Claude Code: ensure they're in `.claude/skills/`
+- If target includes Codex: keep `.agents/skills/<skill-name>/SKILL.md`
 - Verify SKILL.md is present
 
 ### Phase 3: Rules Generation

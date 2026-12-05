@@ -2,6 +2,10 @@
 
 > These instructions apply to any AI agent (Cursor, Codex, Claude Code, etc.) working on this codebase.
 
+## Project initialization
+
+In Codex, use `$init-project` after opening this checkout, or send `Run init-project.mdc in Codex.` If the user explicitly asks to run `/init-project` in a chat that passes that text through, handle it the same way. Read root `init-project.mdc` in full and follow its guided discovery and confirmation steps. Do not start the wizard merely because this file is loaded. The wizard's no-write discovery takes precedence over the quality checklist until there is a confirmed scaffold.
+
 ## Project Context
 
 {{PROJECT_DESCRIPTION}}

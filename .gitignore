@@ -24,5 +24,4 @@ dist/
 build/
 out/
 
-# Temp skill install location (always move to .cursor/skills/ or .claude/skills/)
-# .agents/skills/ — don't gitignore this, it should be empty and tracked as reminder
+# Keep the repository-scoped Codex skills in .agents/skills/ tracked.

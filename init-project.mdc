@@ -5,22 +5,11 @@ alwaysApply: false
 
 # Init Project Wizard
 
-When the developer types `/init-project`, begin the guided project setup.
+Run this wizard only when the developer asks to initialize the project, such as by typing `/init-project`, invoking Codex's `$init-project` skill, or asking to run this file in chat. Reading or mentioning this file in another task is not a trigger.
 
-## Phase 0: Bootstrap (BEFORE anything else)
+## Phase 0: Bootstrap
 
-Before asking any questions, install the `find-skills` skill. Without it, we cannot search or install any other skills — we can only create rules manually.
-
-```bash
-npx skills add https://github.com/vercel-labs/skills --skill find-skills
-```
-
-After installing:
-- If using Cursor: verify it's in `.cursor/skills/find-skills/` (move from `.agents/skills/` if needed per `cursor-skill-install-location` rule)
-- If using Claude Code: verify it's in `.claude/skills/find-skills/`
-- Confirm `SKILL.md` exists in the installed location
-
-Only after `find-skills` is confirmed working, proceed to Phase 1.
+Locate the repository root and read `AGENTS.md`. Inspect the current checkout without changing it; if a project or prior setup exists, preserve it and ask before overwriting any non-template file. Do not install skills or run scaffolding until the developer confirms the plan in Phase 2.
 
 ## Phase 1: Discovery
 
@@ -30,7 +19,7 @@ Do NOT start coding. Walk through a structured discovery process asking ONE ques
 
 1. **Project Name**: What is the project name?
 2. **Project Description**: Brief description of what we're building.
-3. **Target Tool**: Are you using Cursor, Claude Code, or both?
+3. **Target Tool**: Which tools should this project support: Cursor, Claude Code, Codex, or any combination?
 4. **Stack**: What framework? (Next.js / React Native / FastAPI / Astro / other)
 5. **Language**: TypeScript or Python? (or both for full-stack)
 6. **Styling**: Tailwind + shadcn/ui? Custom design system? Other?
@@ -48,29 +37,24 @@ Do NOT start coding. Walk through a structured discovery process asking ONE ques
 2. **Fill in AGENTS.md** — Replace all `{{PLACEHOLDER}}` values with actual choices (stack, description, etc.)
 3. **Fill in PRD.md** — Ask the developer to describe features, business rules, data model. Guide them section by section.
 4. **Generate implementation.md** — Based on the PRD, customize the stage tasks to match the actual features and stack.
-5. **Use `find-skills` to search and install relevant skills** based on the stack chosen:
+5. **Discover and install relevant skills** based on the stack chosen:
+   - Look for an existing `find-skills/SKILL.md` in the confirmed tools' project directories. If needed and package/network access is available, use `npx skills add https://github.com/vercel-labs/skills --skill find-skills` after plan confirmation and review the installed instructions. Follow the skill instructions; do not assume `find-skills` is a shell executable.
+   - If discovery or installation is unavailable, record it in `your-turn.md` and continue the scaffold with hand-written rules; never report a blocked install as complete.
    - Use `find-skills` to search by keyword (e.g., "nextjs", "supabase", "tailwind", "react-native")
    - Evaluate results: prioritize skills with high downloads and no known vulnerabilities
    - Install with `npx skills add <skill-name>` or `npx skills add <repo-url> --skill <name>`
-   - Move all installed skills to correct location per `cursor-skill-install-location` rule
-   - Example for Next.js + Supabase + Tailwind:
-     ```
-     find-skills search "nextjs" → install best match
-     find-skills search "supabase" → install best match
-     find-skills search "tailwind" → install best match
-     find-skills search "responsive design" → install best match
-     find-skills search "frontend design" → install best match
-     ```
-6. Generate stack-specific rules in `.cursor/rules/` and/or update `CLAUDE.md`
-   - If Next.js is part of the stack: generate `nextjs-proxy.mdc` rule (Next.js 16+ proxy pattern — no middleware.ts)
-7. Create agents (architect, security, code-reviewer) in the correct location
+   - Final repository paths: Cursor `.cursor/skills/<name>/SKILL.md`; Claude Code `.claude/skills/<name>/SKILL.md`; Codex `.agents/skills/<name>/SKILL.md`. Copy to all selected targets, verify each destination, and preserve existing tracked skill files, including Codex's `init-project` skill. Do not remove a source copy used by another selected tool.
+   - For example, with Next.js, Supabase, and Tailwind, search for `nextjs`, `supabase`, `tailwind`, and the project’s design requirements before picking skills.
+6. Generate stack-specific rules for each selected tool: Cursor rules under `.cursor/rules/`, Claude Code rules in `CLAUDE.md`, and Codex instructions in root `AGENTS.md` (or scoped `AGENTS.md` where needed). Preserve the repository's wizard entry instructions when updating `AGENTS.md`. Codex does not auto-load Cursor `.mdc` rules.
+   - If Next.js is selected, keep the existing Next.js version guidance in the target tool's rules; for Cursor, use `nextjs-proxy.mdc`.
+7. Create the architect, security, and code-reviewer roles for each selected tool: Cursor `.cursor/rules/agent-*.mdc`, Claude Code `.claude/agents/*.md`, and Codex `.codex/agents/*.toml`. Each Codex TOML file needs `name`, `description`, and `developer_instructions`. Validate the TOML and keep role permissions within project and session policy; defining a role does not start it.
 8. Scaffold the project with the chosen stack
 9. Configure lint, formatter, test infrastructure
 10. Generate `.env.local.example` with **documented env vars** (see Phase 7 for details)
 11. Update `.gitignore` and `README.md`
 12. Log initial architecture decisions in `architecture-decisions.md`
 13. Update "Current Stage" in `AGENTS.md` to "Stage 0 — Foundation"
-14. Run verification checklist
+14. Run verification checklist. Check that each selected tool's skill, rules, and agent files are in its expected paths. For Codex, validate the local `SKILL.md` manifest and its reference to this file, confirm `AGENTS.md` still routes explicit requests, and parse all generated agent TOML. Run configured project checks and report anything that could not run.
 15. Output transparency report
 16. Proceed to Phase 7
 
@@ -277,7 +261,7 @@ This phase is NOT part of the automated wizard — it runs when the developer sa
 4. **Update `architecture-decisions.md`**:
    - Add ADRs for any significant decisions visible in the PRD (e.g., multi-tenant vs single-tenant, real-time vs polling, etc.)
 
-5. **Review stack-specific rules** (`.mdc` files or CLAUDE.md sections):
+5. **Review stack-specific rules** (Cursor `.mdc` files, `CLAUDE.md`, or Codex `AGENTS.md` sections):
    - If any rules reference generic patterns that should be project-specific, update them
    - Example: If PRD defines specific API endpoints, update API route rules to reference them
 

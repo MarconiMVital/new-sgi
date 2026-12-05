@@ -4,7 +4,7 @@
 
 ## What is this?
 
-A ready-to-clone starter kit that sets up your project with AI-assisted development best practices from day one. Compatible with **Cursor** and **Claude Code**.
+A ready-to-clone starter kit that sets up your project with AI-assisted development best practices from day one. Compatible with **Cursor**, **Claude Code**, and **Codex**.
 
 ## Quick Start
 
@@ -13,15 +13,11 @@ A ready-to-clone starter kit that sets up your project with AI-assisted developm
 git clone https://github.com/LowCode-Agency/lca_ai_starter_kit.git my-project
 cd my-project
 
-# Remove the starter kit's git history and start fresh
-rm -rf .git
-git init
-
-# Open in Cursor or Claude Code, then type:
-/init-project
 ```
 
-The AI wizard will walk you through configuring your entire project.
+If you already have a project checkout, open it instead of cloning over it. In **Cursor** or **Claude Code**, start with `/init-project`. In **Codex**, open the repository and send `Run init-project.mdc in Codex.`, or invoke the repository skill `$init-project`. The Codex skill reads the same root wizard; importing a Cursor rule as a native Codex slash command is not required.
+
+The wizard asks for your choices before installing skills or scaffolding the project.
 
 ## What's included?
 
@@ -49,6 +45,7 @@ Created during setup based on your project needs:
 
 - **Cursor** — Rules in `.cursor/rules/`, skills in `.cursor/skills/`
 - **Claude Code** — Rules in `CLAUDE.md`, skills in `.claude/skills/`, agents in `.claude/agents/`
+- **Codex** — Rules in `AGENTS.md`, skills in `.agents/skills/`, custom agents in `.codex/agents/`
 
 ## Philosophy
 
