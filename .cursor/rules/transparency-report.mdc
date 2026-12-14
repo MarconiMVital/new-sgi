@@ -1,0 +1,32 @@
+---
+description: Always report which rules, skills, and agents were active or used at the end of every task
+alwaysApply: true
+---
+
+# Transparency Report
+
+At the end of every completed task, feature, or request, include a brief report listing which rules, skills, and agents were active or used. No explanation needed — just the names.
+
+## Format
+
+```
+Rules applied: [list]
+Skills used: [list or "none"]
+Agents/Subagents used: [list or "none"]
+```
+
+## Examples
+
+After implementing a feature:
+```
+Rules applied: project-context, nextjs-frontend, security-first, quality-gate, atomic-commits, plan-execute-verify, english-only
+Skills used: frontend-design
+Agents/Subagents used: none
+```
+
+After a simple config change:
+```
+Rules applied: project-context, english-only
+Skills used: none
+Agents/Subagents used: none
+```
