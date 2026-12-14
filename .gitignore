@@ -25,3 +25,25 @@ build/
 out/
 
 # Keep the repository-scoped Codex skills in .agents/skills/ tracked.
+# O pacote extraído é uma cópia de instalação. Codex e Cursor usam as cópias versionadas.
+/codex-sdd-skills/
+
+# Apenas o modelo comentado pode entrar no controle de versão
+.env.*
+!.env.local.example
+*.pem
+*.key
+.vercel/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.husky/_/
+supabase/.temp/
+supabase/.branches/
+supabase/functions/node_modules/
+artifacts/
+*.log
