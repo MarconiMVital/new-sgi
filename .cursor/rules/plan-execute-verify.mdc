@@ -1,0 +1,34 @@
+---
+description: Always plan before coding, execute the plan, then verify the result
+alwaysApply: true
+---
+
+# Plan → Execute → Verify
+
+Never jump straight into coding. Follow this cycle for every task.
+
+## 1. Plan
+
+- Understand the requirement fully (ask clarifying questions if needed)
+- Identify affected files and components
+- Consider edge cases and security implications
+- State the plan briefly before starting
+
+## 2. Execute
+
+- Implement according to the plan
+- Follow all active rules (security-first, quality-gate, atomic-commits)
+- Use relevant skills when available
+
+## 3. Verify
+
+- Run lint and type checks
+- Run relevant tests
+- Manually verify the change works as expected
+- Check for regressions in related functionality
+- If something doesn't work, debug and fix before reporting done
+
+## Important
+
+- If the plan changes during execution, state what changed and why
+- If a task is too large, break it into smaller sub-tasks and plan each one

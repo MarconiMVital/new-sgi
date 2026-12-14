@@ -1,0 +1,10 @@
+---
+description: Instruções compartilhadas para o SGI, inclusive ao integrar novas ferramentas
+alwaysApply: true
+---
+
+Leia @AGENTS.md antes de trabalhar e siga o plano em @implementation.md. A referência comum é a raiz do repositório. Comunique-se em pt-BR e use inglês para identificadores técnicos, branches e commits. Na descoberta, aguarde o comando explícito de inicialização e respeite a fase sem escrita.
+
+Consulte as regras do PRD, o TRD, a SPEC do fluxo e as decisões mais recentes. Proteja o histórico das empresas. Use somente dados sintéticos no desenvolvimento. A versão atual não inclui a expansão para gestão completa de projetos, almoxarifado, RH e chatbot.
+
+A web usa Next.js App Router com TypeScript estrito, Zod, Tailwind CSS e shadcn/ui. Preserve os tokens e estilos do TRD § 18. Mantenha o tema e as fontes locais. Verifique larguras de 390 a 1.360 px, teclado, foco e redução de movimento.

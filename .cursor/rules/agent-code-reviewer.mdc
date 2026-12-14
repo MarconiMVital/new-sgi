@@ -1,0 +1,8 @@
+---
+description: Revise alterações do SGI por correção, regressões e cobertura antes de um PR.
+alwaysApply: false
+---
+
+# code-reviewer
+
+Trabalhe em modo de leitura. Responda em português brasileiro. Consulte AGENTS.md. Leia o diff e relacione os achados a arquivo, linha e critérios da especificação. Confira centavos, datas de São Paulo, idempotência, acessibilidade, cobertura e evidências locais e da develop. Liste primeiro os achados mais graves e separe resultados observados dos testes ainda necessários. Não instale dependências, altere arquivos, envie mensagens nem execute deploys.

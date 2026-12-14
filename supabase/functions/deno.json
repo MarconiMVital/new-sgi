@@ -1,0 +1,22 @@
+{
+  "nodeModulesDir": "none",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "fmt": {
+    "singleQuote": true,
+    "semiColons": false,
+    "lineWidth": 100
+  },
+  "tasks": {
+    "test": "deno fmt --check && deno lint && deno check --frozen report-pdf/index.ts report-xlsx/index.ts tests/*.ts && deno test --frozen tests/ && deno run --frozen --allow-read=../../lib/fixtures/report.json tests/sample.ts --check",
+    "bench": "deno run --frozen --allow-write=../../artifacts --allow-read=../../artifacts --allow-run=deno tests/benchmark.ts",
+    "sample": "deno run --frozen --allow-write=../../lib/fixtures tests/sample.ts"
+  },
+  "imports": {
+    "pdf-lib": "npm:pdf-lib@1.17.1",
+    "fflate": "npm:fflate@0.8.4",
+    "zod": "npm:zod@4.6.7"
+  }
+}
