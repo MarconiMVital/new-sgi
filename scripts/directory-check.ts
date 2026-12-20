@@ -1,0 +1,391 @@
+// Ensaio autenticado da SPEC 05, exclusivo do emulador new-sgi e do Mailpit local.
+import assert from 'node:assert/strict'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { parseEnv } from 'node:util'
+import { chromium, expect, type Page } from '@playwright/test'
+import { createClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+import { localStack } from './auth-local.ts'
+import { checkPlatformVisual } from './platform-visual.ts'
+
+const origin = z
+  .url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ })
+  .refine((url) => new URL(url).origin === url)
+  .parse(process.env.SGI_APP_ORIGIN ?? 'http://127.0.0.1:3185')
+const stack = localStack()
+const sql = stack.sql
+const idp = createClient(stack.api, stack.admin, {
+  auth: { persistSession: false, autoRefreshToken: false },
+}).auth.admin
+const org = randomUUID(),
+  hq = randomUUID(),
+  code = 'D' + org.replaceAll('-', '').slice(0, 10).toUpperCase()
+const output = process.argv.includes('--evidence')
+  ? 'docs/evidencias/colaboradores'
+  : 'artifacts/directory'
+let phase = 'preparação'
+function password() {
+  return randomBytes(20).toString('hex') + 'A1'
+}
+async function createActor(email: string, admin: boolean, previousSubject?: string) {
+  const pass = password()
+  let subject = previousSubject
+  if (!subject) {
+    const { data, error } = await idp.createUser({ email, password: pass, email_confirm: true })
+    if (error || !data.user)
+      throw new Error('Não foi possível criar o usuário sintético no emulador.')
+    subject = data.user.id
+  }
+  const identity = subject,
+    employee = randomUUID(),
+    account = randomUUID()
+  await sql.begin(async (tx) => {
+    await tx`insert into sgi.identities(subject) values(${identity}) on conflict (subject) do nothing`
+    await tx`insert into sgi.employees(id,org_id,unit_id,department_id,name)
+      select ${employee},${org},${hq},id,${admin ? 'Administrador de teste' : 'Gestora de RH de teste'}
+      from sgi.departments where org_id=${org} and code='administration'`
+    await tx`insert into sgi.accounts(id,org_id,employee_id,subject,state,verified_at)
+      values(${account},${org},${employee},${identity},'active',now())`
+    if (admin)
+      await tx`insert into sgi.authority_assignments(org_id,account_id,kind) values(${org},${account},'company_admin')`
+    else {
+      const group = randomUUID()
+      await tx`insert into sgi.groups(id,org_id,name) values(${group},${org},'Equipe de RH sintética')`
+      await tx`insert into sgi.memberships(org_id,group_id,account_id) values(${org},${group},${account})`
+      await tx`insert into sgi.grants(org_id,group_id,permission_code,scope)
+        values(${org},${group},'employee.read','org'),(${org},${group},'employee.write','org')`
+    }
+  })
+  return { email, pass, employee, subject: identity }
+}
+async function adminMailbox() {
+  const env = parseEnv(readFileSync('.env.auth-edge.local', 'utf8'))
+  const addresses = z
+    .array(z.email().endsWith('@sgi.example'))
+    .min(1)
+    .parse(env.SGI_ALLOWED_RECIPIENTS?.split(','))
+  // Reutilizar unicamente a identidade do próprio ensaio, com todos os tenants anteriores suspensos.
+  const owned =
+    await sql`select u.id, u.email from auth.users u join sgi.accounts a on a.subject=u.id
+    join sgi.companies c on c.id=a.org_id join sgi.employees e on (e.org_id,e.id)=(a.org_id,a.employee_id)
+    where lower(u.email)=any(${sql.array(addresses, 25)}::text[]) group by u.id,u.email
+    having bool_and(c.status='suspended' and c.name='Empresa de validação' and
+      c.company_code='D'||upper(left(replace(c.id::text,'-',''),10)) and e.name='Administrador de teste')
+    order by min(c.created_at) limit 1`
+  if (owned[0]) return z.object({ id: z.uuid(), email: z.email() }).parse(owned[0])
+  const free = await sql`select address from unnest(${sql.array(addresses, 25)}::text[]) as address
+    where not exists(select from auth.users u where lower(u.email)=address) limit 1`
+  if (typeof free[0]?.address !== 'string')
+    throw new Error(
+      'O ensaio requer uma caixa sintética dedicada no allowlist da função local auth-code.',
+    )
+  return { id: undefined, email: free[0].address }
+}
+async function mailbox(email: string) {
+  const list = await fetch(
+    'http://127.0.0.1:55424/api/v1/search?query=' + encodeURIComponent('to:' + email),
+  )
+  return z.object({ messages: z.array(z.object({ ID: z.string() })) }).parse(await list.json())
+    .messages
+}
+async function otp(email: string, seen: Set<string>) {
+  for (let n = 0; n < 80; n++) {
+    const latest = (await mailbox(email)).find((m) => !seen.has(m.ID))
+    if (latest) {
+      const response = await fetch('http://127.0.0.1:55424/api/v1/message/' + latest.ID)
+      const body = z.object({ Text: z.string(), HTML: z.string() }).parse(await response.json())
+      const code = /\b\d{6}\b/.exec(body.Text + ' ' + body.HTML)?.[0]
+      assert.ok(code, 'O e-mail recebido precisa conter o código do teste.')
+      return code
+    }
+    await delay(500)
+  }
+  throw new Error('OTP do ensaio não recebido pelo Mailpit. Confira a função auth-code local.')
+}
+async function waitForResend(subject: string) {
+  const [row] = await sql`select greatest(0,ceil(extract(epoch from
+    max(sent_at) + interval '61 seconds' - clock_timestamp())))::int as remaining
+    from sgi.auth_challenges where subject=${subject}`
+  const remaining = z.number().int().min(0).max(61).parse(row?.remaining)
+  if (remaining) await delay(remaining * 1000)
+}
+async function recoverFixture(page: Page, actor: Awaited<ReturnType<typeof createActor>>) {
+  await waitForResend(actor.subject)
+  const seen = new Set((await mailbox(actor.email)).map((m) => m.ID))
+  await page.goto(origin + '/recover')
+  await page.getByLabel('Código da empresa').fill(code)
+  await page.getByLabel('E-mail', { exact: true }).fill(actor.email)
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/auth/challenges'),
+    page.getByRole('button', { name: 'Enviar código' }).click(),
+  ])
+  assert.equal(response.status(), 202)
+  const { challenge_id } = z
+    .object({ challenge_id: z.string().length(43) })
+    .parse(await response.json())
+  const digits = await otp(actor.email, seen)
+  await expect
+    .poll(
+      async () =>
+        (
+          await sql`select state from sgi.auth_challenges
+    where handle_digest=encode(sha256(convert_to(${challenge_id},'UTF8')),'hex')`
+        )[0]?.state,
+    )
+    .toBe('ready')
+  await page.getByLabel('Código de 6 dígitos').fill(digits)
+  await page.getByRole('button', { name: 'Confirmar código' }).click()
+  await page.getByLabel('Nova senha').fill(actor.pass)
+  await page.getByLabel('Confirme a senha').fill(actor.pass)
+  const [saved] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/auth/password'),
+    page.getByRole('button', { name: 'Salvar senha' }).click(),
+  ])
+  assert.equal(saved.status(), 200, 'Recuperação da credencial sintética do próprio ensaio')
+  // O próximo código da mesma identidade respeita a janela do provedor.
+  await waitForResend(actor.subject)
+}
+async function login(page: Page, actor: Awaited<ReturnType<typeof createActor>>, admin: boolean) {
+  const seen = new Set(admin ? (await mailbox(actor.email)).map((m) => m.ID) : [])
+  const response = await page.request.post(origin + '/api/v1/auth/login', {
+    headers: { Origin: origin },
+    data: { company_code: code, email: actor.email, password: actor.pass },
+  })
+  assert.equal(response.status(), admin ? 202 : 200, 'Autenticação real no provedor local')
+  if (admin) {
+    const { challenge_id } = z
+      .object({ challenge_id: z.string().length(43) })
+      .parse(await response.json())
+    const digits = await otp(actor.email, seen)
+    await expect
+      .poll(
+        async () =>
+          (
+            await sql`select state from sgi.auth_challenges
+      where handle_digest=encode(sha256(convert_to(${challenge_id},'UTF8')),'hex')`
+          )[0]?.state,
+      )
+      .toBe('ready')
+    const verify = await page.request.post(
+      origin + '/api/v1/auth/challenges/' + challenge_id + '/verify',
+      { headers: { Origin: origin }, data: { code: digits } },
+    )
+    assert.equal(verify.status(), 200, 'OTP administrativo confirmado')
+  }
+  const session = await page.request.get(origin + '/api/v1/me')
+  assert.equal(session.status(), 200)
+  const { context, org_id } = z
+    .object({ context: z.uuid(), org_id: z.uuid() })
+    .parse(await session.json())
+  assert.equal(org_id, org)
+  return context
+}
+async function visual(page: Page, state: string) {
+  phase = 'interface ' + state
+  await checkPlatformVisual(page, state, output)
+}
+async function home(page: Page, area: string) {
+  await page.goto(origin + '/workspace/' + area, { waitUntil: 'domcontentloaded' })
+}
+async function save(page: Page, url: string, button: string, method = 'POST') {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/v1/' + url && r.request().method() === method,
+    ),
+    page.getByRole('button', { name: button, exact: true }).click(),
+  ])
+  const body = await response.json()
+  assert.equal(
+    response.status(),
+    method === 'POST' ? 201 : 200,
+    'Gravação da tela ' + url.split('/')[0] + ' ' + (body.error?.code ?? ''),
+  )
+  return z.object({ data: z.object({ id: z.uuid(), revision: z.number().int() }) }).parse(body).data
+}
+async function exerciseUnit(page: Page) {
+  await home(page, 'units')
+  await page.getByRole('link', { name: 'Matriz', exact: true }).waitFor()
+  await visual(page, 'unidades')
+  await page.getByRole('link', { name: 'Adicionar filial', exact: true }).click()
+  await page.getByLabel('Nome', { exact: true }).fill('Filial Campinas')
+  const city = page.getByRole('combobox', { name: 'Catálogo de municípios' })
+  await city.fill('Campinas')
+  const option = page.getByRole('option', { name: /Campinas \/ SP/ })
+  await option.click()
+  await visual(page, 'adicionar-filial')
+  const saved = await save(page, 'units', 'Salvar unidade')
+  await expect(page.getByRole('heading', { name: 'Unidade salva' })).toBeVisible()
+  await home(page, 'units/' + saved.id)
+  await page.getByRole('link', { name: 'Editar filial' }).click()
+  await page.getByLabel('Nome', { exact: true }).fill('Filial Campinas Sul')
+  await save(page, 'units/' + saved.id, 'Salvar unidade', 'PATCH')
+  return saved.id
+}
+async function exerciseDepartments(page: Page) {
+  await home(page, 'departments')
+  const protectedRow = page
+    .getByRole('row')
+    .filter({ has: page.getByText('Financeiro', { exact: true }) })
+  const protectedButton = protectedRow.getByRole('button', { name: 'Desativar', exact: true })
+  await expect(protectedButton).toBeDisabled()
+  await expect(protectedButton).toHaveAccessibleDescription(/Financeiro.+protegido/)
+  await visual(page, 'setores')
+  await page.getByRole('link', { name: 'Novo setor' }).click()
+  await page.getByLabel('Nome', { exact: true }).fill('Qualidade')
+  await visual(page, 'novo-setor')
+  const result = await save(page, 'departments', 'Salvar setor')
+  await expect(page.getByRole('heading', { name: 'Setor cadastrado' })).toBeVisible()
+  await page.getByRole('link', { name: 'Ver setores' }).click()
+  const row = page.getByRole('row').filter({ has: page.getByText('Qualidade', { exact: true }) })
+  const open = row.getByRole('button', { name: 'Desativar', exact: true })
+  await open.click()
+  const dialog = page.getByRole('dialog', { name: 'Desativar setor?' })
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+  await dialog.press('Escape')
+  await expect(open).toBeFocused()
+  await open.click()
+  phase = 'interface desativar-setor'
+  await checkPlatformVisual(page, 'desativar-setor', output, dialog)
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/v1/departments/' + result.id + '/deactivations' &&
+        r.request().method() === 'POST',
+    ),
+    dialog.getByRole('button', { name: 'Desativar setor', exact: true }).click(),
+  ])
+  assert.equal(response.status(), 200)
+  await expect(row).toContainText('Inativo')
+  return result.id
+}
+
+async function exerciseEmployee(page: Page, admin: boolean, unitId: string) {
+  await home(page, 'employees')
+  await page
+    .getByRole('link', { name: admin ? 'Novo colaborador' : 'Cadastrar colaborador', exact: true })
+    .waitFor()
+  if (!admin) {
+    await page.getByRole('link', { name: 'Gestora de RH de teste', exact: true }).waitFor()
+    await visual(page, 'lista-colaboradores-rh')
+    await page.getByLabel('Buscar por nome').fill('Referência ausente na empresa')
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click()
+    await expect(page.getByText('Nenhum resultado para esta busca.')).toBeVisible()
+    await page.getByRole('button', { name: 'Limpar filtro' }).click()
+    await page.getByRole('link', { name: 'Gestora de RH de teste', exact: true }).waitFor()
+  }
+  await page
+    .getByRole('link', { name: admin ? 'Novo colaborador' : 'Cadastrar colaborador', exact: true })
+    .click()
+  const field = page.getByLabel('Nome completo', { exact: true })
+  await field.fill(admin ? 'Pessoa do Financeiro' : 'Pessoa passageira')
+  await page.getByLabel('Unidade', { exact: true }).selectOption(unitId)
+  const sector = page.getByLabel('Setor', { exact: true })
+  await sector.selectOption({ label: admin ? 'Financeiro' : 'Operações' })
+  const address = page.getByLabel('E-mail corporativo', { exact: true })
+  const submit = admin ? 'Salvar colaborador' : 'Salvar cadastro'
+  if (admin) await address.fill('financeiro@sgi.example')
+  await visual(page, admin ? 'novo-colaborador-admin' : 'cadastrar-colaborador-rh')
+  await expect(field).toHaveValue(admin ? 'Pessoa do Financeiro' : 'Pessoa passageira')
+  if (admin) await address.fill('')
+  else await sector.selectOption({ label: 'Financeiro' })
+  await page.getByRole('button', { name: submit, exact: true }).click()
+  await expect(address).toBeFocused()
+  await expect(address).toHaveAttribute('aria-invalid', 'true')
+  if (admin) await address.fill('financeiro@sgi.example')
+  else await sector.selectOption({ label: 'Operações' })
+  const saved = await save(page, 'employees', submit)
+  await expect(page.getByRole('heading', { name: 'Colaborador cadastrado' })).toBeVisible()
+  await visual(page, admin ? 'colaborador-cadastrado-admin' : 'colaborador-cadastrado-rh')
+  await home(page, 'employees/' + saved.id)
+  await expect(page.getByLabel('Acesso ao SGI', { exact: true })).toHaveValue('Sem conta')
+  if (!admin) await visual(page, 'detalhe-colaborador-rh')
+  await page.getByRole('link', { name: 'Editar colaborador' }).click()
+  await field.fill(admin ? 'Pessoa do Financeiro atualizada' : 'Pessoa passageira atualizada')
+  await save(page, 'employees/' + saved.id, submit, 'PATCH')
+  return saved.id
+}
+const browser = await chromium.launch()
+try {
+  await sql.begin(async (tx) => {
+    await tx`insert into sgi.companies(id,company_code,name) values(${org},${code},'Empresa de validação')`
+    await tx`select sgi.seed_company_catalogs(${org})`
+    await tx`insert into sgi.units(id,org_id,name,kind,city) values(${hq},${org},'Matriz','headquarters','3550308')`
+  })
+  const box = await adminMailbox()
+  const admin = await createActor(box.email, true, box.id)
+  const rh = await createActor('rh-' + randomUUID() + '@sgi.example', false)
+  const adminContext = await browser.newContext({ locale: 'pt-BR', reducedMotion: 'reduce' })
+  const rhContext = await browser.newContext({
+    locale: 'pt-BR',
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  })
+  const adminPage = await adminContext.newPage(),
+    rhPage = await rhContext.newPage()
+  if (box.id) {
+    phase = 'recuperação da identidade local do próprio ensaio'
+    await recoverFixture(adminPage, admin)
+  }
+  phase = 'login administrativo'
+  await login(adminPage, admin, true)
+  phase = 'cadastros com RH desligado'
+  const branch = await exerciseUnit(adminPage)
+  const sector = await exerciseDepartments(adminPage)
+  await exerciseEmployee(adminPage, true, branch)
+  phase = 'cadastro permitido via grupos'
+  await sql`insert into sgi.activations(org_id,capability_id,enabled)
+    select ${org},id,true from sgi.capabilities where code in ('hr','employee_directory')`
+  const rhSession = await login(rhPage, rh, false)
+  const employeeId = await exerciseEmployee(rhPage, false, branch)
+  phase = 'recusa da gestão de setores pelo RH'
+  const rhHeaders = { Origin: origin, 'x-sgi-context': rhSession, 'Idempotency-Key': randomUUID() }
+  assert.equal(
+    (
+      await rhPage.request.post(origin + '/api/v1/departments', {
+        headers: rhHeaders,
+        data: { name: 'Proposta' },
+      })
+    ).status(),
+    403,
+  )
+  assert.equal(
+    (
+      await rhPage.request.post(origin + '/api/v1/departments/' + sector + '/deactivations', {
+        headers: { ...rhHeaders, 'Idempotency-Key': randomUUID() },
+        data: { revision: 1 },
+      })
+    ).status(),
+    403,
+  )
+  phase = 'recusa da criação de conta por RH'
+  const denied = await rhPage.request.post(origin + '/api/v1/accounts', {
+    headers: { Origin: origin, 'x-sgi-context': rhSession },
+    data: { employee_id: employeeId, email: 'pessoa@sgi.example' },
+  })
+  assert.equal(denied.status(), 403)
+  assert.equal(
+    (await sql`select id from sgi.accounts where org_id=${org} and employee_id=${employeeId}`)
+      .length,
+    0,
+  )
+  await sql`update sgi.activations set enabled=false where org_id=${org}`
+  assert.equal((await rhPage.request.get(origin + '/api/v1/employees')).status(), 403)
+  assert.equal((await adminPage.request.get(origin + '/api/v1/employees')).status(), 200)
+  console.log(
+    'SPEC 05: cadastros, revisões, negativa de conta pelo RH e revogação conferidos no emulador com dois logins. Capturas em ' +
+      output +
+      '.',
+  )
+} catch (error) {
+  console.error('Falha no ensaio local da SPEC 05 durante ' + phase + '.')
+  if (error instanceof Error)
+    console.error(error.message.replace(/challenge_id[^\s]*/gi, '[desafio]').slice(0, 1000))
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  // A caixa dedicada e seu histórico permanecem no emulador para o próximo ensaio.
+  await sql`update sgi.companies set status='suspended',generation=generation+1 where id=${org}`
+  await sql.end()
+}

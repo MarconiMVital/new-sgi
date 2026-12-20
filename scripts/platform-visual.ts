@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 // Chamado somente pelo percurso local com os registros e destinatários sintéticos.
-export async function checkPlatformVisual(page: Page, screen: string) {
+export async function checkPlatformVisual(
+  page: Page,
+  screen: string,
+  output = 'artifacts/platform',
+  dialog?: Locator,
+) {
   assert.match(screen, /^[a-z0-9-]+$/)
   assert.equal(new URL(page.url()).hostname, '127.0.0.1')
   const viewport = page.viewportSize()
-  const main = page.getByRole('main')
-  await expect(main.locator('h1')).toBeVisible()
+  const content = dialog ?? page.getByRole('main')
+  await expect(dialog ? dialog.getByRole('heading').first() : content.locator('h1')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  await mkdir('artifacts/platform', { recursive: true })
+  await mkdir(output, { recursive: true })
   for (const width of [1360, 1199, 1200, 1024, 767, 768, 390]) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 })
     assert.equal(
@@ -19,7 +24,7 @@ export async function checkPlatformVisual(page: Page, screen: string) {
       width,
       'A página ultrapassou a largura em ' + screen + ' a ' + width + ' px.',
     )
-    const actions = main.locator('[data-slot="button"]:visible')
+    const actions = content.locator('[data-slot="button"]:visible')
     for (const action of await actions.all()) {
       await action.scrollIntoViewIfNeeded()
       const target = await action.evaluate((el) => {
@@ -51,7 +56,7 @@ export async function checkPlatformVisual(page: Page, screen: string) {
         [],
         'Acessibilidade em ' + screen + ' a ' + width + ' px.',
       )
-      await page.screenshot({ path: 'artifacts/platform/' + screen + '-' + width + '.png' })
+      await page.screenshot({ path: output + '/' + screen + '-' + width + '.png' })
     }
   }
   if (viewport) await page.setViewportSize(viewport)
