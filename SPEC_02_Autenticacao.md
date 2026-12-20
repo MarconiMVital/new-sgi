@@ -13,6 +13,7 @@
 5. Vincular cada código à finalidade, à identidade e à empresa ou plataforma. Preservar zeros iniciais. Aplicar validade de dez minutos, cinco tentativas e reenvio a partir de sessenta segundos, invalidando o código anterior.
 6. Encerrar a sessão ao atingir trinta minutos sem atividade humana ou doze horas desde o login. Uma renovação automática não conta como atividade. A redefinição de senha revoga as sessões da identidade em todas as empresas.
 7. Aplicar no servidor a política da v1 em qualquer plano. Não exigir variação de caixa nem acrescentar bloqueio por lista de senhas comprometidas. Manter os demais controles de senha, OTP, sessão e revogação.
+8. Usar a mesma conexão SMTP da Brevo no Supabase Auth em todos os e-mails deste fluxo. Na entrada administrativa, conferir o OTP e a sessão original da senha antes de admitir a empresa ou a plataforma.
 
 ## 2. Permissions
 

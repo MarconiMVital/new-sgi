@@ -14,6 +14,8 @@ O [PRD](./PRD.md) fixa as regras de produto. O [TRD](./TRD.md) detalha contratos
 
 ## Padrões compartilhados
 
+Antes de planejar ou implementar qualquer mudança visual, leia e aplique a [skill de responsividade do New SGI](./.agents/skills/new-sgi-responsive-ui/SKILL.md). Antes de concluir, registre o que foi validado no desktop e no mobile.
+
 - Comunicação, textos da aplicação, documentação e comentários em pt-BR. Escrever identificadores, tabelas, rotas, branches e commits em inglês. Valores em reais, distâncias em km e datas de negócio em `America/Sao_Paulo`.
 - Web em Next.js 16 App Router e React com TypeScript estrito, sem `any`. Preferir interfaces para objetos, tipos para uniões e interseções. Server Components por padrão. Marcar apenas interações com `'use client'`.
 - Nunca criar `middleware.ts`. Verificar o acesso no servidor por requisição. Usar a convenção de Proxy se necessária, Route Handlers leves em `/api/v1` e rewrites de origem controlada. Nenhum proxy substitui a autorização da ação.

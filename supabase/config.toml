@@ -79,6 +79,18 @@ max_frequency = "60s"
 otp_length = 6
 otp_expiry = 600
 
+[auth.email.template.magic_link]
+subject = "SGI · Código de acesso"
+content_path = "./supabase/templates/access.html"
+
+[auth.email.template.confirmation]
+subject = "SGI · Confirme seu primeiro acesso"
+content_path = "./supabase/templates/activate.html"
+
+[auth.email.template.recovery]
+subject = "SGI · Código de recuperação de senha"
+content_path = "./supabase/templates/recover.html"
+
 [auth.sms]
 enable_signup = false
 
@@ -99,4 +111,9 @@ import_map = "./functions/deno.json"
 
 [functions.report-xlsx]
 verify_jwt = true
+import_map = "./functions/deno.json"
+
+# O Cron se autentica com o segredo dedicado do Vault. Não recebe JWT de usuário.
+[functions.auth-code]
+verify_jwt = false
 import_map = "./functions/deno.json"

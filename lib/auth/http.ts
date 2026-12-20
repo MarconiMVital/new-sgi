@@ -1,0 +1,235 @@
+import 'server-only'
+import { NextResponse, type NextRequest } from 'next/server'
+import { z } from 'zod'
+import {
+  AccessError,
+  code,
+  email,
+  cookieName,
+  destination,
+  handle,
+  login,
+  messages,
+  platformLogin,
+  requestCode,
+  savePassword,
+} from './contracts'
+import { db } from './database'
+import { makeChallenges } from './challenges'
+import { makeSessions } from './sessions'
+
+export const sessions = makeSessions(db)
+const flows = makeChallenges(db)
+const privateHeaders = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
+const empty = z.strictObject({})
+const options = { httpOnly: true, secure: true, sameSite: 'lax' as const, path: '/' }
+function result(value: unknown, status = 200) {
+  return NextResponse.json(value, { status, headers: privateHeaders })
+}
+function fail() {
+  throw new AccessError('ACTION_FORBIDDEN')
+}
+async function body(r: Request) {
+  if (r.headers.get('content-type')?.split(';')[0] !== 'application/json')
+    throw new AccessError('INVALID_INPUT')
+  const reader = r.body?.getReader()
+  if (!reader) throw new AccessError('INVALID_INPUT')
+  const buffer = new Uint8Array(16384)
+  let length = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value.length + length > buffer.length) {
+      await reader.cancel()
+      throw new AccessError('INVALID_INPUT')
+    }
+    buffer.set(value, length)
+    length += value.length
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(buffer.subarray(0, length))) as unknown
+  } catch {
+    throw new AccessError('INVALID_INPUT')
+  }
+}
+function stream(req: Request, sid: string, subject: string) {
+  const abort = new AbortController()
+  let stop: () => void = () => abort.abort()
+  const events = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder()
+      let timer: ReturnType<typeof setTimeout>
+      function close() {
+        if (abort.signal.aborted) return
+        abort.abort()
+        clearTimeout(timer)
+        req.signal.removeEventListener('abort', close)
+        controller.close()
+      }
+      stop = () => {
+        abort.abort()
+        clearTimeout(timer)
+        req.signal.removeEventListener('abort', close)
+      }
+      if (req.signal.aborted) {
+        close()
+        return
+      }
+      req.signal.addEventListener('abort', close, { once: true })
+      const poll = async () => {
+        if (abort.signal.aborted) return
+        const live = await sessions.active(sid, subject).catch(() => false)
+        if (abort.signal.aborted) return
+        controller.enqueue(
+          encoder.encode(live ? 'event: verified\ndata: {}\n\n' : 'event: revoked\ndata: {}\n\n'),
+        )
+        if (live) timer = setTimeout(() => void poll(), 1000)
+        else close()
+      }
+      void poll()
+    },
+    cancel() {
+      stop()
+    },
+  })
+  return new Response(events, {
+    headers: { ...privateHeaders, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' },
+  })
+}
+export async function authRoute(request: NextRequest, segments: string[]) {
+  try {
+    const post = request.method === 'POST',
+      platform = segments[0] === 'platform'
+    const path = (platform ? segments.slice(1) : segments).join('/')
+    const origin = process.env.SGI_APP_ORIGIN
+    if (
+      post &&
+      (!origin ||
+        request.headers.get('origin') !== origin ||
+        (request.headers.get('host') ?? request.nextUrl.host) !== new URL(origin).host)
+    )
+      fail()
+    if (
+      Array.from(request.nextUrl.searchParams.keys()).some(
+        (k) => path !== 'me/events' || k !== 'context',
+      )
+    )
+      throw new AccessError('INVALID_INPUT')
+    const input = post ? await body(request) : undefined
+    const ip =
+      process.env.VERCEL === '1'
+        ? (request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
+        : 'local'
+    const session = request.cookies.get(cookieName(platform))?.value
+    const grantCookie = 'sgi_setup'
+    function credential() {
+      if (!session || !handle.safeParse(session).success) throw new AccessError('AUTH_REQUIRED')
+      return session
+    }
+    const context = () => z.uuid().parse(request.headers.get('x-sgi-context'))
+    if (post && path === 'auth/login') {
+      const d = platform ? platformLogin.parse(input) : login.parse(input)
+      const answer = await flows.signIn(
+        'company_code' in d ? String(d.company_code) : null,
+        d.email,
+        d.password,
+        ip,
+      )
+      if (answer.kind === 'challenge') return result(answer, 202)
+      const res = result({ kind: 'session', destination: destination(answer.role) })
+      res.cookies.set(cookieName(platform), answer.token, options)
+      return res
+    }
+    if (post && !platform && path === 'auth/challenges') {
+      const d = requestCode.parse(input)
+      return result(await flows.start(d.purpose, d.company_code, d.email, ip), 202)
+    }
+    const match = /^auth\/challenges\/([\w-]{43})\/(verify|resend|cancel)$/.exec(path)
+    if (post && match?.[1]) {
+      if (match[2] === 'cancel') {
+        empty.parse(input)
+        return result(await flows.cancel(match[1], platform))
+      }
+      if (match[2] === 'resend') {
+        empty.parse(input)
+        return result(await flows.resend(match[1], platform, ip), 202)
+      }
+      const d = z.strictObject({ code }).parse(input),
+        answer = await flows.verify(match[1], d.code, platform)
+      if (answer.kind === 'password') {
+        const res = result({ kind: 'password' })
+        res.cookies.set(grantCookie, answer.grant, {
+          ...options,
+          path: '/api/v1/auth/password',
+          maxAge: 300,
+        })
+        return res
+      }
+      if (answer.kind === 'session') {
+        const res = result({ kind: 'session', destination: destination(answer.role) })
+        res.cookies.set(cookieName(platform), answer.token, options)
+        return res
+      }
+      return result(answer)
+    }
+    if (post && !platform && path === 'auth/password') {
+      const d = savePassword.parse(input),
+        g = handle.safeParse(request.cookies.get(grantCookie)?.value)
+      const attempt = handle.safeParse(request.headers.get('x-sgi-attempt'))
+      if (!g.success || !attempt.success) throw new AccessError('CHALLENGE_INVALID')
+      const res = result(await flows.save(g.data, attempt.data, d.password))
+      res.cookies.set(grantCookie, '', { ...options, path: '/api/v1/auth/password', maxAge: 0 })
+      return res
+    }
+    if (post && path === 'auth/logout') {
+      empty.parse(input)
+      await sessions.logout(credential(), platform, context())
+      const res = result({ kind: 'done' })
+      res.cookies.set(cookieName(platform), '', { ...options, maxAge: 0 })
+      return res
+    }
+    if (!post && (path === 'me' || path === 'me/events')) {
+      const expected =
+        path === 'me/events'
+          ? z.uuid().parse(request.nextUrl.searchParams.get('context'))
+          : request.headers.has('x-sgi-context')
+            ? context()
+            : undefined
+      const s = await sessions.read(credential(), platform, false, expected)
+      return path === 'me' ? result(s.view) : stream(request, s.sid, s.subject)
+    }
+    if (post && (path === 'auth/refresh' || path === 'me/activity')) {
+      empty.parse(input)
+      return result(
+        (await sessions.read(credential(), platform, path === 'me/activity', context())).view,
+      )
+    }
+    if (post && !platform && path === 'accounts') {
+      const d = z.strictObject({ employee_id: z.uuid(), email }).parse(input)
+      const s = await sessions.read(credential(), false, true, context())
+      await sessions.provision(s.sid, s.subject, d.employee_id, d.email)
+      return result({ kind: 'pending' }, 202)
+    }
+    const change = /^companies\/([\da-f-]+)\/(suspensions|reactivations)$/.exec(path)
+    if (post && platform && change) {
+      empty.parse(input)
+      const s = await sessions.read(credential(), true, true, context())
+      await sessions.changeStatus(
+        s.sid,
+        s.subject,
+        z.uuid().parse(change[1]),
+        change[2] === 'suspensions',
+      )
+      return result({ kind: 'done' })
+    }
+    return result({ code: 'NOT_FOUND' }, 404)
+  } catch (error) {
+    const e =
+      error instanceof AccessError
+        ? error
+        : new AccessError(error instanceof z.ZodError ? 'INVALID_INPUT' : 'UNAVAILABLE')
+    const res = result({ code: e.code, message: messages[e.code] }, e.status)
+    if (e.retryAfter) res.headers.set('Retry-After', String(e.retryAfter))
+    return res
+  }
+}

@@ -2,7 +2,7 @@ import 'server-only'
 import { createServerClient } from '@supabase/ssr'
 import { getSupabaseConfig } from '@/lib/environment'
 
-// Implementar o cofre criptografado por sessão no Stage 1. Nunca passar cookies do navegador.
+// O adaptador pertence a uma única sessão no cofre privado do servidor.
 export interface PrivateSessionStore {
   read: () => Promise<{ name: string; value: string }[]>
   write: (changes: { name: string; value: string; remove: boolean }[]) => Promise<void>

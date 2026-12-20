@@ -8,3 +8,5 @@ Leia @AGENTS.md antes de trabalhar e siga o plano em @implementation.md. A refer
 Consulte as regras do PRD, o TRD, a SPEC do fluxo e as decisões mais recentes. Proteja o histórico das empresas. Use somente dados sintéticos no desenvolvimento. A versão atual não inclui a expansão para gestão completa de projetos, almoxarifado, RH e chatbot.
 
 A web usa Next.js App Router com TypeScript estrito, Zod, Tailwind CSS e shadcn/ui. Preserve os tokens e estilos do TRD § 18. Mantenha o tema e as fontes locais. Verifique larguras de 390 a 1.360 px, teclado, foco e redução de movimento.
+
+Antes de planejar ou implementar qualquer mudança visual, leia e aplique a [skill de responsividade do New SGI](../../.agents/skills/new-sgi-responsive-ui/SKILL.md). Antes de concluir, registre o que foi validado no desktop e no mobile.

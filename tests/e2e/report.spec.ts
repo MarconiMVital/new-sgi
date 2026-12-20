@@ -29,7 +29,7 @@ test.beforeEach(async ({ page, baseURL }) => {
       new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort(),
     )
   }
-  const response = await page.goto('/')
+  const response = await page.goto('/demo/reports')
   expect(response?.status()).toBe(200)
   expect(response?.headers()['x-content-type-options']).toBe('nosniff')
   if (preview) {
