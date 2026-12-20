@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { chromium, type Page } from '@playwright/test'
 import { localStack } from './auth-local.ts'
 import { checkPlatformVisual } from './platform-visual.ts'
+import { checkPlatformModules } from './platform-modules-check.ts'
 
 const origin = z
   .url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ })
@@ -593,6 +594,9 @@ async function runPlatform(globalPage: Page) {
   }
   phase = 'login global por senha e OTP'
   const platformScope = await enter(globalPage, globalAddress, globalPass)
+  phase = 'contratação de módulos e impedimentos da SPEC 04'
+  await checkPlatformModules(globalPage, origin, platformScope.context)
+  if (process.argv.includes('--modules')) return
   phase = 'cadastro global e configuração inicial de A e B'
   const a = await configureCompany(addressA, true),
     b = await configureCompany(addressB, false)
@@ -744,7 +748,11 @@ async function visualCheck(page: Page, screen: string) {
   }
 }
 const browser = await chromium.launch()
-const browserContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+const browserContext = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  hasTouch: process.argv.includes('--platform') || process.argv.includes('--modules'),
+  reducedMotion: 'reduce',
+})
 const page = await browserContext.newPage()
 page.setDefaultTimeout(15000)
 const checks: string[] = []
@@ -765,13 +773,18 @@ page.on('response', (response) => {
   if (checks.length > 10) checks.shift()
 })
 try {
-  if (process.argv.includes('--platform')) await runPlatform(page)
+  if (process.argv.includes('--platform') || process.argv.includes('--modules'))
+    await runPlatform(page)
   else if (process.argv.includes('--prepared')) await runPrepared(page)
   else if (process.argv.includes('--workspace')) await runWorkspace(page)
   else await run(page)
 } catch (e) {
   const source =
-    e instanceof Error ? e.stack?.match(/check-auth-local\.ts:\d+:\d+/)?.[0] : undefined
+    e instanceof Error
+      ? e.stack?.match(
+          /(?:platform-modules-check|platform-visual|check-auth-local)\.ts:\d+:\d+/,
+        )?.[0]
+      : undefined
   console.error(
     'Falha no ensaio local em ' + phase + '.',
     e instanceof assert.AssertionError && typeof e.actual === 'number'
