@@ -5,27 +5,44 @@ import { Button } from '@/components/ui/button'
 import { type Scope, scope } from '@/lib/auth/contracts'
 import { AccessLayout } from './layout'
 
+export function AccessUnavailable({ retry }: { retry?: () => void }) {
+  return (
+    <main aria-live="polite" className="p-6">
+      <p className="mb-4">Não foi possível verificar seu acesso.</p>
+      <Button onClick={retry ?? (() => window.location.reload())}>Tentar novamente</Button>
+    </main>
+  )
+}
+
 export function Workspace({ initial }: { initial: Scope }) {
-  const [visible, setVisible] = useState(false),
-    [failed, setFailed] = useState(false)
+  const [access, setAccess] = useState<'checking' | 'verified' | 'unavailable'>('checking'),
+    [attempt, setAttempt] = useState(0),
+    [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const leaving = logoutState === 'pending'
   const platform = initial.role === 'platform',
     base = platform ? '/api/v1/platform' : '/api/v1'
   const login = platform ? '/platform/login' : '/login'
   useEffect(() => {
+    if (leaving) return
     let mounted = true,
       revision = 0,
       lastActivity = 0,
+      reconnecting = false,
       events: EventSource | undefined
     const finish = () => {
       if (mounted) {
-        setVisible(false)
+        hide()
         window.location.replace('/session-ended' + (platform ? '?scope=platform' : ''))
       }
     }
     const hide = () => {
       revision++
-      setVisible(false)
+      setAccess('checking')
       events?.close()
+    }
+    const unavailable = () => {
+      hide()
+      setAccess('unavailable')
     }
     async function check() {
       hide()
@@ -36,39 +53,60 @@ export function Workspace({ initial }: { initial: Scope }) {
           cache: 'no-store',
           headers: { 'x-sgi-context': initial.context },
         })
-        const view = scope.safeParse(await r.json())
         if (!mounted || current !== revision) return
-        if (!r.ok || !view.success || view.data.context !== initial.context) {
+        if (r.status === 401 || r.status === 403) {
           finish()
           return
         }
-        setVisible(true)
+        if (!r.ok) {
+          unavailable()
+          return
+        }
+        const view = scope.safeParse(await r.json())
+        if (!mounted || current !== revision) return
+        if (!view.success || view.data.context !== initial.context) {
+          finish()
+          return
+        }
+        setAccess('verified')
         events = new EventSource(base + '/me/events?context=' + encodeURIComponent(initial.context))
-        events.addEventListener('revoked', finish)
+        events.addEventListener('revoked', () => {
+          if (mounted && current === revision) finish()
+        })
         events.onerror = () => {
-          if (mounted && current === revision) setVisible(false)
+          if (!mounted || current !== revision) return
+          if (reconnecting) unavailable()
+          else {
+            reconnecting = true
+            void check()
+          }
         }
         events.addEventListener('verified', () => {
-          if (mounted && current === revision && document.visibilityState !== 'hidden')
-            setVisible(true)
+          if (mounted && current === revision && document.visibilityState !== 'hidden') {
+            reconnecting = false
+            setAccess('verified')
+          }
         })
       } catch {
-        if (mounted && current === revision) setVisible(false)
+        if (mounted && current === revision) unavailable()
       }
     }
     function activity(e: Event) {
       if (!e.isTrusted || document.hidden || Date.now() - lastActivity < 10000) return
       lastActivity = Date.now()
+      const current = revision
       void fetch(base + '/me/activity', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-sgi-context': initial.context },
         body: '{}',
       })
         .then((r) => {
-          if (!r.ok) finish()
+          if (!mounted || current !== revision) return
+          if (r.status === 401 || r.status === 403) finish()
+          else if (!r.ok) unavailable()
         })
         .catch(() => {
-          if (mounted) setVisible(false)
+          if (mounted && current === revision) unavailable()
         })
     }
     const refresh = () => void check()
@@ -96,8 +134,10 @@ export function Workspace({ initial }: { initial: Scope }) {
       window.removeEventListener('pointerdown', activity)
       window.removeEventListener('keydown', activity)
     }
-  }, [base, initial.context, platform])
+  }, [base, initial.context, platform, attempt, leaving])
   async function logout() {
+    setLogoutState('pending')
+    setAccess('checking')
     try {
       const r = await fetch(base + '/auth/logout', {
         method: 'POST',
@@ -105,17 +145,17 @@ export function Workspace({ initial }: { initial: Scope }) {
         body: '{}',
       })
       if (!r.ok) throw new Error()
-      setVisible(false)
       notifySessionChange(platform)
       window.location.replace(login)
     } catch {
-      setFailed(true)
+      setLogoutState('failed')
     }
   }
-  if (!visible)
+  if (access === 'unavailable') return <AccessUnavailable retry={() => setAttempt(attempt + 1)} />
+  if (access === 'checking')
     return (
       <main aria-live="polite" className="p-6">
-        Verificando acesso…
+        {leaving ? 'Encerrando sessão…' : 'Verificando acesso…'}
       </main>
     )
   const title = platform
@@ -134,7 +174,9 @@ export function Workspace({ initial }: { initial: Scope }) {
       <div className="auth-actions">
         <Button onClick={() => void logout()}>Sair</Button>
       </div>
-      {failed && <p role="alert">Não foi possível concluir agora. Tente novamente.</p>}
+      {logoutState === 'failed' && (
+        <p role="alert">Não foi possível concluir agora. Tente novamente.</p>
+      )}
     </AccessLayout>
   )
 }
