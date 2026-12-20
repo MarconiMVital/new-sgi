@@ -29,7 +29,7 @@ function result(value: unknown, status = 200) {
 function fail() {
   throw new AccessError('ACTION_FORBIDDEN')
 }
-async function body(r: Request) {
+export async function readJsonBody(r: Request) {
   if (r.headers.get('content-type')?.split(';')[0] !== 'application/json')
     throw new AccessError('INVALID_INPUT')
   const reader = r.body?.getReader()
@@ -52,7 +52,14 @@ async function body(r: Request) {
     throw new AccessError('INVALID_INPUT')
   }
 }
-function stream(req: Request, sid: string, subject: string) {
+function stream(
+  req: Request,
+  sid: string,
+  subject: string,
+  token: string,
+  context: string,
+  platform: boolean,
+) {
   const abort = new AbortController()
   let stop: () => void = () => abort.abort()
   const events = new ReadableStream<Uint8Array>({
@@ -84,8 +91,12 @@ function stream(req: Request, sid: string, subject: string) {
           close()
           return
         }
+        const suspended =
+          !live && !platform && (await sessions.suspended(token, context).catch(() => false))
+        if (abort.signal.aborted) return
+        const data = suspended ? JSON.stringify({ reason: 'suspended' }) : '{}'
         controller.enqueue(
-          encoder.encode(live ? 'event: verified\ndata: {}\n\n' : 'event: revoked\ndata: {}\n\n'),
+          encoder.encode(`event: ${live ? 'verified' : 'revoked'}\ndata: ${data}\n\n`),
         )
         if (live) timer = setTimeout(() => void poll(), 1000)
         else close()
@@ -119,7 +130,7 @@ export async function authRoute(request: NextRequest, segments: string[]) {
       )
     )
       throw new AccessError('INVALID_INPUT')
-    const input = post ? await body(request) : undefined
+    const input = post ? await readJsonBody(request) : undefined
     const ip =
       process.env.VERCEL === '1'
         ? (request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
@@ -192,39 +203,39 @@ export async function authRoute(request: NextRequest, segments: string[]) {
       res.cookies.set(cookieName(platform), '', { ...options, maxAge: 0 })
       return res
     }
-    if (!post && (path === 'me' || path === 'me/events')) {
+    if ((!post && (path === 'me' || path === 'me/events')) || (post && path === 'me/activity')) {
+      if (post) empty.parse(input)
       const expected =
         path === 'me/events'
           ? z.uuid().parse(request.nextUrl.searchParams.get('context'))
-          : request.headers.has('x-sgi-context')
+          : post || request.headers.has('x-sgi-context')
             ? context()
             : undefined
-      const s = await sessions.read(credential(), platform, false, expected)
-      return path === 'me' ? result(s.view) : stream(request, s.sid, s.subject)
+      const token = credential()
+      const s = await sessions.read(token, platform, post, expected).catch(async (error) => {
+        if (
+          expected &&
+          !platform &&
+          error instanceof AccessError &&
+          error.code === 'AUTH_REQUIRED' &&
+          (await sessions.suspended(token, expected))
+        )
+          throw new AccessError('COMPANY_SUSPENDED')
+        throw error
+      })
+      return path === 'me/events'
+        ? stream(request, s.sid, s.subject, token, s.view.context, platform)
+        : result(s.view)
     }
-    if (post && (path === 'auth/refresh' || path === 'me/activity')) {
+    if (post && path === 'auth/refresh') {
       empty.parse(input)
-      return result(
-        (await sessions.read(credential(), platform, path === 'me/activity', context())).view,
-      )
+      return result((await sessions.read(credential(), platform, false, context())).view)
     }
     if (post && !platform && path === 'accounts') {
       const d = z.strictObject({ employee_id: z.uuid(), email }).parse(input)
       const s = await sessions.read(credential(), false, true, context())
       await sessions.provision(s.sid, s.subject, d.employee_id, d.email)
       return result({ kind: 'pending' }, 202)
-    }
-    const change = /^companies\/([\da-f-]+)\/(suspensions|reactivations)$/.exec(path)
-    if (post && platform && change) {
-      empty.parse(input)
-      const s = await sessions.read(credential(), true, true, context())
-      await sessions.changeStatus(
-        s.sid,
-        s.subject,
-        z.uuid().parse(change[1]),
-        change[2] === 'suspensions',
-      )
-      return result({ kind: 'done' })
     }
     return result({ code: 'NOT_FOUND' }, 404)
   } catch (error) {

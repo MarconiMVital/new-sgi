@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { notifySessionChange, sessionChannel } from '@/lib/auth/browser'
 import { AuthForm } from '@/components/auth/form'
 import { Workspace } from '@/components/auth/workspace'
+import { PlatformWorkspace } from '@/components/platform/workspace'
 import Login from '@/app/login/page'
 import Activate from '@/app/activate/page'
 import Recover from '@/app/recover/page'
@@ -153,45 +154,135 @@ test('dados do workspace ficam ocultos offline e reaparecem só depois da revali
   await screen.findByText('Não foi possível verificar seu acesso.')
   expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
   click('Tentar novamente')
-  await screen.findByText('Pessoa sintética')
+  const person = await screen.findByText('Pessoa sintética')
   f.mockResolvedValueOnce(Response.json({}, { status: 503 }))
   await act(async () => {
     sources.at(-1)?.onerror?.()
   })
-  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  expect(person).not.toBeVisible()
   act(() => {
     sources.at(-1)?.dispatchEvent(new Event('verified'))
   })
-  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  expect(person).not.toBeVisible()
   click('Tentar novamente')
-  await screen.findByText('Pessoa sintética')
+  await waitFor(() => expect(person).toBeVisible())
   // Uma queda admite uma reconexão; outra queda antes de "verified" pede ação humana.
   await act(async () => sources.at(-1)?.onerror?.())
-  await screen.findByText('Pessoa sintética')
+  await waitFor(() => expect(person).toBeVisible())
   const readsBeforeFailure = f.mock.calls.length
   act(() => sources.at(-1)?.onerror?.())
   expect(f).toHaveBeenCalledTimes(readsBeforeFailure)
-  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  expect(person).not.toBeVisible()
   click('Tentar novamente')
-  await screen.findByText('Pessoa sintética')
+  await waitFor(() => expect(person).toBeVisible())
   online = false
   act(() => {
     window.dispatchEvent(new Event('offline'))
     window.dispatchEvent(new Event('focus'))
   })
-  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  expect(person).not.toBeVisible()
   online = true
   act(() => window.dispatchEvent(new Event('online')))
-  await screen.findByText('Pessoa sintética')
+  await waitFor(() => expect(person).toBeVisible())
   const pendingLogout = Promise.withResolvers<Response>()
   f.mockReturnValueOnce(pendingLogout.promise)
   const activeEvents = sources.at(-1)
   click('Sair')
   expect(activeEvents?.close).toHaveBeenCalled()
-  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  expect(person).not.toBeVisible()
   act(() => activeEvents?.dispatchEvent(new Event('revoked')))
   await act(async () => pendingLogout.resolve(Response.json({}, { status: 503 })))
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir')
+})
+
+test('cadastro preserva a edição somente no mesmo contexto e aguarda a checagem mais recente', async () => {
+  const initial: Scope = {
+    context: crypto.randomUUID(),
+    role: 'platform',
+    org_id: null,
+    unit_id: null,
+    company_name: null,
+    employee_name: null,
+  }
+  const api = vi.fn(() => Promise.resolve(Response.json(initial)))
+  vi.stubGlobal('fetch', api)
+  vi.stubGlobal(
+    'EventSource',
+    class extends EventTarget {
+      close() {}
+    },
+  )
+  const { rerender } = render(<PlatformWorkspace initial={initial} view="new" />)
+  const field = await screen.findByRole('textbox', { name: 'Nome' })
+  change('Nome', 'Empresa em edição')
+
+  const old = Promise.withResolvers<Response>()
+  const latest = Promise.withResolvers<Response>()
+  api.mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise)
+  act(() => {
+    window.dispatchEvent(new Event('pageshow'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  expect(field).not.toBeVisible()
+  expect(field.closest('[inert]')).not.toBeNull()
+  expect(screen.queryByRole('button', { name: 'Salvar cadastro' })).toBeNull()
+  await act(async () => old.resolve(Response.json(initial)))
+  expect(field).not.toBeVisible()
+  await act(async () => latest.resolve(Response.json(initial)))
+  expect(field).toBeVisible()
+  expect(field.closest('[inert]')).toBeNull()
+  expect(field).toHaveValue('Empresa em edição')
+
+  const pending = Promise.withResolvers<Response>()
+  api.mockReturnValueOnce(pending.promise)
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(field).not.toBeVisible()
+  const next = { ...initial, context: crypto.randomUUID() }
+  api.mockResolvedValueOnce(Response.json(next))
+  rerender(<PlatformWorkspace initial={next} view="new" />)
+  const fresh = await screen.findByRole('textbox', { name: 'Nome' })
+  expect(field).not.toBeInTheDocument()
+  expect(fresh).toHaveValue('')
+  await act(async () => pending.resolve(Response.json({}, { status: 403 })))
+  expect(fresh).toBeVisible()
+})
+
+test('a negativa de atividade desmonta a área privada antes mesmo de chegar o motivo', async () => {
+  const view: Scope = {
+    context: crypto.randomUUID(),
+    role: 'member',
+    org_id: crypto.randomUUID(),
+    unit_id: crypto.randomUUID(),
+    employee_name: 'Pessoa de ensaio',
+    company_name: 'Empresa de ensaio',
+  }
+  const api = vi.fn(async () => Response.json(view))
+  vi.stubGlobal('fetch', api)
+  vi.stubGlobal(
+    'EventSource',
+    class extends EventTarget {
+      close() {}
+    },
+  )
+  const listeners = vi.spyOn(window, 'addEventListener')
+  const { unmount } = render(<Workspace initial={view} />)
+  const person = await screen.findByText('Pessoa de ensaio')
+  const handleKey = listeners.mock.calls.find(([name]) => name === 'keydown')?.[1]
+  if (typeof handleKey !== 'function') throw new Error('Evento de atividade ausente')
+  const reason = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+  const response = new Response(new ReadableStream({ start: reason.resolve }), { status: 403 })
+  api.mockResolvedValueOnce(response)
+  const key: Event = Object.create(new Event('keydown'), { isTrusted: { value: true } })
+  await act(async () => handleKey(key))
+  expect(api).toHaveBeenLastCalledWith(
+    '/api/v1/me/activity',
+    expect.objectContaining({ method: 'POST' }),
+  )
+  expect(person).not.toBeInTheDocument()
+  unmount()
+  const body = await reason.promise
+  body.enqueue(new TextEncoder().encode(JSON.stringify({ code: 'COMPANY_SUSPENDED' })))
+  body.close()
 })
 
 test('a troca de login sinaliza somente a revalidação das abas do mesmo escopo', async () => {

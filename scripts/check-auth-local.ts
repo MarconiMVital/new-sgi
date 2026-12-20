@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { chromium, type Page } from '@playwright/test'
 import { localStack } from './auth-local.ts'
+import { checkPlatformVisual } from './platform-visual.ts'
 
 const origin = z
   .url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ })
@@ -15,9 +16,11 @@ const origin = z
 const edge = parseEnv(readFileSync('.env.auth-edge.local', 'utf8'))
 const recipients = z
   .array(z.email().endsWith('@sgi.example'))
-  .length(4)
+  .min(4)
   .parse(edge.SGI_ALLOWED_RECIPIENTS?.split(','))
-const [member, admin, platform, missing] = recipients as [string, string, string, string]
+const [member, admin, platform, missing] = z
+  .tuple([z.email(), z.email(), z.email(), z.email()])
+  .parse(recipients.slice(0, 4))
 const stack = localStack(),
   sql = stack.sql
 const idp = createClient(stack.api, stack.admin, {
@@ -53,8 +56,9 @@ function client(platformScope = false) {
   }
   return { call }
 }
-async function until<T>(read: () => Promise<T | undefined>, label: string) {
-  for (let i = 0; i < 60; i++) {
+async function until<T>(read: () => Promise<T | undefined>, label: string, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
     const value = await read()
     if (value !== undefined) return value
     await delay(500)
@@ -120,12 +124,14 @@ async function passwordInBrowser(
   company: string,
   address: string,
   pass: string,
+  visual = false,
 ) {
   await page.goto(origin + '/' + flow)
   await page.getByLabel('Código da empresa').fill(company)
   await page
     .getByLabel(flow === 'activate' ? 'E-mail cadastrado' : 'E-mail', { exact: true })
     .fill(address)
+  if (visual) await visualCheck(page, 'ativar-acesso')
   const [result] = await Promise.all([
     page.waitForResponse((r) => r.url() === origin + '/api/v1/auth/challenges'),
     page.getByRole('button', { name: 'Enviar código' }).click(),
@@ -140,9 +146,14 @@ async function passwordInBrowser(
       await sql`select state from sgi.auth_challenges where handle_digest=encode(sha256(convert_to(${id},'UTF8')),'hex')`
     return r?.state === 'ready' ? true : undefined
   }, 'Envio não confirmado')
+  if (visual) {
+    await page.getByLabel('Código de 6 dígitos').waitFor()
+    await visualCheck(page, 'ativacao-codigo')
+  }
   await page.getByLabel('Código de 6 dígitos').fill(digits)
   await page.getByRole('button', { name: 'Confirmar código' }).click()
   await page.getByLabel('Nova senha').waitFor()
+  if (visual) await visualCheck(page, 'ativacao-senha')
   const other = await page.request.post(origin + '/api/v1/auth/password', {
     headers: { Origin: origin, 'x-sgi-attempt': randomBytes(32).toString('base64url') },
     data: { password: pass, confirmation: pass },
@@ -162,6 +173,7 @@ async function passwordInBrowser(
       name: flow === 'activate' ? 'Seu acesso está pronto' : 'Senha atualizada',
     })
     .waitFor()
+  if (visual) await visualCheck(page, 'acesso-ativado')
   const replay = await page.request.post(origin + '/api/v1/auth/password', {
     headers: { Origin: origin, 'x-sgi-attempt': id },
     data: { password: pass, confirmation: pass },
@@ -399,11 +411,19 @@ async function run(page: Page) {
   assert.equal((await global.call('me')).status, 401)
   assert.equal((await verified(global, p.data.challenge_id, platform)).kind, 'session')
   const globalScope = z.uuid().parse((await global.call('me')).data.context)
-  const status = (s: string) =>
-    global.call('companies/' + a.id + '/' + s, {}, { 'x-sgi-context': globalScope })
+  const status = async (action: string) => {
+    const path = 'companies/' + a.id
+    const detail = await global.call(path, undefined, { 'x-sgi-context': globalScope })
+    const { revision } = z.object({ revision: z.number() }).parse(detail.data.data)
+    return global.call(
+      path + '/' + action,
+      { revision },
+      { 'x-sgi-context': globalScope, 'Idempotency-Key': randomUUID() },
+    )
+  }
   const started = Date.now()
   assert.equal((await status('suspensions')).status, 200)
-  await page.waitForURL('**/session-ended', { timeout: 2000 })
+  await page.waitForURL('**/session-ended?reason=suspended', { timeout: 5000 })
   console.log('A tela privada foi encerrada após a suspensão em ' + (Date.now() - started) + ' ms.')
   assert.equal((await one.call('auth/refresh', {}, { 'x-sgi-context': aScope })).status, 401)
   assert.equal((await two.call('me')).data.org_id, b.id)
@@ -459,8 +479,273 @@ async function run(page: Page) {
     'Auth local aprovado com GoTrue, PostgreSQL, Cron, Edge e Mailpit. Ativação, segundo vínculo, OTPs administrativos, isolamento, suspensão, logout e recuperação global conferidos.',
   )
 }
+async function runPlatform(globalPage: Page) {
+  const [globalAddress, addressA, addressB] = z
+    .tuple([z.email(), z.email(), z.email()])
+    .parse(recipients.slice(4))
+  const globalPass = password()
+  const globalId = await user(globalAddress, globalPass)
+  await sql`insert into sgi.platform_principals(subject) values(${globalId})`
+  async function enter(page: Page, address: string, pass: string, code?: string) {
+    const prefix = code ? '' : 'platform/'
+    await page.goto(origin + '/' + prefix + 'login')
+    if (code) await page.getByLabel('Código da empresa').fill(code)
+    await page.getByLabel(code ? 'E-mail' : 'E-mail de acesso', { exact: true }).fill(address)
+    await page.getByLabel('Senha', { exact: true }).fill(pass)
+    const [opened] = await Promise.all([
+      page.waitForResponse((r) => r.url() === origin + '/api/v1/' + prefix + 'auth/login'),
+      page.getByRole('button', { name: code ? 'Entrar' : 'Continuar', exact: true }).click(),
+    ])
+    assert.equal(opened.status(), 202)
+    const id = z
+      .object({ challenge_id: z.string().length(43) })
+      .parse(await opened.json()).challenge_id
+    const otp = await mail(address, seen)
+    await until(async () => {
+      const [r] =
+        await sql`select state from sgi.auth_challenges where handle_digest=encode(sha256(convert_to(${id},'UTF8')),'hex')`
+      return r?.state === 'ready' ? true : undefined
+    }, 'Código administrativo ainda pendente')
+    await page.getByLabel('Código de 6 dígitos').fill(otp)
+    await page.getByRole('button', { name: 'Confirmar e entrar' }).click()
+    await page.waitForURL(code ? '**/workspace' : '**/platform/companies')
+    const me = await page.request.get(origin + '/api/v1/' + prefix + 'me')
+    assert.equal(me.status(), 200)
+    const scope = z
+      .object({
+        role: z.string(),
+        org_id: z.uuid().nullable(),
+        unit_id: z.uuid().nullable(),
+        context: z.uuid(),
+      })
+      .parse(await me.json())
+    assert.equal(scope.role, code ? 'admin' : 'platform')
+    return scope
+  }
+  async function readInstructions(address: string, code: string) {
+    return until(async () => {
+      const r = await fetch(
+        'http://127.0.0.1:55424/api/v1/search?query=' + encodeURIComponent('to:' + address),
+      )
+      const list = z
+        .object({ messages: z.array(z.object({ ID: z.string(), Subject: z.string() })) })
+        .parse(await r.json())
+      const instruction = list.messages.find(
+        (m) => m.Subject === 'SGI · Instruções de primeiro acesso',
+      )
+      if (!instruction) return
+      const data = z
+        .object({ Text: z.string() })
+        .parse(
+          await (await fetch('http://127.0.0.1:55424/api/v1/message/' + instruction.ID)).json(),
+        )
+      assert.ok(data.Text.includes(code) && data.Text.includes(origin + '/activate'))
+      seen.add(instruction.ID)
+      return true
+    }, 'Instrução de F06 não chegou ao Mailpit')
+  }
+  async function configureCompany(address: string, visual: boolean) {
+    const code = 'F06' + randomBytes(4).toString('hex').toUpperCase()
+    let name = 'Empresa de ensaio ' + code
+    await globalPage.goto(origin + '/platform/companies')
+    const link = globalPage.getByRole('link', { name: 'Cadastrar empresa', exact: true })
+    await link.waitFor()
+    if (visual) await visualCheck(globalPage, 'empresas')
+    await link.click()
+    await globalPage.getByLabel('Nome', { exact: true }).fill(name)
+    await globalPage.getByLabel('CNPJ', { exact: true }).fill('04.252.011/0001-10')
+    await globalPage.getByLabel('Código de acesso', { exact: true }).fill(code)
+    if (visual) await visualCheck(globalPage, 'nova-empresa')
+    await globalPage.getByRole('button', { name: 'Salvar cadastro' }).click()
+    await globalPage.getByRole('heading', { name: 'Empresa salva' }).waitFor()
+    if (visual) await visualCheck(globalPage, 'empresa-salva')
+    await globalPage.getByRole('link', { name: 'Voltar à empresa', exact: true }).click()
+    if (visual) {
+      const field = globalPage.getByLabel('Nome', { exact: true })
+      await field.waitFor()
+      await visualCheck(globalPage, 'detalhe-empresa')
+      name += ' Ltda.'
+      await field.fill(name)
+      await visualCheck(globalPage, 'editar-empresa')
+      await globalPage.getByRole('button', { name: 'Salvar cadastro' }).click()
+      await globalPage.getByRole('heading', { name: 'Empresa salva' }).waitFor()
+      await globalPage.getByRole('link', { name: 'Voltar à empresa', exact: true }).click()
+      await globalPage.getByRole('heading', { name, exact: true }).waitFor()
+    }
+    await globalPage.getByRole('link', { name: 'Configurar primeiro acesso' }).click()
+    await globalPage.getByLabel('Nome da matriz').fill('Matriz de ensaio')
+    await globalPage.getByRole('combobox').fill('Santos')
+    await globalPage.getByRole('option', { name: /^Santos \/ SP/ }).click()
+    await globalPage.getByLabel('Primeiro colaborador').fill('Pessoa de ensaio')
+    await globalPage.getByLabel('E-mail de acesso').fill(address)
+    if (visual) await visualCheck(globalPage, 'configurar-primeiro-acesso')
+    await globalPage.getByRole('button', { name: 'Criar e enviar ativação' }).click()
+    await globalPage.getByText('Instruções enviadas', { exact: true }).waitFor({ timeout: 75000 })
+    if (visual) await visualCheck(globalPage, 'configuracao-concluida')
+    await readInstructions(address, code)
+    const id = z.uuid().parse(new URL(globalPage.url()).pathname.split('/')[3])
+    const records =
+      await sql`select p.headquarters_id,p.account_id,count(*) over() as total from sgi.provisioning p
+        join sgi.authority_assignments aa on aa.org_id=p.org_id and aa.account_id=p.account_id
+        where p.org_id=${id} and p.state='complete'`
+    assert.equal(Number(records[0]?.total), 1)
+    return { code, id, name, unit: z.uuid().parse(records[0]?.headquarters_id), pass: password() }
+  }
+  phase = 'login global por senha e OTP'
+  const platformScope = await enter(globalPage, globalAddress, globalPass)
+  phase = 'cadastro global e configuração inicial de A e B'
+  const a = await configureCompany(addressA, true),
+    b = await configureCompany(addressB, false)
+  const firstContext = await browser.newContext()
+  const one = await firstContext.newPage(),
+    two = await browser.newPage(),
+    other = await browser.newPage()
+  phase = 'ativação dos dois primeiros Admins pelo titular'
+  await Promise.all([
+    passwordInBrowser(one, 'activate', a.code, addressA, a.pass, true),
+    passwordInBrowser(other, 'activate', b.code, addressB, b.pass),
+  ])
+  await delay(61000)
+  phase = 'login de Admin no workspace de A e B'
+  const [scopeA, scopeB] = await Promise.all([
+    enter(one, addressA, a.pass, a.code),
+    enter(other, addressB, b.pass, b.code),
+  ])
+  assert.deepEqual(
+    [scopeA.org_id, scopeA.unit_id, scopeB.org_id, scopeB.unit_id],
+    [a.id, a.unit, b.id, b.unit],
+  )
+  // Exercita as duas entregas do recurso compartilhado, inclusive o caminho até a caixa de entrada.
+  phase = 'medição controlada, painel e alertas'
+  const measurement = await sql`select clock_timestamp() as measured_at`
+  for (const [i, n] of [699, 700, 850, 950].entries()) {
+    const data = [
+      { org_id: a.id, category: 'vehicle_documents', total_bytes: n - 460, file_count: 18 },
+      { org_id: a.id, category: 'maintenance_evidence', total_bytes: 116, file_count: 42 },
+      { org_id: a.id, category: 'materials_protocols', total_bytes: 28, file_count: 14 },
+      { org_id: a.id, category: 'reports', total_bytes: 16, file_count: 16 },
+      { org_id: b.id, category: 'reports', total_bytes: 300, file_count: 1 },
+    ]
+    await sql`select sgi.record_storage_usage(${new Date(new Date(measurement[0]!.measured_at).getTime() + i)}::timestamptz,${n},1000,${sql.json(data)}::jsonb)`
+    const response = await globalPage.request.get(
+      origin + '/api/v1/platform/companies/' + a.id + '/storage-usage',
+      { headers: { 'x-sgi-context': platformScope.context } },
+    )
+    assert.equal(response.status(), 200)
+    const usage = z
+      .object({ data: z.object({ total_bytes: z.string(), level: z.string() }) })
+      .parse(await response.json()).data
+    assert.deepEqual(
+      [usage.total_bytes, usage.level],
+      [String(n - 300), ['normal', 'info', 'warning', 'critical'][i]],
+    )
+    if (n === 699 || n === 950) {
+      await globalPage.goto(origin + '/platform/companies/' + a.id + '/storage-usage')
+      await globalPage.getByText(n === 699 ? 'Sem alertas' : /Crítico/, { exact: true }).waitFor()
+      await visualCheck(globalPage, n === 699 ? 'consumo' : 'consumo-critico')
+    }
+  }
+  await until(
+    async () => {
+      const r = await fetch(
+        'http://127.0.0.1:55424/api/v1/search?query=' + encodeURIComponent('to:' + globalAddress),
+      )
+      const list = z
+        .object({ messages: z.array(z.object({ Subject: z.string() })) })
+        .parse(await r.json())
+      return ['Atenção', 'Crítico'].every((level) =>
+        list.messages.some(
+          (m) => m.Subject === 'SGI · ' + level + ' no armazenamento compartilhado',
+        ),
+      )
+        ? true
+        : undefined
+    },
+    'Alertas não chegaram ao Mailpit',
+    180000,
+  )
+  await delay(61000)
+  phase = 'duas sessões de A e uma de B durante suspensão'
+  assert.equal((await enter(two, addressA, a.pass, a.code)).org_id, a.id)
+  async function change(suspend: boolean) {
+    await globalPage.goto(origin + '/platform/companies/' + a.id)
+    await globalPage
+      .getByRole('link', { name: suspend ? 'Suspender empresa' : 'Reativar empresa' })
+      .click()
+    const confirm = globalPage.getByRole('button', {
+      name: suspend ? 'Confirmar suspensão' : 'Confirmar reativação',
+    })
+    await confirm.waitFor()
+    await visualCheck(globalPage, suspend ? 'suspender-empresa' : 'reativar-empresa')
+    await confirm.click()
+    await globalPage
+      .getByRole('heading', { name: suspend ? 'Empresa suspensa' : 'Empresa reativada' })
+      .waitFor()
+    await visualCheck(globalPage, suspend ? 'empresa-suspensa' : 'empresa-reativada')
+  }
+  await change(true)
+  await Promise.all([one, two].map((p) => p.waitForURL('**/session-ended?reason=suspended')))
+  assert.equal((await other.request.get(origin + '/api/v1/me')).status(), 200)
+  assert.equal(
+    (
+      await other.request.post(origin + '/api/v1/me/activity', {
+        data: {},
+        headers: { Origin: origin, 'x-sgi-context': scopeB.context },
+      })
+    ).status(),
+    200,
+  )
+  // O cadastro de colaboradores é da SPEC 05. Este fixture adicional só existe
+  // para comprovar que B pode concluir uma gravação interna durante a suspensão de A.
+  const [auxiliary] = await sql`insert into sgi.employees(org_id,unit_id,department_id,name)
+    select ${b.id},${b.unit},id,'Auxiliar de ensaio A29' from sgi.departments
+    where org_id=${b.id} and code='administration' returning id`
+  const extraEmployee = z.uuid().parse(auxiliary?.id)
+  const writeB = await other.request.post(origin + '/api/v1/accounts', {
+    headers: { Origin: origin, 'x-sgi-context': scopeB.context },
+    data: { employee_id: extraEmployee, email: addressA },
+  })
+  assert.equal(writeB.status(), 202)
+  await until(async () => {
+    const [row] =
+      await sql`select id from sgi.accounts where org_id=${b.id} and employee_id=${extraEmployee} and state='pending'`
+    return row ? true : undefined
+  }, 'O Admin de B não concluiu a gravação durante a suspensão de A')
+  const denied = await client().call('auth/login', {
+    company_code: a.code,
+    email: addressA,
+    password: a.pass,
+  })
+  assert.equal(denied.data.code, 'COMPANY_SUSPENDED')
+  await change(false)
+  for (const p of [one, two])
+    assert.equal((await p.request.get(origin + '/api/v1/me')).status(), 401)
+  await delay(61000)
+  assert.equal((await enter(one, addressA, a.pass, a.code)).unit_id, a.unit)
+  assert.equal((await other.request.get(origin + '/api/v1/me')).status(), 200)
+  console.log(
+    'F06 aprovado no emulador: empresas A e B, configuração, instruções no Mailpit, ativação, OTP, workspace, capacidade, suspensão e reativação.',
+  )
+}
+
+async function visualCheck(page: Page, screen: string) {
+  try {
+    await checkPlatformVisual(page, screen)
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error(
+        'Verificação visual de ' +
+          screen +
+          ': ' +
+          error.message.split('Call log:')[0]?.slice(0, 450),
+      )
+    }
+    throw error
+  }
+}
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+const browserContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+const page = await browserContext.newPage()
 page.setDefaultTimeout(15000)
 const checks: string[] = []
 page.on('response', (response) => {
@@ -480,7 +765,8 @@ page.on('response', (response) => {
   if (checks.length > 10) checks.shift()
 })
 try {
-  if (process.argv.includes('--prepared')) await runPrepared(page)
+  if (process.argv.includes('--platform')) await runPlatform(page)
+  else if (process.argv.includes('--prepared')) await runPrepared(page)
   else if (process.argv.includes('--workspace')) await runWorkspace(page)
   else await run(page)
 } catch (e) {

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { notifySessionChange, sessionChannel } from '@/lib/auth/browser'
 import { Button } from '@/components/ui/button'
 import { type Scope, scope } from '@/lib/auth/contracts'
@@ -14,8 +14,18 @@ export function AccessUnavailable({ retry }: { retry?: () => void }) {
   )
 }
 
-export function Workspace({ initial }: { initial: Scope }) {
+interface WorkspaceProps {
+  initial: Scope
+  renderContent?: (logout: () => void, logoutFailed: boolean) => ReactNode
+}
+
+export function Workspace(props: WorkspaceProps) {
+  return <SessionWorkspace key={props.initial.context} {...props} />
+}
+
+function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
   const [access, setAccess] = useState<'checking' | 'verified' | 'unavailable'>('checking'),
+    [hasVerified, setHasVerified] = useState(false),
     [attempt, setAttempt] = useState(0),
     [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
   const leaving = logoutState === 'pending'
@@ -29,22 +39,34 @@ export function Workspace({ initial }: { initial: Scope }) {
       lastActivity = 0,
       reconnecting = false,
       events: EventSource | undefined
-    const finish = () => {
-      if (mounted) {
-        hide()
-        window.location.replace('/session-ended' + (platform ? '?scope=platform' : ''))
-      }
-    }
     const hide = () => {
       revision++
       setAccess('checking')
       events?.close()
+      events = undefined
+    }
+    const finish = (suspended = false) => {
+      if (!mounted) return
+      mounted = false
+      hide()
+      setHasVerified(false)
+      window.location.replace(
+        '/session-ended' + (platform ? '?scope=platform' : suspended ? '?reason=suspended' : ''),
+      )
+    }
+    async function endFromResponse(response: Response) {
+      hide()
+      setHasVerified(false)
+      const current = revision
+      const denial = await response.json().catch(() => null)
+      if (mounted && current === revision) finish(denial?.code === 'COMPANY_SUSPENDED')
     }
     const unavailable = () => {
       hide()
       setAccess('unavailable')
     }
     async function check() {
+      if (!mounted) return
       hide()
       if (document.visibilityState === 'hidden' || !navigator.onLine) return
       const current = revision
@@ -55,7 +77,7 @@ export function Workspace({ initial }: { initial: Scope }) {
         })
         if (!mounted || current !== revision) return
         if (r.status === 401 || r.status === 403) {
-          finish()
+          await endFromResponse(r)
           return
         }
         if (!r.ok) {
@@ -68,10 +90,17 @@ export function Workspace({ initial }: { initial: Scope }) {
           finish()
           return
         }
+        setHasVerified(true)
         setAccess('verified')
         events = new EventSource(base + '/me/events?context=' + encodeURIComponent(initial.context))
-        events.addEventListener('revoked', () => {
-          if (mounted && current === revision) finish()
+        events.addEventListener('revoked', (event) => {
+          let suspended = false
+          try {
+            suspended = JSON.parse(event.data)?.reason === 'suspended'
+          } catch {
+            /* Evento legado, sem motivo. */
+          }
+          if (mounted && current === revision) finish(suspended)
         })
         events.onerror = () => {
           if (!mounted || current !== revision) return
@@ -92,7 +121,7 @@ export function Workspace({ initial }: { initial: Scope }) {
       }
     }
     function activity(e: Event) {
-      if (!e.isTrusted || document.hidden || Date.now() - lastActivity < 10000) return
+      if (!events || !e.isTrusted || document.hidden || Date.now() - lastActivity < 10000) return
       lastActivity = Date.now()
       const current = revision
       void fetch(base + '/me/activity', {
@@ -102,8 +131,8 @@ export function Workspace({ initial }: { initial: Scope }) {
       })
         .then((r) => {
           if (!mounted || current !== revision) return
-          if (r.status === 401 || r.status === 403) finish()
-          else if (!r.ok) unavailable()
+          if (r.status === 401 || r.status === 403) return endFromResponse(r)
+          if (!r.ok) unavailable()
         })
         .catch(() => {
           if (mounted && current === revision) unavailable()
@@ -151,32 +180,44 @@ export function Workspace({ initial }: { initial: Scope }) {
       setLogoutState('failed')
     }
   }
-  if (access === 'unavailable') return <AccessUnavailable retry={() => setAttempt(attempt + 1)} />
-  if (access === 'checking')
-    return (
-      <main aria-live="polite" className="p-6">
-        {leaving ? 'Encerrando sessão…' : 'Verificando acesso…'}
-      </main>
-    )
   const title = platform
     ? 'Administração global'
     : initial.role === 'admin'
       ? 'Administração da empresa'
       : 'Minha área'
+  const visible = access === 'verified' && !leaving
   return (
-    <AccessLayout
-      label={platform ? 'Plataforma' : (initial.company_name ?? 'Acesso')}
-      heading={title}
-      description={platform ? 'Acesso à plataforma' : (initial.employee_name ?? 'Acesso à empresa')}
-      back={login}
-    >
-      <h2>Sessão ativa</h2>
-      <div className="auth-actions">
-        <Button onClick={() => void logout()}>Sair</Button>
-      </div>
-      {logoutState === 'failed' && (
-        <p role="alert">Não foi possível concluir agora. Tente novamente.</p>
+    <>
+      {access === 'unavailable' && <AccessUnavailable retry={() => setAttempt(attempt + 1)} />}
+      {access === 'checking' && (
+        <main aria-live="polite" className="p-6">
+          {leaving ? 'Encerrando sessão…' : 'Verificando acesso…'}
+        </main>
       )}
-    </AccessLayout>
+      {hasVerified && (
+        <div hidden={!visible} inert={!visible}>
+          {renderContent ? (
+            renderContent(() => void logout(), logoutState === 'failed')
+          ) : (
+            <AccessLayout
+              label={platform ? 'Plataforma' : (initial.company_name ?? 'Acesso')}
+              heading={title}
+              description={
+                platform ? 'Acesso à plataforma' : (initial.employee_name ?? 'Acesso à empresa')
+              }
+              back={login}
+            >
+              <h2>Sessão ativa</h2>
+              <div className="auth-actions">
+                <Button onClick={() => void logout()}>Sair</Button>
+              </div>
+              {logoutState === 'failed' && (
+                <p role="alert">Não foi possível concluir agora. Tente novamente.</p>
+              )}
+            </AccessLayout>
+          )}
+        </div>
+      )}
+    </>
   )
 }

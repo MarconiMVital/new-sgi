@@ -9,8 +9,8 @@ export type Purpose = Flow | 'admin_login' | 'platform_login'
 export const companyCode = z
   .string()
   .trim()
+  .regex(/^[a-zA-Z0-9]{3,12}$/)
   .toUpperCase()
-  .regex(/^[A-Z0-9]{3,12}$/)
 export const email = z.string().trim().toLowerCase().pipe(z.email().max(254))
 export const code = z.string().regex(/^\d{6}$/)
 export const handle = z.string().regex(/^[\w-]{43}$/)

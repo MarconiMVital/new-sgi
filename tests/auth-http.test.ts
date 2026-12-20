@@ -13,6 +13,7 @@ const flow = vi.hoisted(() => ({
 const session = vi.hoisted(() => ({
   read: vi.fn(),
   active: vi.fn(),
+  suspended: vi.fn(),
   logout: vi.fn(),
   changeStatus: vi.fn(),
   provision: vi.fn(),
@@ -148,17 +149,18 @@ test('dados, mutações e replay de logout exigem o contexto e acesso vigentes',
   for (const change of ['suspensions', 'reactivations'])
     expect(
       (await request('platform/companies/' + user + '/' + change, {}, globalCookies)).status,
-    ).toBe(200)
+    ).toBe(404)
   expect((await request('companies/' + user + '/suspensions', {}, cookies)).status).toBe(404)
   expect((await request('auth/logout', {}, cookies)).headers.get('set-cookie')).toContain(
     'Max-Age=0',
   )
 })
 test('o stream privado encerra na revogação e libera a consulta quando cancelado', async () => {
+  session.suspended.mockResolvedValueOnce(true)
   session.active.mockResolvedValueOnce(false)
   const stream = await request('me/events', undefined, cookies, '?context=' + context)
   expect(stream.headers.get('content-type')).toBe('text/event-stream')
-  expect(await stream.text()).toContain('event: revoked')
+  expect(await stream.text()).toContain('event: revoked\ndata: {"reason":"suspended"}')
   session.active.mockRejectedValueOnce(new Error())
   const unavailable = await request('me/events', undefined, cookies, '?context=' + context)
   expect(await unavailable.text()).toBe('')
@@ -167,4 +169,28 @@ test('o stream privado encerra na revogação e libera a consulta quando cancela
   const reader = next.body!.getReader()
   expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: verified')
   await reader.cancel()
+})
+
+test('atividade informa suspensão apenas para o cookie e o contexto da sessão da empresa', async () => {
+  session.read.mockRejectedValue(new AccessError('AUTH_REQUIRED'))
+  session.suspended.mockImplementation(
+    async (handle, expected) => handle === token && expected === context,
+  )
+  const denied = await request('me/activity', {}, cookies)
+  expect(denied.status).toBe(403)
+  expect(await denied.json()).toMatchObject({ code: 'COMPANY_SUSPENDED' })
+  expect(session.read).toHaveBeenCalledWith(token, false, true, context)
+
+  for (const different of [
+    { ...cookies, 'x-sgi-context': randomUUID() },
+    { ...cookies, cookie: 'sgi_session=' + 'b'.repeat(43) },
+  ]) {
+    const other = await request('me/activity', {}, different)
+    expect(other.status).toBe(401)
+    expect(await other.json()).toMatchObject({ code: 'AUTH_REQUIRED' })
+  }
+  session.suspended.mockClear()
+  expect((await request('platform/me/activity', {}, globalCookies)).status).toBe(401)
+  expect((await request('me/activity', {}, { cookie: cookies.cookie })).status).toBe(400)
+  expect(session.suspended).not.toHaveBeenCalled()
 })
