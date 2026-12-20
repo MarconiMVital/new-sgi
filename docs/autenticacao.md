@@ -11,6 +11,8 @@ Use Node 24, Deno, Docker local e a CLI do Supabase a partir da raiz do checkout
 3. Em terminais separados, rode `supabase functions serve auth-code --env-file .env.auth-edge.local` e `npm run dev`. O gateway fornece ao worker as credenciais do Auth local.
 4. Abra [o login local](http://127.0.0.1:3107/login). Instale o Chromium da versão do projeto com `npx playwright install chromium`. Execute `npm run test:db` e `npm run test:auth:local`. A segunda suíte cria empresas e identidades sintéticas exclusivas desta rodada e percorre os formulários em Chromium com os intervalos reais de reenvio do Auth. O Mailpit captura as mensagens em [127.0.0.1:55424](http://127.0.0.1:55424). Após o ensaio, `artifacts/auth/contas-locais.md` identifica um vínculo pendente e uma identidade em duas empresas para teste manual. Para repetir com novas identidades, repita os passos 2 e 3.
 
+Com o emulador configurado, `npm run test:auth:local -- --workspace` cria um vínculo ativo descartável e verifica a empresa no painel, a recarga com leituras concorrentes, o logout e a expiração. Para percorrer primeiro acesso e recuperação pelo Mailpit com a quarta caixa preparada no passo 4, use `npm run test:auth:local -- --prepared`. Essa rodada consome o vínculo pendente e define uma nova senha do fixture.
+
 ## Contratos implementados
 
 Os caminhos abaixo têm o prefixo `/api/v1`. Mutações exigem JSON e a origem exata de `SGI_APP_ORIGIN`. O cliente usa o handle da tentativa para reenvio, cancelamento e confirmação. A senha exige também o grant privado da mesma tentativa. O login devolve somente um cookie opaco da aplicação depois de concluir todas as verificações.
