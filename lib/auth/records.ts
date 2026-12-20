@@ -39,7 +39,6 @@ export interface Challenge {
   live: boolean
   cooldown: boolean
   grant_live: boolean
-  job: string | null
 }
 export async function lookup(q: Query, company: string | null, email: string) {
   return (
@@ -75,8 +74,8 @@ export async function challenge(q: Query, token: string, byGrant = false) {
     `select h.*,sgi.challenge_eligible(h) as eligible,
  coalesce(sgi.native_current(h),false) as native_current,
  h.expires_at>clock_timestamp() as live,h.sent_at>clock_timestamp()-interval '60 s' as cooldown,
- h.grant_until>clock_timestamp() as grant_live,d.id as job
- from sgi.auth_challenges h left join sgi.auth_deliveries d on d.challenge_id=h.id
+ h.grant_until>clock_timestamp() as grant_live
+ from sgi.auth_challenges h
  where h.${column}=$1 for update of h`,
     [key],
   )

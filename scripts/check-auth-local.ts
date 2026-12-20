@@ -8,7 +8,10 @@ import { z } from 'zod'
 import { chromium, type Page } from '@playwright/test'
 import { localStack } from './auth-local.ts'
 
-const origin = 'http://127.0.0.1:3107'
+const origin = z
+  .url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ })
+  .refine((url) => new URL(url).origin === url)
+  .parse(process.env.SGI_APP_ORIGIN ?? 'http://127.0.0.1:3107')
 const edge = parseEnv(readFileSync('.env.auth-edge.local', 'utf8'))
 const recipients = z
   .array(z.email().endsWith('@sgi.example'))
@@ -288,13 +291,13 @@ async function run(page: Page) {
     [
       '# Contas do emulador SGI',
       '',
-      'Abra [Primeiro acesso](http://127.0.0.1:3107/activate), informe o código **' +
+      `Abra [Primeiro acesso](${origin}/activate), informe o código **` +
         a.code +
         '** e o e-mail **' +
         missing +
         '**. O vínculo está pendente. Escolha a senha após conferir o código no [Mailpit](http://127.0.0.1:55424).',
       '',
-      'Para testar a senha compartilhada, abra [Recuperação de senha](http://127.0.0.1:3107/recover) com o código **' +
+      `Para testar a senha compartilhada, abra [Recuperação de senha](${origin}/recover) com o código **` +
         b.code +
         '** e o e-mail **' +
         member +

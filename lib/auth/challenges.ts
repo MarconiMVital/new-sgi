@@ -12,7 +12,7 @@ import {
   type Challenge,
   type Target,
 } from './records'
-import { digest, matches, newHandle, verifier } from './vault'
+import { digest, matches, nativeCodeStamp, newHandle, verifier } from './vault'
 import { provider } from './provider'
 
 interface PendingLogin {
@@ -71,24 +71,23 @@ export function makeChallenges(db: Database, connect = provider) {
           : undefined
     }
     if (target) {
-      const family = isAdmin(purpose)
-        ? 'purpose=$2 and org_id is not distinct from $3::uuid'
-        : "purpose in ('activate','recover')"
-      const args = isAdmin(purpose) ? [target.subject, purpose, target.org_id] : [target.subject]
+      // O Auth compartilha o OTP de e-mail entre os vínculos da identidade.
       const recent = await query.rows<{ id: string }>(
-        `select id from sgi.auth_challenges where subject=$1 and ${family}
-      and ((sent_at>clock_timestamp()-interval '60 seconds' and state<>'invalid')
-        or exists(select from sgi.auth_deliveries d where d.challenge_id=sgi.auth_challenges.id and d.state='sending')
-        or (state in ('sending','checking','saving') and expires_at>clock_timestamp())) limit 1`,
-        args,
+        `select h.id from sgi.auth_challenges h join sgi.auth_deliveries d on d.challenge_id=h.id
+      where h.subject=$1 and d.state not in ('cancelled','failed')
+        and ((h.sent_at>clock_timestamp()-interval '60 seconds' and h.state<>'invalid')
+          or d.state='sending'
+          or (h.state in ('sending','checking','saving') and h.expires_at>clock_timestamp())) limit 1`,
+        [target.subject],
       )
-      if (recent.length && pending) throw new AccessError('RATE_LIMITED', 60)
+      if (recent.length && isAdmin(purpose)) throw new AccessError('RATE_LIMITED', 60)
       if (recent.length) enqueue = false
       else
         await query.rows(
           `update sgi.auth_challenges set state='invalid',vault=null,grant_digest=null,verifier=null,handle_digest=null
-       where subject=$1 and ${family} and state<>'used'`,
-          args,
+       where subject=$1 and (state in ('sending','ready','uncertain') or
+         (state='grant' and purpose=$2 and org_id is not distinct from $3::uuid))`,
+          [target.subject, purpose, target.org_id],
         )
     }
     // Mesmo contrato público e mesmos limites de reenvio para os pedidos inelegíveis.
@@ -202,44 +201,49 @@ export function makeChallenges(db: Database, connect = provider) {
         row.attempts >= 5
       )
         return null
-      const admin = isAdmin(row.purpose)
+      const target =
+        row.subject && row.eligible && row.native_current
+          ? await currentTarget(query, row.subject, row.org_id)
+          : undefined
       const valid =
-        row.eligible &&
-        row.native_current &&
-        (!admin || (!!row.job && !!row.verifier && matches(row.verifier, verifier(row.job, code))))
+        !!target &&
+        !!row.native_kind &&
+        !!row.verifier &&
+        matches(row.verifier, nativeCodeStamp(target.email, code))
       await query.rows(
         `update sgi.auth_challenges set attempts=attempts+1,
        state=case when $2 then 'checking' when attempts>=4 then 'invalid' else 'ready' end where id=$1`,
         [row.id, valid],
       )
-      return valid ? row : null
+      return valid ? { row, target } : null
     })
-    if (!record?.subject) throw invalid()
-    const target = await currentTarget(db, record.subject, record.org_id)
-    if (!target) throw invalid()
-    const client = connect(record.vault)
+    if (!record?.target || !record.row.native_kind) throw invalid()
+    const { row: initial, target } = record
+    const otp = connect()
+    let releaseOtp = false
     try {
-      if (isAdmin(record.purpose)) {
-        const identity = await client.identity()
-        if (identity.sid !== record.provider_session_id || identity.subject !== target.subject)
-          throw invalid()
-        return await db.transaction((query) =>
-          admit(query, target, identity.sid, client.seal(), record.id),
-        )
-      }
-      if (!record.native_kind) throw invalid()
-      const identity = await client.verify(record.native_kind, target.email, code)
-      if (identity.subject !== record.subject) throw invalid()
+      const passwordClient = isAdmin(initial.purpose) ? connect(initial.vault) : null
+      const passwordIdentity = await passwordClient?.identity()
+      if (
+        passwordClient &&
+        (!passwordIdentity ||
+          passwordIdentity.sid !== initial.provider_session_id ||
+          passwordIdentity.subject !== target.subject)
+      )
+        throw invalid()
+      const identity = await otp.verify(record.row.native_kind, target.email, code)
+      releaseOtp = true
+      if (identity.subject !== target.subject) throw invalid()
       const result = await db.transaction(async (query) => {
-        await lock(query, target.subject, target.org_id)
         const row = await challenge(query, token)
         if (!row?.eligible || row.native_current || !row.live || row.state !== 'checking')
           throw invalid()
-        const current = await currentTarget(query, target.subject, target.org_id)
-        if (record.purpose === 'activate' && current?.has_password) {
+        if (passwordClient && passwordIdentity)
+          return admit(query, target, passwordIdentity.sid, passwordClient.seal(), row.id)
+        if (row.purpose === 'activate' && target.has_password) {
           const [resultRow] = await query.rows<{ ok: boolean }>(
             'select sgi.activate_account($1) as ok',
-            [record.id],
+            [row.id],
           )
           if (!resultRow?.ok) throw invalid()
           return { kind: 'linked' as const }
@@ -248,19 +252,21 @@ export function makeChallenges(db: Database, connect = provider) {
         await query.rows(
           `update sgi.auth_challenges set state='grant',grant_digest=$2,
         grant_until=clock_timestamp()+interval '5 min',vault=$3,provider_session_id=$4 where id=$1`,
-          [record.id, digest(grant), client.seal(), identity.sid],
+          [row.id, digest(grant), otp.seal(), identity.sid],
         )
         return { kind: 'password' as const, grant }
       })
-      if (result.kind === 'linked') await client.logout()
+      if (result.kind === 'password') releaseOtp = false
       return result
     } catch (e) {
       const rejected = e instanceof AccessError && e.code === 'CHALLENGE_INVALID'
       await db.rows(
         "update sgi.auth_challenges set state=case when $2 and attempts<5 then 'ready' else 'invalid' end where id=$1 and state='checking'",
-        [record.id, rejected],
+        [initial.id, rejected],
       )
       throw e
+    } finally {
+      if (releaseOtp) await otp.logout()
     }
   }
   async function save(grant: string, attempt: string, password: string) {

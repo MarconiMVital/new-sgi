@@ -6,7 +6,6 @@ function check(condition: unknown) {
 }
 interface Options {
   mode?: string
-  purpose?: string
   native?: string | null
   kind?: string
   known?: boolean
@@ -20,16 +19,12 @@ async function run(o: Options = {}) {
   const conf: Record<string, string> = {
     SGI_ENV: mode,
     SGI_JOB_SECRET: secret,
-    SGI_OTP_PEPPER: 'ab'.repeat(32),
     SUPABASE_SERVICE_ROLE_KEY: 'serviço',
     SUPABASE_URL: mode === 'development'
       ? 'https://voiwimgnyneiakdcksot.supabase.co'
       : 'http://kong:8000',
     SGI_DEV_PROJECT_REF: 'voiwimgnyneiakdcksot',
     SUPABASE_ANON_KEY: 'pública',
-    BREVO_API_KEY: 'sintética',
-    BREVO_ACCESS_FROM: 'acesso@sgi.example',
-    BREVO_ADMIN_TEMPLATE_ID: '3',
     SGI_ALLOWED_RECIPIENTS: o.allow === false ? '' : recipient,
   }
   const send: typeof fetch = async (url, init) => {
@@ -42,7 +37,6 @@ async function run(o: Options = {}) {
       return Response.json(
         o.claim === false ? [] : [{
           email: recipient,
-          purpose: o.purpose ?? 'activate',
           native_kind: o.native === undefined ? 'signup' : o.native,
         }],
       )
@@ -52,7 +46,7 @@ async function run(o: Options = {}) {
     }
     if (r.url.includes('/rpc/')) return Response.json(true)
     if (o.fail) throw new Error('Tempo esgotado')
-    return Response.json({ messageId: 'recibo' }, { status: o.status ?? 200 })
+    return Response.json({}, { status: o.status ?? 200 })
   }
   const endpoint = authCodeWorker({ get: (k) => conf[k] }, send)
   const response = await endpoint(
@@ -76,10 +70,7 @@ Deno.test('um único transporte nativo para confirmação, novo vínculo e recup
       'recover',
     ]] as const
   ) {
-    const { status, requests } = await run({
-      purpose: kind === 'recovery' ? 'recover' : 'activate',
-      native: kind,
-    })
+    const { status, requests } = await run({ native: kind })
     check(status === 204)
     const sent = requests.filter((r) => !r.url.includes('/rpc/'))
     check(sent.length === 1)
@@ -90,20 +81,21 @@ Deno.test('um único transporte nativo para confirmação, novo vínculo e recup
     check(requests.some((r) => r.body.outcome === 'accepted'))
   }
 })
-Deno.test('OTP administrativo usa caixa local ou API Brevo e finaliza a entrega uma única vez', async () => {
+Deno.test('o código de acesso usa exclusivamente o Auth do projeto nos dois ambientes', async () => {
   for (const mode of ['local', 'development']) {
-    const { status, requests } = await run({ mode, purpose: 'admin_login', native: null })
+    const { status, requests } = await run({ mode, native: 'magiclink' })
     check(status === 204)
     const sent = requests.filter((r) => !r.url.includes('/rpc/'))
     check(sent.length === 1)
-    check(sent[0]!.url.includes(mode === 'local' ? 'supabase_inbucket_new-sgi' : 'api.brevo.com'))
-    if (mode === 'development') {
-      check(sent[0]!.body.templateId === 3)
-      check(/^\d{6}$/.test(String((sent[0]!.body.params as { code: string }).code)))
-      check(requests.some((r) => r.body.reference === 'recibo'))
-    }
+    const base = mode === 'local' ? 'http://kong:8000' : 'https://voiwimgnyneiakdcksot.supabase.co'
+    check(sent[0]!.url === base + '/auth/v1/otp')
+    check(sent[0]!.body.create_user === false)
+    check(
+      requests.filter((r) => r.body.outcome === 'accepted' && r.body.reference === null).length ===
+        1,
+    )
     const claim = requests.find((r) => r.url.endsWith('sgi_claim_auth_delivery'))
-    check(typeof claim?.body.digest === 'string' && claim.body.digest.length === 64)
+    check(claim?.body.job === job && Object.keys(claim.body).length === 1)
   }
 })
 Deno.test('a allowlist, falta de claim e falhas do provedor impedem disparos repetidos', async () => {

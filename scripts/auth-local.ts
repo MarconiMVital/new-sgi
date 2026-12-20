@@ -101,7 +101,6 @@ async function configure() {
     save('.env.auth-edge.local', {
       SGI_ENV: 'local',
       SGI_JOB_SECRET: jobSecret,
-      SGI_OTP_PEPPER: pepper,
       SGI_ALLOWED_RECIPIENTS: addresses.join(','),
     })
     console.log(

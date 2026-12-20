@@ -13,6 +13,11 @@ import { AccessError } from './contracts'
 const privateCookies = z.array(z.object({ name: z.string(), value: z.string() }))
 export const newHandle = () => randomBytes(32).toString('base64url')
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+// Referência do OTP digitado no formato de GoTrue GenerateTokenHash e de sgi.native_stamp.
+// O Supabase Auth ainda verifica e consome o código antes de qualquer concessão.
+export function nativeCodeStamp(email: string, code: string) {
+  return digest(createHash('sha224').update(email.toLowerCase()).update(code).digest('hex'))
+}
 function key(name: 'SGI_SESSION_ENCRYPTION_KEY' | 'SGI_OTP_PEPPER') {
   const secret = z
     .string()

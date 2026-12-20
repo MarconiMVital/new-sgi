@@ -80,8 +80,8 @@ otp_length = 6
 otp_expiry = 600
 
 [auth.email.template.magic_link]
-subject = "SGI · Código de primeiro acesso"
-content_path = "./supabase/templates/activate.html"
+subject = "SGI · Código de acesso"
+content_path = "./supabase/templates/access.html"
 
 [auth.email.template.confirmation]
 subject = "SGI · Confirme seu primeiro acesso"

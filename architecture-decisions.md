@@ -217,7 +217,7 @@ A previsão inicial é de até 80 usuários no plano pago. O volume e a complexi
 1. PostgreSQL valida o escopo, a revisão e a idempotência e registra negócio, auditoria e outbox na mesma transação. Após o commit, publicar identificadores em Supabase Queues. Cron recupera pendências e aciona lembretes com autenticação própria. Evitar operações de rede dentro da transação.
 2. Gerar PDF e XLSX separadamente sobre a mesma versão congelada. Persistir o par íntegro no Storage privado e reutilizá-lo por versão. Reservar cada trabalho por prazo limitado. Retomar apenas o formato pendente.
 3. Antes de entregar, conferir empresa, conta, setor, direito vigente e revisão do endereço corporativo. Enviar o par em uma única mensagem pela [API transacional da Brevo](https://developers.brevo.com/reference/send-transac-email). Tratar aceite, entrega e leitura como eventos distintos e reconciliar respostas incertas antes de repetir. Aplicar os limites e o link autenticado da ADR-006.
-4. Reservar a [conexão SMTP](https://supabase.com/docs/guides/auth/auth-smtp) para mensagens nativas do Supabase Auth. Códigos e notificações geridos pelo SGI seguem pela API HTTPS, com credenciais e prioridade próprias. Nenhum envio externo integra a prova local.
+4. Reservar a [conexão SMTP](https://supabase.com/docs/guides/auth/auth-smtp) para mensagens nativas do Supabase Auth. Pela decisão de 20/12/2026, todos os códigos de primeiro acesso, recuperação e login administrativo usam essa mesma conexão. O SGI revalida a finalidade, o vínculo e a sessão original da senha. A prova local usa a caixa do emulador.
 
 ### ADR-014 · Evidência de desempenho e critério de saída
 

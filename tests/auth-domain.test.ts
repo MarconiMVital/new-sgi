@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite, type Transaction } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { makeSessions } from '@/lib/auth/sessions'
 import { AccessError, type NativeKind } from '@/lib/auth/contracts'
 import type { Database, Parameter, Query } from '@/lib/auth/database'
 import { eligible, limit, type Target } from '@/lib/auth/records'
-import { digest, verifier } from '@/lib/auth/vault'
+import { digest } from '@/lib/auth/vault'
 
 const pg = new PGlite()
 function query(connection: PGlite | Transaction): Query {
@@ -100,16 +100,24 @@ async function deliver(handle: string) {
     [digest(handle)],
   )
   expect(h).toBeDefined()
-  const [r] = await db.rows<{ native_kind: string | null }>(
-    'select * from public.sgi_claim_auth_delivery($1,$2)',
-    [h!.job, verifier(h!.job, '012345')],
+  const [r] = await db.rows<{ native_kind: string }>(
+    'select * from public.sgi_claim_auth_delivery($1)',
+    [h!.job],
   )
-  if (r?.native_kind)
+  if (r?.native_kind) {
+    const kind = r.native_kind === 'signup' ? 'confirmation_token' : 'recovery_token'
+    await db.rows('delete from auth.one_time_tokens where user_id=$1 and token_type=$2', [
+      subject,
+      kind,
+    ])
     await db.rows('insert into auth.one_time_tokens values($1,$2,$3,clock_timestamp())', [
       subject,
-      r.native_kind === 'signup' ? 'confirmation_token' : 'recovery_token',
-      randomUUID(),
+      kind,
+      createHash('sha224')
+        .update(email + '012345')
+        .digest('hex'),
     ])
+  }
   await db.rows("select public.sgi_finish_auth_delivery($1,'accepted',null)", [h!.job])
 }
 const invalid = { code: 'CHALLENGE_INVALID' }
@@ -233,11 +241,40 @@ test('guarda o escopo administrativo até o OTP, revalida a função e conta ten
   await deliver(h.challenge_id)
   for (let i = 0; i < 4; i++)
     await expect(challenges.verify(h.challenge_id, '112345', false)).rejects.toMatchObject(invalid)
+  const otpSid = randomUUID()
+  testProvider.verify.mockImplementationOnce(async (kind) => {
+    expect(kind).toBe('magiclink')
+    await db.rows('delete from auth.one_time_tokens where user_id=$1', [subject])
+    return { subject, sid: otpSid }
+  })
   const login = await challenges.verify(h.challenge_id, '012345', false)
   expect(login.kind).toBe('session')
-  expect(await db.rows('select from sgi.sessions')).toHaveLength(1)
+  expect(await db.rows('select provider_session_id from sgi.sessions')).toEqual([
+    { provider_session_id: sid },
+  ])
+  expect(testProvider.logout).toHaveBeenCalled()
   await expect(challenges.verify(h.challenge_id, '012345', false)).rejects.toMatchObject(invalid)
   await sessions.provision(sid, subject, employee, email)
+})
+test('um novo código de recuperação substitui o desafio administrativo pendente dessa identidade', async () => {
+  await active()
+  await db.rows("insert into sgi.authority_assignments values($1,$2,'company_admin')", [
+    org,
+    account,
+  ])
+  const admin = await challenges.signIn('EMP', email, 'senha', 'ip')
+  if (admin.kind !== 'challenge') throw new Error('Desafio administrativo ausente')
+  await deliver(admin.challenge_id)
+  await pg.exec("update sgi.auth_challenges set sent_at=now()-interval '61 seconds'")
+  const recovery = await challenges.start('recover', 'EMP', email, 'ip')
+  await deliver(recovery.challenge_id)
+  await expect(challenges.verify(admin.challenge_id, '012345', false)).rejects.toMatchObject(
+    invalid,
+  )
+  expect(await db.rows('select from sgi.sessions')).toHaveLength(0)
+  await expect(challenges.verify(recovery.challenge_id, '012345', false)).resolves.toMatchObject({
+    kind: 'password',
+  })
 })
 test('plataforma, expiração, remoção de atribuição e credenciais genéricas', async () => {
   await active()
@@ -275,9 +312,9 @@ test('falhas do provedor, cancelamento e elegibilidade são reavaliados', async 
   const h = (await challenges.start('activate', 'EMP', email, 'ip')).challenge_id
   await deliver(h)
   testProvider.verify.mockRejectedValueOnce(new AccessError('CHALLENGE_INVALID'))
-  await expect(challenges.verify(h, '123456', false)).rejects.toMatchObject(invalid)
+  await expect(challenges.verify(h, '012345', false)).rejects.toMatchObject(invalid)
   testProvider.verify.mockRejectedValueOnce(new AccessError('UNAVAILABLE'))
-  await expect(challenges.verify(h, '123456', false)).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+  await expect(challenges.verify(h, '012345', false)).rejects.toMatchObject({ code: 'UNAVAILABLE' })
   await expect(challenges.verify(h, '123456', false)).rejects.toMatchObject(invalid)
   const t = { enabled: true, suspended: false, state: 'active', role: 'admin' } as Target
   expect(eligible(t, 'admin_login')).toBe(true)

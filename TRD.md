@@ -1404,7 +1404,7 @@ Um e-mail corresponde a uma identidade no Supabase Auth e a uma senha. Cada cont
 5. Somente o broker cria a autorização operacional. Vincular o `session_id` validado, o subject e, para a conta interna, o `account_id`, a empresa e sua geração. Emitir a sessão da plataforma em contexto isolado. A promoção a Admin exige autenticação administrativa antes de usar a nova atribuição.
 6. Montar a navegação com ativações e permissões vigentes. Exigir login independente por empresa. Vincular páginas e formulários à sessão de origem e descartar dados em cache se o contexto do browser mudar. Nunca trocar de tenant por um ID enviado pelo cliente.
 
-A verificação adicional por e-mail é um controle do SGI. O broker envia o código administrativo pelo Brevo e mantém apenas um verificador protegido, separado do [login sem senha](https://supabase.com/docs/guides/auth/auth-email-passwordless). Não atribuir `aal2` a esse fluxo. O [MFA nativo do Supabase](https://supabase.com/docs/guides/auth/auth-mfa) tem fatores próprios. Testar que uma sessão do provedor isolada não satisfaz a autorização do SGI, inclusive nas policies RLS.
+A verificação adicional por e-mail é um controle do SGI. Após validar a senha, o broker mantém a sessão do provedor vinculada à tentativa e solicita um OTP nativo para a identidade já existente. O Supabase Auth envia todos os códigos de autenticação pelo mesmo SMTP da Brevo. O broker confere o código da tentativa, confirma seu consumo no Auth e encerra a sessão temporária desse OTP. Somente a sessão original da senha recebe a autorização da empresa ou da plataforma. O fluxo preserva o nível de garantia atribuído pelo provedor. [OTP do Supabase Auth](https://supabase.com/docs/guides/auth/auth-email-passwordless)
 
 <a name="sgi-7-2"></a>
 
@@ -1977,7 +1977,7 @@ Disponibilizar ao Superadmin uma linha por empresa. Ampliar F06 exclusivamente p
 | Monitoramento | Somente dados técnicos minimizados, correlação opaca e sondas controladas | Incidentes, tempos e alertas | Excluir conteúdo pessoal, cabeçalhos sensíveis, tokens, corpos e URLs com parâmetros | Eventos técnicos sujeitos à § 4.8 |
 | Inspeção de anexos | Bytes privados estritamente necessários à verificação | Veredito, instante e digest | Potencial conteúdo pessoal no próprio documento | Controlar acesso, local e descarte. Vedada cópia para telemetria. |
 
-Configurar o [SMTP do Supabase Auth](https://supabase.com/docs/guides/auth/auth-smtp) com Brevo. O SGI faz o envio pela API HTTPS da Brevo nas Edge Functions. Controla o OTP administrativo e a confirmação independente do destino corporativo (§ 7.6). Separar credenciais e finalidades no servidor, mesmo com remetente comum. Isolar ambientes e restringir os destinatários dos ensaios.
+Usar a mesma conexão SMTP da Brevo no Supabase Auth para o primeiro acesso, a confirmação de outro vínculo, a recuperação e o código após a senha de Admin e Superadmin. A função solicita o envio ao Auth e o broker conserva a finalidade e o escopo de cada tentativa. A confirmação independente do destino corporativo tem regras próprias (§ 7.6). Isolar ambientes e restringir os destinatários dos ensaios. [SMTP do Supabase Auth](https://supabase.com/docs/guides/auth/auth-smtp)
 
 | Fase | Remetentes e operação no Brevo |
 | --- | --- |
@@ -2081,7 +2081,7 @@ Medir o RTO desde a indisponibilidade até a retomada validada e o RPO pela dist
 | Código de primeiro acesso | Ativação elegível ou reenvio | Conta vinculada | E-mail | Brevo SMTP | `acesso.ativar` |
 | Código de recuperação | Redefinição de senha elegível ou reenvio | Conta vinculada | E-mail | Brevo SMTP | `acesso.recuperar` |
 | Verificação da troca de login | Admin solicita a mudança de e-mail de um vínculo local | Novo endereço em verificação | E-mail | Brevo API HTTPS | `acesso.trocar` |
-| OTP de login administrativo | Senha válida para a empresa ou plataforma | Admin ou Superadmin da tentativa | E-mail de login | Brevo API HTTPS | `acesso.administrativo` |
+| OTP de login administrativo | Senha válida para a empresa ou plataforma | Admin ou Superadmin da tentativa | E-mail de login | Supabase Auth e Brevo SMTP | `acesso.administrativo` |
 | Confirmação de destino corporativo | Pedido ou reenvio pelo titular autenticado e elegível (§ 7.6) | E-mail corporativo atual da própria conta no Financeiro | E-mail com código, sem relatório | Brevo API HTTPS | `acesso.destino` |
 | Aprovação operacional | Solicitação aprovada na avaliação | Solicitante | E-mail | Brevo API HTTPS | `aviso.aprovar` |
 | Correção necessária | Solicitação devolvida | Solicitante | E-mail e notificação no aplicativo, com acesso à correção | Brevo API HTTPS e SGI | `aviso.corrigir` |

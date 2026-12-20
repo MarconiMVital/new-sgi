@@ -8,7 +8,9 @@ declare actor uuid:=gen_random_uuid(); person uuid:=gen_random_uuid(); org_a uui
 begin
  assert not has_schema_privilege('anon','sgi','usage');
  assert not has_schema_privilege('authenticated','sgi','usage');
- assert not has_function_privilege('authenticated','public.sgi_claim_auth_delivery(uuid,text)','EXECUTE');
+ assert not has_function_privilege('authenticated','public.sgi_claim_auth_delivery(uuid)','EXECUTE');
+ assert not has_function_privilege('anon','public.sgi_claim_auth_delivery(uuid)','EXECUTE');
+ assert has_function_privilege('service_role','public.sgi_claim_auth_delivery(uuid)','EXECUTE');
  assert not has_function_privilege('anon','public.sgi_me()','EXECUTE');
  assert not has_table_privilege('sgi_auth_login','auth.users','SELECT');
  assert not has_table_privilege('sgi_auth_login','sgi.accounts','UPDATE');
@@ -35,6 +37,8 @@ begin
  assert sgi.admit_session('sem-prova',sp,actor,null,null,1,'cofre sintético',null) is null;
  insert into sgi.auth_challenges(handle_digest,rate_key,purpose,subject,state,credential_version,expires_at,provider_session_id)
  values('desafio','limite','platform_login',actor,'checking',1,now()+interval '10 min',sp) returning id into h;
+ assert sgi.admit_session('sem-codigo-consumido',sp,actor,null,null,1,'cofre sintético',h) is null;
+ update sgi.auth_challenges set native_kind='magiclink', verifier='prova-sintetica' where id=h;
  assert sgi.admit_session('com-prova',sp,actor,null,null,1,'cofre sintético',h)='platform';
  assert sgi.set_company_status(sp,actor,org_a,true);
  assert not exists(select from sgi.session_scope(sa,person));
