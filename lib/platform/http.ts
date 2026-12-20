@@ -259,8 +259,18 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
         }
       }
     }
+    // Somente a exceção explícita da transação comprova que a retirada foi recusada.
+    const reason =
+      req.method === 'PUT' &&
+      segments[1] === 'modules' &&
+      error instanceof Error &&
+      error.message === 'DEPENDENCY_UNAVAILABLE' &&
+      'code' in error &&
+      error.code === 'P0001'
+        ? 'obligations_unavailable'
+        : undefined
     const res = NextResponse.json(
-      { data: null, meta: { request_id: requestId }, error: { code, message, fields } },
+      { data: null, meta: { request_id: requestId }, error: { code, message, fields, reason } },
       { status, headers },
     )
     if (error instanceof AccessError && error.retryAfter)

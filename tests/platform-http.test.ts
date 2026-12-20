@@ -348,6 +348,18 @@ test.each([
   },
 )
 
+test('só a recusa transacional do PUT identifica a fonte de obrigações indisponível', async () => {
+  rows
+    .mockResolvedValueOnce([{ count: 1, wait: 1 }])
+    .mockRejectedValueOnce(Object.assign(new Error('DEPENDENCY_UNAVAILABLE'), { code: 'P0001' }))
+  const denied = await request(modulePath, 'PUT', moduleSelection)
+  expect((await denied.json()).error.reason).toBe('obligations_unavailable')
+  rows.mockResolvedValueOnce([{ count: 1, wait: 1 }]).mockResolvedValueOnce([{ result: {} }])
+  const unknown = await request(modulePath, 'PUT', moduleSelection)
+  expect(unknown.status).toBe(503)
+  expect((await unknown.json()).error.reason).toBeUndefined()
+})
+
 test('conteúdo inválido de DETAIL nunca sai da plataforma', async () => {
   for (const detail of [
     'mensagem privada',

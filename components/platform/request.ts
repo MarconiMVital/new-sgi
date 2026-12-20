@@ -52,17 +52,27 @@ export async function request<T>(
   const value: unknown = await response.json()
   if (!response.ok) {
     const failure = z
-      .object({ error: z.object({ code: z.string(), fields: z.unknown().optional() }) })
+      .object({
+        error: z.object({
+          code: z.string(),
+          fields: z.unknown().optional(),
+          reason: z.string().optional(),
+        }),
+      })
       .safeParse(value)
     if (!failure.success) throw new PlatformError('UNAVAILABLE')
-    const { code, fields } = failure.data.error
+    const { code, fields, reason } = failure.data.error
+    if (code === 'DEPENDENCY_UNAVAILABLE' && reason === 'obligations_unavailable')
+      throw new PlatformError('OBLIGATIONS_UNAVAILABLE')
     const directoryErrors: Record<string, string> = {
       NOT_FOUND: 'Cadastro indisponível.',
       STALE_REVISION: 'O cadastro mudou. Reabra os dados antes de confirmar.',
       STATE_CONFLICT: 'A situação do cadastro mudou. Reabra os dados.',
+      RECIPIENT_NOT_ALLOWED:
+        'Este ambiente não permite entrega para esse endereço. Confira a caixa autorizada.',
       ACCOUNT_LINKED: 'Já existe uma conta vinculada a este colaborador ou endereço nesta empresa.',
       LAST_ADMIN: 'A empresa precisa manter pelo menos um administrador ativo.',
-      LEAD_CONFLICT: 'O titular mudou. Reabra a designação antes de confirmar.',
+      LEAD_CONFLICT: 'A titularidade mudou. Reabra os dados antes de confirmar.',
       PROTECTED_RESOURCE: 'Este cadastro é protegido.',
       FEATURE_DISABLED: 'A seção está desativada para esta empresa.',
     }

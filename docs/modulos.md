@@ -12,7 +12,7 @@ No detalhe da empresa, o Superadmin abre **Módulos contratados**. Rateio e Gest
 | Mesmo comando retransmitido | Revalidar acesso e recuperar o recibo. Outra intenção com a mesma chave recebe `409 IDEMPOTENCY_CONFLICT`. |
 | Conjunto sem pré-requisito | `409 DEPENDENCY_REQUIRED`, com os códigos do dependente e do requisito. |
 | Retirada impediria concluir uma obrigação | `409 WORK_PENDING`, com a função e a categoria do impedimento. |
-| Fonte necessária ausente ou incompatível | `503 DEPENDENCY_UNAVAILABLE`. Toda a configuração anterior continua válida. |
+| Fonte necessária ausente ou incompatível | `503 DEPENDENCY_UNAVAILABLE` com `error.reason = obligations_unavailable` quando o banco recusa a retirada. A tela mantém o rascunho, identifica a configuração vigente e permite cancelar ou recarregar. |
 
 `sgi.set_platform_modules` bloqueia a empresa, valida a revisão, escreve as diferenças e registra auditoria e recibo na mesma transação. A desativação conserva os registros históricos. A revisão pertence ao agregado da SPEC 03, portanto uma edição concorrente do cadastro também exige reconfirmação. [Migration](../supabase/migrations/20261220193203_platform_modules.sql) · [Schemas HTTP](../lib/platform/contracts.ts)
 
