@@ -4,14 +4,19 @@ import { Button } from '@/components/ui/button'
 export default async function Ended({
   searchParams,
 }: {
-  searchParams: Promise<{ scope?: string }>
+  searchParams: Promise<{ scope?: string; reason?: string }>
 }) {
-  const login = (await searchParams).scope === 'platform' ? '/platform/login' : '/login'
+  const params = await searchParams
+  const login = params.scope === 'platform' ? '/platform/login' : '/login'
   return (
     <AccessLayout
       label="Acesso"
       heading="Sua sessão terminou"
-      description="Entre novamente para continuar."
+      description={
+        params.reason === 'suspended'
+          ? 'O acesso a esta empresa está suspenso.'
+          : 'Entre novamente para continuar.'
+      }
       back={login}
       aside={
         <>
