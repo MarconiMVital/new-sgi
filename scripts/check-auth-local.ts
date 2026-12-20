@@ -24,6 +24,7 @@ const idp = createClient(stack.api, stack.admin, {
   auth: { persistSession: false, autoRefreshToken: false },
 }).auth.admin
 const password = () => randomBytes(18).toString('hex') + 'a1'
+const companyFixture = z.object({ id: z.uuid(), code: z.string(), name: z.string() })
 let phase = 'preparação'
 
 function client(platformScope = false) {
@@ -88,15 +89,16 @@ async function user(address: string, pass: string) {
 }
 async function tenant() {
   const code = 'SGI' + randomBytes(3).toString('hex').toUpperCase()
+  const name = 'Empresa ' + code
   const [c] =
-    await sql`insert into sgi.companies(company_code,name) values(${code},'Empresa sintética') returning id`
+    await sql`insert into sgi.companies(company_code,name) values(${code},${name}) returning id`
   const [u] = await sql`insert into sgi.units(org_id,name) values(${c!.id},'Matriz') returning id`
   async function employee() {
     const [e] =
       await sql`insert into sgi.employees(org_id,unit_id,name) values(${c!.id},${u!.id},'Pessoa sintética') returning id`
     return z.uuid().parse(e!.id)
   }
-  return { code, id: z.uuid().parse(c!.id), employee }
+  return { code, name, id: z.uuid().parse(c!.id), employee }
 }
 type Browser = ReturnType<typeof client>
 const seen = new Set<string>()
@@ -119,14 +121,15 @@ async function passwordInBrowser(
   address: string,
   pass: string,
 ) {
-  const start = page.waitForResponse((r) => r.url() === origin + '/api/v1/auth/challenges')
   await page.goto(origin + '/' + flow)
   await page.getByLabel('Código da empresa').fill(company)
   await page
     .getByLabel(flow === 'activate' ? 'E-mail cadastrado' : 'E-mail', { exact: true })
     .fill(address)
-  await page.getByRole('button', { name: 'Enviar código' }).click()
-  const result = await start
+  const [result] = await Promise.all([
+    page.waitForResponse((r) => r.url() === origin + '/api/v1/auth/challenges'),
+    page.getByRole('button', { name: 'Enviar código' }).click(),
+  ])
   assert.equal(result.status(), 202)
   const { challenge_id: id } = z
     .object({ challenge_id: z.string().length(43) })
@@ -145,6 +148,12 @@ async function passwordInBrowser(
     data: { password: pass, confirmation: pass },
   })
   assert.equal(other.status(), 422)
+  const invalidField =
+    flow === 'activate' ? page.getByLabel('Nova senha') : page.getByLabel('Confirme a senha')
+  await page.getByLabel('Nova senha').fill(flow === 'activate' ? pass.slice(0, 6) : pass)
+  await page.getByLabel('Confirme a senha').fill(pass.slice(0, 6))
+  await page.getByRole('button', { name: 'Salvar senha' }).click()
+  assert.equal(await invalidField.getAttribute('aria-invalid'), 'true')
   await page.getByLabel('Nova senha').fill(pass)
   await page.getByLabel('Confirme a senha').fill(pass)
   await page.getByRole('button', { name: 'Salvar senha' }).click()
@@ -160,16 +169,149 @@ async function passwordInBrowser(
   assert.equal(replay.status(), 422)
   return Object.keys(await result.json())
 }
-async function loginInBrowser(page: Page, company: string, address: string, password: string) {
+async function loginInBrowser(
+  page: Page,
+  company: z.infer<typeof companyFixture>,
+  address: string,
+  password: string,
+) {
   await page.goto(origin + '/login')
-  await page.getByLabel('Código da empresa').fill(company)
+  await page.getByLabel('Código da empresa').fill(company.code)
   await page.getByLabel('E-mail', { exact: true }).fill(address)
   await page.getByLabel('Senha', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
-  await page.waitForURL('**/workspace')
-  await page.getByRole('heading', { name: 'Minha área' }).waitFor()
+  const me = () => page.waitForResponse((r) => r.url() === origin + '/api/v1/me')
+  async function workspace(response: Awaited<ReturnType<typeof me>>) {
+    assert.equal(response.status(), 200, 'Primeira validação protegida')
+    const view = z
+      .object({ org_id: z.uuid(), company_name: z.string(), context: z.uuid() })
+      .parse(await response.json())
+    assert.equal(view.org_id, company.id)
+    assert.equal(view.company_name, company.name)
+    assert.ok(
+      (await response.request().headerValue('cookie'))
+        ?.split('; ')
+        .some((v) => v.startsWith('sgi_session=')),
+      'Cookie interno na requisição protegida',
+    )
+    await page.getByRole('heading', { name: 'Minha área' }).waitFor()
+    await page.locator('header').getByText(company.name, { exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
+    assert.equal(new URL(page.url()).pathname, '/workspace')
+    return view.context
+  }
+  const [login, first] = await Promise.all([
+    page.waitForResponse((r) => r.url() === origin + '/api/v1/auth/login'),
+    me(),
+    page.getByRole('button', { name: 'Entrar', exact: true }).click(),
+  ])
+  assert.equal(login.status(), 200)
+  const context = await workspace(first)
   const operational = (await page.context().cookies(origin)).filter((c) => c.name === 'sgi_session')
-  assert.ok(operational.length === 1 && operational[0]?.httpOnly && operational[0].secure)
+  const [cookie] = operational
+  assert.ok(operational.length === 1 && cookie?.httpOnly && cookie.secure)
+  assert.equal(cookie.path, '/')
+  assert.equal(cookie.sameSite, 'Lax')
+  const [afterReload, concurrent] = await Promise.all([
+    me(),
+    page.request.get(origin + '/api/v1/me', { headers: { 'x-sgi-context': context } }),
+    page.reload({ waitUntil: 'domcontentloaded' }),
+  ])
+  assert.equal(concurrent.status(), 200, 'Leitura concorrente durante o reload')
+  assert.equal(z.object({ context: z.uuid() }).parse(await concurrent.json()).context, context)
+  assert.equal(await workspace(afterReload), context, 'Mesmo contexto após recarregar')
+  for (const width of [390, 767, 768, 1024, 1199, 1200, 1360]) {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 })
+    await page.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+}
+async function assertGuest(page: Page) {
+  assert.equal((await page.request.get(origin + '/api/v1/me')).status(), 401)
+  await page.goto(origin + '/workspace')
+  await page.waitForURL('**/login')
+  assert.equal(await page.getByRole('heading', { name: 'Minha área' }).count(), 0)
+}
+async function logoutInBrowser(page: Page) {
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await page.waitForURL('**/login')
+  await assertGuest(page)
+}
+async function recoveredLogin(
+  page: Page,
+  company: z.infer<typeof companyFixture>,
+  email: string,
+  first: string,
+  second: string,
+) {
+  const previous = await client().call('auth/login', {
+    company_code: company.code,
+    email,
+    password: first,
+  })
+  assert.equal(previous.status, 401)
+  assert.equal(previous.data.code, 'INVALID_CREDENTIALS')
+  await loginInBrowser(page, company, email, second)
+  await logoutInBrowser(page)
+}
+async function runPrepared(page: Page) {
+  // A quarta caixa do emulador é provisionada para um primeiro acesso futuro por run().
+  const rows = await sql`select c.id,c.company_code as code,c.name from sgi.accounts a
+    join auth.users u on u.id=a.subject join sgi.companies c on c.id=a.org_id
+    join sgi.identities i on i.subject=a.subject
+    where u.email=${missing} and a.state='pending' and not i.password_established`
+  const [company] = z.tuple([companyFixture]).parse(rows)
+  const first = password(),
+    second = password()
+  await assertGuest(page)
+  phase = 'ativação local com Mailpit'
+  await passwordInBrowser(page, 'activate', company.code, missing, first)
+  phase = 'workspace da empresa após ativação e reload'
+  await loginInBrowser(page, company, missing, first)
+  phase = 'indisponibilidade transitória e nova validação'
+  const meUrl = origin + '/api/v1/me'
+  await page.route(meUrl, (route) => route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const retry = page.getByRole('button', { name: 'Tentar novamente' })
+  await retry.waitFor()
+  assert.equal(await page.getByRole('heading', { name: 'Sessão ativa' }).count(), 0)
+  await page.unroute(meUrl)
+  await retry.click()
+  await page.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
+  phase = 'recuperação local com Mailpit'
+  // Respeitar o intervalo de envio do GoTrue na mesma caixa.
+  await delay(61000)
+  await passwordInBrowser(page, 'recover', company.code, missing, second)
+  assert.equal((await page.request.get(meUrl)).status(), 401)
+  phase = 'senha anterior recusada, novo workspace e logout'
+  await recoveredLogin(page, company, missing, first, second)
+  console.log(
+    'Fixture pendente do Mailpit ativado. Workspace, reload, leituras concorrentes, falha transitória, recuperação e logout conferidos.',
+  )
+}
+async function runWorkspace(page: Page) {
+  phase = 'preparação de vínculo ativo no emulador'
+  const email = 'workspace-' + randomUUID() + '@sgi.example',
+    pass = password()
+  const company = await tenant(),
+    subject = await user(email, pass),
+    employee = await company.employee()
+  await sql`insert into sgi.accounts(org_id,employee_id,subject,state,verified_at)
+    values(${company.id},${employee},${subject},'active',now())`
+  phase = 'workspace do fixture ativo e logout'
+  await assertGuest(page)
+  await loginInBrowser(page, company, email, pass)
+  await logoutInBrowser(page)
+  phase = 'sessão do fixture expirada por inatividade'
+  await loginInBrowser(page, company, email, pass)
+  const response = await page.request.get(origin + '/api/v1/me')
+  assert.equal(response.status(), 200)
+  const { context } = z.object({ context: z.uuid() }).parse(await response.json())
+  await sql`update sgi.sessions set activity_at=now()-interval '30 minutes' where id=${context} and org_id=${company.id}`
+  await page.waitForURL('**/session-ended')
+  await assertGuest(page)
+  console.log(
+    'Workspace do fixture descartável aprovado com concorrência, reload, logout e expiração.',
+  )
 }
 async function run(page: Page) {
   const a = await tenant(),
@@ -238,7 +380,8 @@ async function run(page: Page) {
   }, 'Conta manual pendente')
   const publicKeys = await passwordInBrowser(page, 'activate', a.code, member, first)
   assert.deepEqual(Object.keys(unknown.data).sort(), publicKeys.sort())
-  await loginInBrowser(page, a.code, member, first)
+  phase = 'workspace da empresa após ativação e reload'
+  await loginInBrowser(page, a, member, first)
   assert.equal((await login(one, a.code, member, first)).status, 200)
   const aScope = z.uuid().parse((await one.call('me')).data.context)
   phase = 'segundo vínculo da mesma identidade'
@@ -276,6 +419,8 @@ async function run(page: Page) {
   await passwordInBrowser(page, 'recover', a.code, member, second)
   assert.equal((await one.call('me')).status, 401)
   assert.equal((await two.call('me')).status, 401)
+  phase = 'troca de senha e workspace após recuperação'
+  await recoveredLogin(page, b, member, first, second)
   assert.equal((await login(two, b.code, member, second)).status, 200)
   const denied = await two.call('auth/login', {
     company_code: b.code,
@@ -315,10 +460,32 @@ async function run(page: Page) {
   )
 }
 const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+page.setDefaultTimeout(15000)
+const checks: string[] = []
+page.on('response', (response) => {
+  const path = new URL(response.url()).pathname
+  if (
+    ![
+      '/api/v1/auth/login',
+      '/workspace',
+      '/api/v1/me',
+      '/api/v1/auth/logout',
+      '/session-ended',
+      '/login',
+    ].includes(path)
+  )
+    return
+  checks.push(path + ' ' + response.status())
+  if (checks.length > 10) checks.shift()
+})
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  await run(page)
+  if (process.argv.includes('--prepared')) await runPrepared(page)
+  else if (process.argv.includes('--workspace')) await runWorkspace(page)
+  else await run(page)
 } catch (e) {
+  const source =
+    e instanceof Error ? e.stack?.match(/check-auth-local\.ts:\d+:\d+/)?.[0] : undefined
   console.error(
     'Falha no ensaio local em ' + phase + '.',
     e instanceof assert.AssertionError && typeof e.actual === 'number'
@@ -326,6 +493,10 @@ try {
       : e instanceof Error
         ? e.name
         : 'Verificação recusada',
+    source ?? '',
+    ['/login', '/workspace', '/session-ended'].find((p) => new URL(page.url()).pathname === p) ??
+      '',
+    checks.join(' → '),
   )
   process.exitCode = 1
 } finally {

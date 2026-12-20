@@ -18,25 +18,30 @@ export function makeSessions(db: Database, connect = provider) {
   async function read(token: string, platform: boolean, activity = false, expected?: string) {
     const hash = digest(token),
       lease = randomUUID()
+    const eligible = `s.handle_digest=$1 and (s.role='platform')=$2 and ($3::uuid is null or s.id=$3)
+       and s.revoked_at is null and s.vault is not null
+       and exists(select from sgi.session_scope(s.provider_session_id,s.subject))`
+    const context = [hash, platform, expected ?? null]
     let record: Entry | undefined
     for (let attempt = 0; attempt < 24; attempt++) {
       const [r] = await db.rows<Entry>(
-        `update sgi.sessions s set refresh_lease=$2,refresh_until=now()+interval '25 seconds'
-       where handle_digest=$1 and (role='platform')=$3 and ($4::uuid is null or s.id=$4) and revoked_at is null and vault is not null
-       and exists(select from sgi.session_scope(s.provider_session_id,s.subject))
+        `update sgi.sessions s set refresh_lease=$4,refresh_until=now()+interval '25 seconds'
+       where ${eligible}
        and (refresh_lease is null or refresh_until<=now()) returning vault,subject,provider_session_id`,
-        [hash, lease, platform, expected ?? null],
+        [...context, lease],
       )
       if (r) {
         record = r
         break
       }
-      const busy = await db.rows(
-        "select id from sgi.sessions where handle_digest=$1 and refresh_until>now() and revoked_at is null and (role='platform')=$2 and ($3::uuid is null or id=$3)",
-        [hash, platform, expected ?? null],
+      const [session] = await db.rows<{ busy: boolean }>(
+        `select refresh_lease is not null and refresh_until>now() as busy
+         from sgi.sessions s where ${eligible}`,
+        context,
       )
-      if (!busy.length) required()
-      await pause(100)
+      if (!session) required()
+      // Outra leitura pode ter liberado o cofre entre o UPDATE e o SELECT.
+      if (session.busy) await pause(100)
     }
     if (!record) throw new AccessError('UNAVAILABLE')
     try {

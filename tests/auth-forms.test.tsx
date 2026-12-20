@@ -148,15 +148,31 @@ test('dados do workspace ficam ocultos offline e reaparecem só depois da revali
     }
   }
   vi.stubGlobal('EventSource', Events)
+  f.mockResolvedValueOnce(Response.json({}, { status: 503 }))
   render(<Workspace initial={view} />)
+  await screen.findByText('Não foi possível verificar seu acesso.')
+  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  click('Tentar novamente')
   await screen.findByText('Pessoa sintética')
-  act(() => {
+  f.mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  await act(async () => {
     sources.at(-1)?.onerror?.()
   })
   expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
   act(() => {
     sources.at(-1)?.dispatchEvent(new Event('verified'))
   })
+  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  click('Tentar novamente')
+  await screen.findByText('Pessoa sintética')
+  // Uma queda admite uma reconexão; outra queda antes de "verified" pede ação humana.
+  await act(async () => sources.at(-1)?.onerror?.())
+  await screen.findByText('Pessoa sintética')
+  const readsBeforeFailure = f.mock.calls.length
+  act(() => sources.at(-1)?.onerror?.())
+  expect(f).toHaveBeenCalledTimes(readsBeforeFailure)
+  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  click('Tentar novamente')
   await screen.findByText('Pessoa sintética')
   online = false
   act(() => {
@@ -167,8 +183,14 @@ test('dados do workspace ficam ocultos offline e reaparecem só depois da revali
   online = true
   act(() => window.dispatchEvent(new Event('online')))
   await screen.findByText('Pessoa sintética')
-  f.mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  const pendingLogout = Promise.withResolvers<Response>()
+  f.mockReturnValueOnce(pendingLogout.promise)
+  const activeEvents = sources.at(-1)
   click('Sair')
+  expect(activeEvents?.close).toHaveBeenCalled()
+  expect(screen.queryByText('Pessoa sintética')).not.toBeInTheDocument()
+  act(() => activeEvents?.dispatchEvent(new Event('revoked')))
+  await act(async () => pendingLogout.resolve(Response.json({}, { status: 503 })))
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir')
 })
 

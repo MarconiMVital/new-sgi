@@ -178,16 +178,64 @@ test('recupera, encerra a sessão e revalida origem e contexto da atividade', as
   await expect(sessions.read(s.token, false)).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
   expect(await sessions.active(sid, subject)).toBe(false)
 })
+test('mantém a sessão quando outra leitura libera o cofre durante a revalidação', async () => {
+  await active()
+  const login = await challenges.signIn('EMP', email, 'Anterior1', 'ip')
+  if (login.kind !== 'session') throw new Error('Sessão ausente')
+  const { view } = await sessions.read(login.token, false)
+  const lease = randomUUID()
+  await db.rows(
+    "update sgi.sessions set refresh_lease=$1,refresh_until=now()+interval '25 seconds' where id=$2",
+    [lease, view.context],
+  )
+  await expect(sessions.read(login.token, true, false, view.context)).rejects.toMatchObject({
+    code: 'AUTH_REQUIRED',
+  })
+  await expect(sessions.read(login.token, false, false, randomUUID())).rejects.toMatchObject({
+    code: 'AUTH_REQUIRED',
+  })
+
+  // A leitura concorrente conclui logo após a primeira tentativa de adquirir o cofre.
+  let released = false
+  const concurrent = makeSessions(
+    {
+      ...db,
+      async rows<T extends object>(sql: string, args?: Parameter[]) {
+        const result = await db.rows<T>(sql, args)
+        if (!released) {
+          released = true
+          expect(result).toHaveLength(0)
+          await db.rows(
+            'update sgi.sessions set refresh_lease=null,refresh_until=null where refresh_lease=$1',
+            [lease],
+          )
+        }
+        return result
+      },
+    },
+    () => testProvider,
+  )
+  expect((await concurrent.read(login.token, false, false, view.context)).view).toEqual(view)
+})
 test('logout é local e repetível, inatividade e limite absoluto independem da renovação', async () => {
   await active()
   const s = await challenges.signIn('EMP', email, 'senha', 'ip')
   if (s.kind !== 'session') throw new Error('Sessão ausente')
   const view = (await sessions.read(s.token, false)).view
-  for (const column of ['activity_at', 'issued_at']) {
-    await pg.exec('update sgi.sessions set ' + column + "=now()-interval '12 hours'")
-    await expect(sessions.read(s.token, false)).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
-    await pg.exec('update sgi.sessions set ' + column + '=now()')
-  }
+  await pg.exec("update sgi.sessions set activity_at=now()-interval '29 minutes'")
+  const activityTime = () => db.rows('select activity_at from sgi.sessions')
+  const beforeRead = await activityTime()
+  expect((await sessions.read(s.token, false)).view).toEqual(view)
+  expect(await activityTime()).toEqual(beforeRead)
+  await pg.exec("update sgi.sessions set activity_at=now()-interval '30 minutes'")
+  await expect(sessions.read(s.token, false, true, view.context)).rejects.toMatchObject({
+    code: 'AUTH_REQUIRED',
+  })
+  await pg.exec("update sgi.sessions set activity_at=now(),issued_at=now()-interval '12 hours'")
+  await expect(sessions.read(s.token, false, true, view.context)).rejects.toMatchObject({
+    code: 'AUTH_REQUIRED',
+  })
+  await pg.exec('update sgi.sessions set issued_at=now()')
   testProvider.identity.mockResolvedValueOnce({ sid: randomUUID(), subject })
   await expect(sessions.read(s.token, false)).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
   await expect(sessions.logout(s.token, true, view.context)).rejects.toMatchObject({
@@ -195,6 +243,7 @@ test('logout é local e repetível, inatividade e limite absoluto independem da 
   })
   await sessions.logout(s.token, false, view.context)
   await sessions.logout(s.token, false, view.context)
+  await expect(sessions.read(s.token, false)).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
   expect(testProvider.logout).toHaveBeenCalledTimes(1)
 })
 test('respostas neutras, bloqueio após cinco tentativas, troca do handle e limite por contexto', async () => {

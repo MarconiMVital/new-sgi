@@ -78,8 +78,12 @@ function stream(req: Request, sid: string, subject: string) {
       req.signal.addEventListener('abort', close, { once: true })
       const poll = async () => {
         if (abort.signal.aborted) return
-        const live = await sessions.active(sid, subject).catch(() => false)
+        const live = await sessions.active(sid, subject).catch(() => undefined)
         if (abort.signal.aborted) return
+        if (live === undefined) {
+          close()
+          return
+        }
         controller.enqueue(
           encoder.encode(live ? 'event: verified\ndata: {}\n\n' : 'event: revoked\ndata: {}\n\n'),
         )

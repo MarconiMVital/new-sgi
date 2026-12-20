@@ -105,7 +105,10 @@ for (const width of [390, 1360]) {
       expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
       await fit(page, width)
       await mkdir('artifacts/auth', { recursive: true })
-      await page.screenshot({ path: 'artifacts/auth/' + path!.slice(1) + '-otp-' + width + '.png' })
+      await page.screenshot({
+        path: 'artifacts/auth/' + path!.slice(1) + '-otp-' + width + '.png',
+        mask: [otp],
+      })
       await page.getByRole('button', { name: 'Confirmar código' }).click()
       await page.getByLabel('Nova senha').fill('a1234567')
       await page.getByLabel('Confirme a senha').fill('diferente')
