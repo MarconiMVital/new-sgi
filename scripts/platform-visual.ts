@@ -54,22 +54,9 @@ export async function checkPlatformVisual(
       await page.mouse.move(0, 0)
       await page.evaluate(() => window.scrollTo(0, 0))
       await expect(heading).toHaveText(expectedHeading)
-      let audit = await new AxeBuilder({ page }).analyze()
-      if (
-        audit.violations.some((v) => v.id === 'page-has-heading-one') &&
-        !(await heading.isVisible())
-      ) {
-        // O broker oculta a área privada enquanto relê a sessão. Auditar a tela do fluxo.
-        await expect(heading).toHaveText(expectedHeading)
-        audit = await new AxeBuilder({ page }).analyze()
-      }
-      for (const violation of audit.violations) {
-        const controls = violation.nodes.map((node) => {
-          const selector = node.target.join(' ')
-          return /^[a-z#.> :()_0-9-]{1,120}$/i.test(selector) ? selector : 'elemento'
-        })
-        console.error('axe', violation.id, controls.join(', '))
-      }
+      const audit = await new AxeBuilder({ page }).analyze()
+      if (audit.violations.length)
+        console.error('axe', audit.violations.map((item) => item.id).join(', '))
       assert.deepEqual(
         audit.violations.map((item) => item.id),
         [],

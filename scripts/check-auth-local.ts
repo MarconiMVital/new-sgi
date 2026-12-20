@@ -496,6 +496,14 @@ async function runPlatform(globalPage: Page) {
     if (code) await page.getByLabel('Código da empresa').fill(code)
     await page.getByLabel(code ? 'E-mail' : 'E-mail de acesso', { exact: true }).fill(address)
     await page.getByLabel('Senha', { exact: true }).fill(pass)
+    // Um login da mesma caixa pode ter deixado um OTP anterior no Mailpit.
+    const priorMail = await fetch(
+      'http://127.0.0.1:55424/api/v1/search?query=' + encodeURIComponent('to:' + address),
+    )
+    const inbox = z
+      .object({ messages: z.array(z.object({ ID: z.string() })) })
+      .parse(await priorMail.json())
+    for (const letter of inbox.messages) seen.add(letter.ID)
     const [opened] = await Promise.all([
       page.waitForResponse((r) => r.url() === origin + '/api/v1/' + prefix + 'auth/login'),
       page.getByRole('button', { name: code ? 'Entrar' : 'Continuar', exact: true }).click(),

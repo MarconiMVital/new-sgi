@@ -282,9 +282,10 @@ async function exerciseDepartments(page: Page, unitId: string) {
   )
   await visual(page, 'setor-historico-ficha')
   await page.getByRole('link', { name: 'Editar colaborador' }).click()
-  await expect(page.getByLabel('Setor', { exact: true })).toHaveAccessibleDescription(
-    'Inativo · vínculo histórico',
-  )
+  await expect(page.getByRole('heading', { name: 'Editar colaborador', exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('combobox', { name: 'Setor', exact: true }),
+  ).toHaveAccessibleDescription('Inativo · vínculo histórico')
   await visual(page, 'setor-historico-edicao')
   await page.getByLabel('Nome completo').fill('Cadastro histórico atualizado')
   await save(page, 'employees/' + historical.id, 'Salvar colaborador', 'PATCH')
@@ -368,14 +369,6 @@ try {
   })
   const adminPage = await adminContext.newPage(),
     rhPage = await rhContext.newPage()
-  adminPage.on('response', (r) => {
-    if (r.status() >= 400) {
-      const segment = new URL(r.url()).pathname.match(
-        /^\/api\/v1\/(me|employees|directory|units|departments|selectors)(?:\/|$)/,
-      )?.[1]
-      if (segment) console.error('HTTP local', segment, r.status())
-    }
-  })
   phase = 'recuperação das identidades locais do próprio ensaio'
   await Promise.all([
     box.id && recoverFixture(adminPage, admin),

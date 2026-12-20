@@ -169,9 +169,10 @@ export async function checkPlatformModules(page: Page, origin: string, context: 
   const current = await read(allocation)
   await check('Rateio').uncheck()
   await button('Confirmar módulos').click()
-  await expect(page.getByRole('alert')).toContainText('Nada foi salvo')
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Nada foi salvo')
   await expect(button('Recarregar configuração')).toBeFocused()
   assert.deepEqual(await read(allocation), current)
+  await capture('retirada-indisponivel')
   await button('Cancelar').click()
   await expect(check('Rateio')).toBeChecked()
   console.log(
