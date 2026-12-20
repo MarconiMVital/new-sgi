@@ -166,6 +166,36 @@ describe('Supabase de desenvolvimento', () => {
 })
 
 describe('Preview de desenvolvimento', () => {
+  test('identifica apenas os campos de entrada e as fases de serviço', async () => {
+    const http = api()
+    const secret = 'private-value that must stay hidden'
+    await expect(
+      verifyPreview({ ...vercel, VERCEL_TOKEN: '', VERCEL_ORG_ID: secret }),
+    ).rejects.toThrow(
+      'Entrada do ambiente protegido sgi-dev · VERCEL_ORG_ID inválido, VERCEL_TOKEN ausente',
+    )
+    expect(http).not.toHaveBeenCalled()
+    http.mockRejectedValueOnce(new Error(secret))
+    await expect(verifyPreview(vercel)).rejects.toThrow(
+      'Verificação do Supabase · Serviço indisponível ou resposta inválida.',
+    )
+    mockDev(http)
+    http.mockResolvedValueOnce(new Response(secret, { status: 403 }))
+    await expect(verifyPreview(vercel)).rejects.toThrow('Acesso à Vercel · HTTP 403')
+  })
+  test('lê o deployment imutável pelo ID quando a listagem omite a procedência', async () => {
+    const http = api()
+    mockDev(http)
+    const candidate = { uid: 'dpl_example' }
+    http
+      .mockResolvedValueOnce(Response.json({ deployments: [candidate, { uid: 'dpl_right' }] }))
+      .mockResolvedValueOnce(Response.json({ ...preview, id: 'dpl_wrong' }))
+      .mockResolvedValueOnce(Response.json({ ...preview, id: 'dpl_right' }))
+    await expect(verifyPreview(vercel)).resolves.toBe('https://sgi-test.vercel.app')
+    expect(http.mock.calls.at(-1)?.[0]).toBe(
+      'https://api.vercel.com/v13/deployments/dpl_right?teamId=team_test&withGitRepoInfo=true',
+    )
+  })
   test('aceita apenas a URL exata do projeto, organização, repo e commit integrados', async () => {
     const deployments = [
       { ...preview, target: 'production' },

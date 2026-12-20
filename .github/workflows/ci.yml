@@ -81,7 +81,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
       - name: Conferir o projeto de desenvolvimento e localizar a Preview deste commit
         id: preview
         env:
@@ -91,6 +90,7 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: node scripts/ci.ts preview
+      - run: npx playwright install --with-deps --only-shell chromium
       - name: Repetir o teste no ambiente integrado
         env:
           SGI_DEV_PROJECT_REF: ${{ vars.SGI_DEV_PROJECT_REF }}

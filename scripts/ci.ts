@@ -11,6 +11,17 @@ const environment = z.object({
   GITHUB_SHA: sha,
 })
 type Source = Readonly<Record<string, string | undefined>>
+class CheckError extends Error {}
+
+async function checkPhase<T>(phase: string, read: () => Promise<T>) {
+  try {
+    return await read()
+  } catch (error) {
+    const detail =
+      error instanceof CheckError ? error.message : 'Serviço indisponível ou resposta inválida.'
+    throw new CheckError(phase + ' · ' + detail)
+  }
+}
 
 async function readJSON(url: string, headers: Record<string, string>) {
   const response = await fetch(url, {
@@ -18,8 +29,7 @@ async function readJSON(url: string, headers: Record<string, string>) {
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   })
-  if (!response.ok)
-    throw new Error(`Falha na verificação de ${new URL(url).hostname} (HTTP ${response.status})`)
+  if (!response.ok) throw new CheckError(`HTTP ${response.status}`)
   return response.json() as Promise<unknown>
 }
 
@@ -96,7 +106,7 @@ export async function verifyDevSupabase(env: Source, linkedRef?: string) {
   const apikey = access.data.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   const settings = await readJSON(`${url}/auth/v1/settings`, { apikey })
   if (!authSettings.safeParse(settings).success)
-    throw new Error(
+    throw new CheckError(
       'Confira o cadastro público, os provedores e a confirmação de e-mail do sgi-dev.',
     )
 
@@ -108,7 +118,7 @@ export async function verifyDevSupabase(env: Source, linkedRef?: string) {
       signal: AbortSignal.timeout(15000),
     })
     if (response.status !== 406 || !profileDenied.safeParse(await response.json()).success)
-      throw new Error(`Não foi possível confirmar que a Data API bloqueia o schema ${schema}.`)
+      throw new CheckError(`Não foi possível confirmar que a Data API bloqueia o schema ${schema}.`)
   }
 }
 
@@ -118,7 +128,7 @@ const preview = environment.extend({
   GITHUB_REPOSITORY_ID: z.string().regex(/^\d+$/),
   VERCEL_ORG_ID: name,
   VERCEL_PROJECT_ID: name,
-  VERCEL_TOKEN: z.string().min(1),
+  VERCEL_TOKEN: z.string().regex(/^\S+$/),
 })
 const deployment = z.object({
   url: z.string().regex(/^[a-z0-9-]+\.vercel\.app$/),
@@ -137,11 +147,16 @@ const deployment = z.object({
 
 export async function verifyPreview(env: Source) {
   const parsed = preview.safeParse(env)
-  if (!parsed.success)
-    throw new Error('Confira o ambiente protegido sgi-dev e as variáveis de Preview.')
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => {
+      const field = String(issue.path[0])
+      return field + (env[field]?.trim() ? ' inválido' : ' ausente')
+    })
+    throw new CheckError('Entrada do ambiente protegido sgi-dev · ' + fields.join(', '))
+  }
   const { GITHUB_SHA, GITHUB_REPOSITORY_ID, VERCEL_ORG_ID, VERCEL_PROJECT_ID, VERCEL_TOKEN } =
     parsed.data
-  await verifyDevSupabase(parsed.data)
+  await checkPhase('Verificação do Supabase', () => verifyDevSupabase(parsed.data))
 
   // Resolver a URL imutável diretamente na equipe configurada. Não aceitar URLs de um PR.
   const query = new URLSearchParams({
@@ -151,14 +166,23 @@ export async function verifyPreview(env: Source) {
     sha: GITHUB_SHA,
     state: 'READY',
   })
+  const vercelJSON = (url: string) =>
+    checkPhase('Acesso à Vercel', () => readJSON(url, { Authorization: `Bearer ${VERCEL_TOKEN}` }))
   for (let i = 0; i < 24; i++) {
-    const data = await readJSON(`https://api.vercel.com/v7/deployments?${query}`, {
-      Authorization: `Bearer ${VERCEL_TOKEN}`,
-    })
+    const data = await vercelJSON(`https://api.vercel.com/v7/deployments?${query}`)
     const list = z.object({ deployments: z.array(z.unknown()) }).safeParse(data)
-    if (!list.success) throw new Error('Resposta inesperada da Vercel.')
+    if (!list.success)
+      throw new CheckError('Busca do deployment READY · Resposta inesperada da Vercel.')
     for (const item of list.data.deployments) {
-      const release = deployment.safeParse(item).data
+      let release = deployment.safeParse(item).data
+      if (!release) {
+        const candidate = z.object({ uid: z.string().regex(/^dpl_[A-Za-z0-9]+$/) }).safeParse(item)
+        if (!candidate.success) continue
+        const id = candidate.data.uid
+        const params = new URLSearchParams({ teamId: VERCEL_ORG_ID, withGitRepoInfo: 'true' })
+        const detail = await vercelJSON(`https://api.vercel.com/v13/deployments/${id}?${params}`)
+        release = deployment.extend({ id: z.literal(id) }).safeParse(detail).data
+      }
       if (
         release &&
         release.ownerId === VERCEL_ORG_ID &&
@@ -170,7 +194,7 @@ export async function verifyPreview(env: Source) {
     }
     if (i < 23) await delay(10000)
   }
-  throw new Error('Preview da develop indisponível ou divergente.')
+  throw new CheckError('Busca do deployment READY · Preview da develop indisponível ou divergente.')
 }
 
 if (import.meta.main) {
