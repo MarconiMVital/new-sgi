@@ -232,7 +232,7 @@ async function exerciseUnit(page: Page) {
   await save(page, 'units/' + saved.id, 'Salvar unidade', 'PATCH')
   return saved.id
 }
-async function exerciseDepartments(page: Page) {
+async function exerciseDepartments(page: Page, unitId: string) {
   await home(page, 'departments')
   const protectedRow = page
     .getByRole('row')
@@ -247,6 +247,12 @@ async function exerciseDepartments(page: Page) {
   const result = await save(page, 'departments', 'Salvar setor')
   await expect(page.getByRole('heading', { name: 'Setor cadastrado' })).toBeVisible()
   await page.getByRole('link', { name: 'Ver setores' }).click()
+  await home(page, 'employees/new')
+  await page.getByLabel('Nome completo').fill('Pessoa de vínculo histórico')
+  await page.getByLabel('Unidade', { exact: true }).selectOption(unitId)
+  await page.getByLabel('Setor', { exact: true }).selectOption(result.id)
+  const historical = await save(page, 'employees', 'Salvar colaborador')
+  await home(page, 'departments')
   const row = page.getByRole('row').filter({ has: page.getByText('Qualidade', { exact: true }) })
   const open = row.getByRole('button', { name: 'Desativar', exact: true })
   await open.click()
@@ -267,6 +273,21 @@ async function exerciseDepartments(page: Page) {
   ])
   assert.equal(response.status(), 200)
   await expect(row).toContainText('Inativo')
+  await home(page, 'employees/' + historical.id)
+  await expect(page.getByLabel('Setor', { exact: true })).toHaveValue(
+    'Qualidade · Inativo · vínculo histórico',
+  )
+  await visual(page, 'setor-historico-ficha')
+  await page.getByRole('link', { name: 'Editar colaborador' }).click()
+  await expect(
+    page.getByRole('option', { name: 'Qualidade · Inativo · vínculo histórico' }),
+  ).toBeAttached()
+  await visual(page, 'setor-historico-edicao')
+  await page.getByLabel('Nome completo').fill('Cadastro histórico atualizado')
+  await save(page, 'employees/' + historical.id, 'Salvar colaborador', 'PATCH')
+  await home(page, 'employees/new')
+  await expect(page.getByRole('option', { name: 'Financeiro', exact: true })).toBeAttached()
+  await expect(page.getByRole('option', { name: /Qualidade/ })).toHaveCount(0)
   return result.id
 }
 
@@ -302,8 +323,11 @@ async function exerciseEmployee(page: Page, admin: boolean, unitId: string) {
   await page.getByRole('button', { name: submit, exact: true }).click()
   await expect(address).toBeFocused()
   await expect(address).toHaveAttribute('aria-invalid', 'true')
-  if (admin) await address.fill('financeiro@sgi.example')
-  else await sector.selectOption({ label: 'Operações' })
+  if (admin) {
+    await address.fill('financeiro@sgi.example')
+    await address.blur()
+  } else await sector.selectOption({ label: 'Operações' })
+  await expect(address).toHaveAttribute('aria-invalid', 'false')
   const saved = await save(page, 'employees', submit)
   await expect(page.getByRole('heading', { name: 'Colaborador cadastrado' })).toBeVisible()
   await visual(page, admin ? 'colaborador-cadastrado-admin' : 'colaborador-cadastrado-rh')
@@ -358,7 +382,7 @@ try {
       where org_id=${org} and id=${rh.employee}`
     await sql`select sgi.record_lead_obligation(${org},${randomUUID()},'fleet.change',${rh.account})`
     await login(rhPage, rh, false)
-    await checkPermissionScreens(adminPage, rhPage, origin, rh.account)
+    await checkPermissionScreens(adminPage, rhPage, origin, rh.account, rh.employee)
     phase = 'verificação adicional do Admin recém-nomeado'
     await login(rhPage, rh, true)
     assert.equal((await rhPage.request.get(origin + '/api/v1/groups')).status(), 200)
@@ -380,7 +404,7 @@ try {
   } else {
     phase = 'cadastros com RH desligado'
     const branch = await exerciseUnit(adminPage)
-    const sector = await exerciseDepartments(adminPage)
+    const sector = await exerciseDepartments(adminPage, branch)
     await exerciseEmployee(adminPage, true, branch)
     phase = 'cadastro permitido via grupos'
     await sql`insert into sgi.activations(org_id,capability_id,enabled)
@@ -433,8 +457,13 @@ try {
   }
 } catch (error) {
   console.error('Falha no ensaio local durante ' + phase + '.')
-  if (error instanceof Error)
-    console.error(error.message.replace(/challenge_id[^\s]*/gi, '[desafio]').slice(0, 1000))
+  // Erros do Playwright podem incluir valores de inputs, links e HTML do titular.
+  if (error instanceof Error) {
+    const safe = error.message.match(
+      /^(Alvo de toque pequeno|A página ultrapassou a largura|Acessibilidade) em [a-z0-9-]+ a [0-9]+ px\.|^Gravação da tela [a-z]+ [A-Z_]*|^OTP do ensaio não recebido pelo Mailpit\.|^O ensaio requer uma caixa sintética dedicada/,
+    )
+    if (safe) console.error(safe[0])
+  }
   process.exitCode = 1
 } finally {
   await browser.close()

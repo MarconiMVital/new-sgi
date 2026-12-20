@@ -25,6 +25,8 @@ Os caminhos abaixo são relativos a `/api/v1`. A sessão interna verificada dete
 
 O SQL confere acesso, referências, revisão e elegibilidade dentro da transação que grava cadastro, auditoria e recibo. Uma repetição da mesma intenção revalida o acesso. A mesma chave com outra entrada e a revisão antiga produzem conflitos próprios. Os registros anteriores do primeiro provisionamento continuam legíveis, inclusive sem setor. A atualização cadastral comum exige os campos previstos. [Migration do diretório](../supabase/migrations/20261220203001_employee_directory.sql) · [Projeção do setor](../supabase/migrations/20261220203007_employee_directory_projection.sql) · [Guarda de matriz](../supabase/migrations/20261220203512_branch_headquarters_guard.sql)
 
+A ficha pede `GET /employees/{id}?view=employment`. O campo `department_active` distingue setor ativo, inativo e cadastro ainda sem setor. Um vínculo histórico acompanha a pessoa durante a edição de outros dados. Para quem pode editar, `lead_impact` indica se uma transferência retiraria a titularidade do Gestor Geral. Na consulta apenas para leitura, o campo vale `null`. A edição de unidade envia `expected_lead` com a expectativa exibida. Uma mudança entre a leitura e a gravação devolve `409 LEAD_CONFLICT`. Reabrir a ficha antes de confirmar. O recibo `lead_vacated` acompanha a mesma intenção no replay. [Projeção e conferência transacional](../supabase/migrations/20261220225104_directory_employment_impact.sql)
+
 ## Contratos para as próximas SPECs
 
 - **06 · Contas.** `employee_id` é estável na empresa. A situação de conta é informativa no cadastro. Só a ação administrativa separada de conta pode iniciar o provisionamento.

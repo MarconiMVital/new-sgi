@@ -81,6 +81,10 @@ test.each([
   ['departments', [department]],
   ['employees', [employee]],
   ['employees/' + id, employee],
+  [
+    'employees/' + id + '?view=employment',
+    { ...employee, department_active: null, lead_impact: false },
+  ],
   ['directory/access', access],
   ['selectors/units', [{ id, name: 'Sede' }]],
   ['selectors/departments', [{ id, name: 'Finanças', is_finance: true }]],
@@ -273,4 +277,15 @@ test('OPTIONS e verbos não suportados respeitam o recurso', async () => {
   expect((await request('selectors/unknown')).status).toBe(404)
   expect((await request('departments/' + id)).status).toBe(404)
   expect(read).not.toHaveBeenCalled()
+})
+
+test('o recibo da transferência contém o efeito conferido no banco e conserva a expectativa no comando', async () => {
+  const input = { revision: 2, unit_id: randomUUID(), expected_lead: true }
+  raw = { id, revision: 3, lead_vacated: true }
+  const saved = await request('employees/' + id, 'PATCH', input)
+  expect(saved.status).toBe(200)
+  expect((await saved.json()).data).toEqual(raw)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4])).toEqual(input)
+  raw = { id, revision: 3 }
+  expect((await request('employees/' + id, 'PATCH', input)).status).toBe(503)
 })

@@ -14,6 +14,7 @@ export function TextField({
   autoComplete,
   type = 'text',
   required,
+  onBlur,
 }: {
   name: string
   label: string
@@ -23,6 +24,7 @@ export function TextField({
   type?: string
   autoComplete?: string
   required?: boolean
+  onBlur?: (value: string) => void
 }) {
   return (
     <div className="auth-field">
@@ -35,6 +37,7 @@ export function TextField({
         defaultValue={initial ?? ''}
         readOnly={readOnly}
         required={required}
+        onBlur={(event) => onBlur?.(event.currentTarget.value)}
         aria-invalid={!!error}
         aria-describedby={error ? name + '-error' : undefined}
       />

@@ -19,6 +19,8 @@ import {
   editEmployee,
   editUnit,
   employee,
+  employeeDetail,
+  transferResult,
   municipalityQuery,
   mutationResult,
   passengerOption,
@@ -70,6 +72,7 @@ const errors = {
   NOT_FOUND: [404, 'Cadastro indisponível.'],
   METHOD_NOT_ALLOWED: [405, 'Método indisponível.'],
   VALIDATION_FAILED: [422, 'Confira os campos indicados.'],
+  LEAD_CONFLICT: [409, 'A titularidade mudou. Reabra o cadastro antes de confirmar.'],
   STALE_REVISION: [409, 'O cadastro foi alterado. Reabra os dados antes de confirmar.'],
   STATE_CONFLICT: [409, 'A ação não está disponível no estado atual.'],
   IDEMPOTENCY_CONFLICT: [409, 'Esta tentativa já foi usada com outros dados.'],
@@ -172,18 +175,32 @@ export async function directoryRoute(req: NextRequest, resource: string, parts: 
     if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
     const query = Object.fromEntries(params)
     const page = hasKey(pages, op) ? pageQuery(op, query, session.view.context) : null
-    if (!page) empty.parse(query)
+    const employment = op === 'employees.get' && query.view === 'employment'
+    if (employment) z.strictObject({ view: z.literal('employment') }).parse(query)
+    else if (!page) empty.parse(query)
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
     const payload = write ? writes[op].parse(await readJsonBody(req)) : (page?.payload ?? {})
-    const [row] = await db.rows<{ result: unknown }>(
-      'select sgi.directory_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-      [session.sid, session.subject, op, target, JSON.stringify(payload), key],
-    )
+    const transfer = op === 'employees.update' && 'expected_lead' in payload
+    const [row] = employment
+      ? await db.rows<{ result: unknown }>(
+          'select sgi.directory_employee_detail($1,$2,$3) as result',
+          [session.sid, session.subject, target],
+        )
+      : await db.rows<{ result: unknown }>(
+          'select sgi.directory_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+          [session.sid, session.subject, op, target, JSON.stringify(payload), key],
+        )
     let data: unknown
     let nextCursor: string | null = null
     if (page) ({ data, nextCursor } = page.response(row?.result))
     else {
-      const schema = hasKey(details, op) ? details[op] : mutationResult
+      const schema = employment
+        ? employeeDetail
+        : transfer
+          ? transferResult
+          : hasKey(details, op)
+            ? details[op]
+            : mutationResult
       const result = schema.safeParse(row?.result)
       if (!result.success || (target && (!('id' in result.data) || result.data.id !== target)))
         throw new Error('DEPENDENCY_UNAVAILABLE')

@@ -8,6 +8,7 @@ export async function checkPermissionScreens(
   memberPage: Page,
   origin: string,
   memberId: string,
+  employeeId: string,
 ) {
   const groups = origin + '/workspace/groups'
   const admin = origin + '/workspace/administration'
@@ -99,6 +100,31 @@ export async function checkPermissionScreens(
   await heading('Gestor Geral da matriz')
   await expect(page.getByRole('button', { name: 'Confirmar vacância' })).toBeVisible()
   await screenshot('titular')
+  const edit = origin + '/workspace/employees/' + employeeId + '/edit'
+  await page.goto(edit)
+  const unit = page.getByLabel('Unidade', { exact: true })
+  await unit.selectOption({ label: 'Filial Campinas' })
+  await expect(page.getByText(/encerrará a designação/)).toBeVisible()
+  await screenshot('transferencia-do-gestor')
+  await page.getByRole('link', { name: 'Cancelar' }).click()
+  await page.goto(admin + '/lead')
+  await heading('Gestor Geral da matriz')
+  await page.goto(edit)
+  await unit.selectOption({ label: 'Filial Campinas' })
+  await page.getByRole('button', { name: 'Confirmar transferência' }).click()
+  await expect(page.getByText('A função de Gestor Geral ficou sem titular.')).toBeVisible()
+  await page.goto(admin + '/lead')
+  await heading('Função sem titular')
+  await page.goto(edit)
+  await unit.selectOption({ label: 'Matriz' })
+  await expect(page.getByText(/encerrará a designação/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Salvar colaborador' }).click()
+  await heading('Cadastro atualizado')
+  await page.goto(admin + '/lead')
+  await candidate('Conta ativa da matriz')
+  await page.getByRole('button', { name: 'Confirmar designação' }).click()
+  await heading('Gestor Geral designado')
+  await page.goto(admin + '/lead')
   await page.getByRole('button', { name: 'Confirmar vacância' }).click()
   await heading('Função sem titular')
   assert.ok(!(await me()).some((s) => s.permission === 'request.review'))

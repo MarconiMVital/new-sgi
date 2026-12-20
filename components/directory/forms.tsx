@@ -1,5 +1,5 @@
 'use client'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { CityField } from '@/components/platform/city'
@@ -11,6 +11,7 @@ import {
   editEmployee,
   unitOption,
   departmentOption,
+  transferResult,
   mutationResult,
   type Employee,
   type Unit,
@@ -38,6 +39,7 @@ export const kindLabel = (kind: Unit['kind']) =>
 export interface Saved {
   name: string
   detail?: string
+  vacated?: boolean
   submitted?: Employee
 }
 export function UnitForm({
@@ -133,6 +135,7 @@ export function EmployeeForm({
   item?: Employee
   onSaved: (data: Saved) => void
 }) {
+  const formRef = useRef<HTMLFormElement>(null)
   const [unit, setUnit] = useState<UnitOption | null>(
     item ? { id: item.unit_id, name: item.unit_name } : null,
   )
@@ -146,7 +149,26 @@ export function EmployeeForm({
       : null,
   )
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const command = usePlatformCommand(context, mutationResult, true)
+  const transfer = !!(item && unit && item.unit_id !== unit.id)
+  const vacating = transfer && item?.lead_impact === true
+  const historical =
+    !!department && item?.department_id === department.id && item.department_active === false
+  const command = usePlatformCommand(context, transfer ? transferResult : mutationResult, true)
+  function validateEmail(value: string, sector: DepartmentOption | null) {
+    const address = value.trim() || null
+    const message =
+      sector?.is_finance && !address
+        ? 'O Financeiro exige um e-mail corporativo válido.'
+        : !createEmployee.shape.corporate_email.safeParse(address).success
+          ? 'Informe um e-mail corporativo válido.'
+          : undefined
+    setErrors((previous) => {
+      const updated = { ...previous }
+      if (message) updated.corporate_email = message
+      else delete updated.corporate_email
+      return updated
+    })
+  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
@@ -183,6 +205,7 @@ export function EmployeeForm({
     const change = item
       ? editEmployee.safeParse({
           revision: item.revision,
+          ...(transfer ? { expected_lead: item.lead_impact === true } : {}),
           ...Object.fromEntries(
             Object.entries(validated.data).filter(([k, v]) => v !== item[k as keyof Employee]),
           ),
@@ -203,14 +226,18 @@ export function EmployeeForm({
       onSaved({
         name,
         detail: unit.name,
+        vacated: 'lead_vacated' in receipt && receipt.lead_vacated === true,
         submitted: {
-          ...receipt,
+          id: receipt.id,
+          revision: receipt.revision,
           full_name: validated.data.full_name,
           unit_id: unit.id,
           unit_name: unit.name,
           department_id: department.id,
           department_name: department.name,
           department_is_finance: department.is_finance,
+          department_active: !historical,
+          lead_impact: transfer ? false : (item?.lead_impact ?? false),
           corporate_email: validated.data.corporate_email ?? null,
           account_state: item?.account_state ?? 'none',
         },
@@ -218,10 +245,16 @@ export function EmployeeForm({
   }
   const actions = (
     <div className="platform-actions">
-      <Button type="submit" disabled={command.busy}>
-        {command.busy ? 'Salvando…' : admin ? 'Salvar colaborador' : 'Salvar cadastro'}
+      <Button type="submit" disabled={command.busy || command.issue?.code === 'LEAD_CONFLICT'}>
+        {command.busy
+          ? 'Salvando…'
+          : vacating
+            ? 'Confirmar transferência'
+            : admin
+              ? 'Salvar colaborador'
+              : 'Salvar cadastro'}
       </Button>
-      {admin && (
+      {(admin || vacating) && (
         <Button asChild variant="outline">
           <Link href="/workspace/employees">Cancelar</Link>
         </Button>
@@ -230,7 +263,13 @@ export function EmployeeForm({
   )
   return (
     <div className={admin ? 'platform-grid' : undefined}>
-      <form className="platform-form" noValidate onSubmit={save} aria-busy={command.busy}>
+      <form
+        ref={formRef}
+        className="platform-form"
+        noValidate
+        onSubmit={save}
+        aria-busy={command.busy}
+      >
         <section className="platform-card">
           <h2>Dados do colaborador</h2>
           <div className={admin ? 'platform-form' : 'platform-fields'}>
@@ -254,8 +293,16 @@ export function EmployeeForm({
             <ReferenceField
               context={context}
               schema={departments}
-              selected={department}
-              onSelect={setDepartment}
+              selected={
+                historical && department
+                  ? { ...department, name: department.name + ' · Inativo · vínculo histórico' }
+                  : department
+              }
+              onSelect={(option) => {
+                setDepartment(option)
+                const field = formRef.current?.elements.namedItem('corporate_email')
+                if (field instanceof HTMLInputElement) validateEmail(field.value, option)
+              }}
               name="department_id"
               label="Setor"
               path="departments"
@@ -276,11 +323,18 @@ export function EmployeeForm({
               initial={item?.corporate_email}
               error={errors.corporate_email}
               required={department?.is_finance}
+              onBlur={(value) => validateEmail(value, department)}
             />
           </div>
           {errors.form && (
             <p role="alert" className="auth-error">
               {errors.form}
+            </p>
+          )}
+          {vacating && (
+            <p role="status" className="platform-notice warning">
+              A transferência para outra unidade encerrará a designação de Gestor Geral da matriz. A
+              função ficará sem titular.
             </p>
           )}
           <CommandFeedback issue={command.issue} />

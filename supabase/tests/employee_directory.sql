@@ -108,6 +108,10 @@ begin
  perform pg_temp.expect_refusal('admin','employees.create',null,fields,gen_random_uuid(),invalid);
  perform pg_temp.perform_action('admin','employees.update',(saved->>'id')::uuid,jsonb_build_object('revision',saved->'revision','full_name','Nome atualizado'),gen_random_uuid());
  assert (select department_id=custom from sgi.employees where id=(saved->>'id')::uuid);
+ assert (select (sgi.directory_employee_detail(a.sid,a.subject,(saved->>'id')::uuid)->'department_active')='false'::jsonb
+   from actors a where a.profile='admin' and a.org=org_a);
+ assert not (pg_temp.perform_action('admin','employees.get',(saved->>'id')::uuid)?'department_active');
+ assert not has_function_privilege('authenticated','sgi.directory_employee_detail(uuid,uuid,uuid)','execute');
  assert not (pg_temp.perform_action('admin','selectors.departments') @> jsonb_build_array(jsonb_build_object('id',custom)));
  -- RH requer simultaneamente concessão vigente e seção habilitada; somente o Admin mantém setores.
  insert into sgi.groups(org_id,name) values(org_a,'RH de ensaio') returning id into team;
@@ -116,6 +120,7 @@ begin
  perform pg_temp.expect_refusal('rh','employees.get',person,'{}',null,denial);
  insert into sgi.activations(org_id,capability_id,enabled) select org_a,id,true from sgi.capabilities;
  assert (pg_temp.perform_action('rh','employees.get',person)->>'id')::uuid=person;
+ assert sgi.directory_employee_detail(rh.sid,rh.subject,person)->'lead_impact'='null'::jsonb;
  fields := jsonb_build_object('full_name','Pessoa do RH','department_id',ordinary,'unit_id',hq);
  perform pg_temp.expect_refusal('rh','employees.create',null,fields,gen_random_uuid(),denial);
  insert into sgi.grants(org_id,group_id,permission_code,scope) values(org_a,team,'employee.write','org'),(org_a,team,'request.create','self');

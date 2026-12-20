@@ -10,7 +10,7 @@ import { TaskLink } from '@/components/platform/form'
 import { Loading, useRead } from '@/components/platform/data'
 import {
   directoryAccess,
-  employee,
+  employeeDetail,
   unit,
   type DirectoryAccess,
   type Unit,
@@ -155,7 +155,12 @@ function EmployeeDetail({ item, write }: { item: Employee; write: boolean }) {
           values={[
             ['Nome completo', item.full_name],
             ['Unidade', item.unit_name],
-            ['Setor', item.department_name ?? 'Não informado'],
+            [
+              'Setor',
+              item.department_active === false
+                ? item.department_name + ' · Inativo · vínculo histórico'
+                : (item.department_name ?? 'Não informado'),
+            ],
             ['Acesso ao SGI', accountLabels[item.account_state]],
             ['E-mail corporativo', item.corporate_email ?? 'Não informado'],
           ]}
@@ -196,8 +201,8 @@ function AuthorizedDirectory({
   )
   const person = useRead(
     initial.context,
-    area === 'employees' && read && id ? 'employees/' + id : null,
-    employee,
+    area === 'employees' && read && id ? 'employees/' + id + '?view=employment' : null,
+    employeeDetail,
     true,
   )
   const company = initial.company_name ?? 'Empresa'
@@ -251,6 +256,11 @@ function AuthorizedDirectory({
         : [saved.name, saved.detail].filter(Boolean).join(' · ')
     const actions = (
       <div className="platform-actions">
+        {saved.vacated && (
+          <p role="status" className="platform-notice">
+            A função de Gestor Geral ficou sem titular.
+          </p>
+        )}
         {area === 'employees' && admin && saved.submitted?.account_state === 'none' && (
           <Button asChild>
             <Link href={'/workspace/accounts/new/' + saved.submitted.id}>
@@ -294,7 +304,10 @@ function AuthorizedDirectory({
             <dl className="platform-fields">
               <div>
                 <dt>Setor</dt>
-                <dd>{saved.submitted.department_name}</dd>
+                <dd>
+                  {saved.submitted.department_name}
+                  {saved.submitted.department_active === false && ' · Inativo · vínculo histórico'}
+                </dd>
               </div>
               <div>
                 <dt>Unidade</dt>

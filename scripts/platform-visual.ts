@@ -56,7 +56,15 @@ export async function checkPlatformVisual(
         [],
         'Acessibilidade em ' + screen + ' a ' + width + ' px.',
       )
-      await page.screenshot({ path: output + '/' + screen + '-' + width + '.png' })
+      await page.screenshot({
+        path: output + '/' + screen + '-' + width + '.png',
+        mask: [
+          page.locator(
+            'input[type="email"], input[value*="@"], input[type="password"], input[autocomplete="one-time-code"]',
+          ),
+          page.getByText(/[^\s@]+@[^\s@]+\.[^\s@]+/),
+        ],
+      })
     }
   }
   if (viewport) await page.setViewportSize(viewport)
