@@ -1,10 +1,15 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  logging: { incomingRequests: { ignore: [/^\/api\/v1(?:\/|$)/] } },
   poweredByHeader: false,
   devIndicators: false,
   async headers() {
     return [
+      ...['/workspace/:path*', '/platform/companies/:path*', '/api/v1/:path*'].map((source) => ({
+        source,
+        headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
+      })),
       {
         source: '/:path*',
         headers: [
