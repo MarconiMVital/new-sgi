@@ -483,7 +483,7 @@ async function run(page: Page) {
 async function runPlatform(globalPage: Page) {
   const [globalAddress, addressA, addressB] = z
     .tuple([z.email(), z.email(), z.email()])
-    .parse(recipients.slice(4))
+    .parse(recipients.slice(4, 7))
   const globalPass = password()
   const globalId = await user(globalAddress, globalPass)
   await sql`insert into sgi.platform_principals(subject) values(${globalId})`

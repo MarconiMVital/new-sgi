@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import { z } from 'zod'
 import { pageSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
+import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
 import { DirectoryWorkspace } from './workspace'
 
 export interface DirectoryPage {
@@ -17,6 +18,27 @@ export async function openDirectory(path: string[]) {
   if (initial === 'unavailable') return <AccessUnavailable />
   if (!initial) redirect('/login')
   const [area, target, action] = path
+  if (area === 'accounts') {
+    let view: AccountsPage
+    if (path.length === 1) view = { mode: 'list' }
+    else if (
+      target === 'new' &&
+      path.length <= 3 &&
+      (!action || z.uuid().safeParse(action).success)
+    )
+      view = { mode: 'new', employeeId: action }
+    else if (target && z.uuid().safeParse(target).success && path.length === 2)
+      view = { mode: 'detail', id: target }
+    else if (
+      target &&
+      z.uuid().safeParse(target).success &&
+      path.length === 3 &&
+      action === 'change-email'
+    )
+      view = { mode: 'change', id: target }
+    else notFound()
+    return <AccountsWorkspace key={path.join('/')} initial={initial} page={view} />
+  }
   let page: DirectoryPage = { area: 'home', mode: 'list' }
   if (area) {
     if (area !== 'units' && area !== 'employees' && area !== 'departments') notFound()

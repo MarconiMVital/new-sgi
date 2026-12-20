@@ -17,6 +17,7 @@ import {
   type Employee,
 } from '@/lib/directory/contracts'
 import type { Scope } from '@/lib/auth/contracts'
+import { directoryLinks } from './navigation'
 import type { DirectoryPage } from './page'
 import { accountLabels, EmployeeForm, kindLabel, UnitForm, type Saved } from './forms'
 import { DepartmentList, DepartmentForm } from './departments'
@@ -42,30 +43,6 @@ export function DirectoryWorkspace({ initial, page }: { initial: Scope; page: Di
       )}
     />
   )
-}
-function links(a: DirectoryAccess) {
-  const result = [{ path: '/workspace', label: 'Visão geral', icon: '/directory/overview.svg' }]
-  if (a.admin)
-    result.push({ path: '/workspace/units', label: 'Unidades', icon: '/auth/layers.svg' })
-  if (a.admin || a.employee_read)
-    result.push({
-      path: '/workspace/employees',
-      label: 'Colaboradores',
-      icon: '/directory/people.svg',
-    })
-  else if (a.employee_write)
-    result.push({
-      path: '/workspace/employees/new',
-      label: 'Cadastrar colaborador',
-      icon: '/directory/people.svg',
-    })
-  if (a.admin)
-    result.push({
-      path: '/workspace/departments',
-      label: 'Setores',
-      icon: '/directory/settings.svg',
-    })
-  return result
 }
 export function DirectoryScreen({ initial, page, logout, logoutFailed }: ScreenProps) {
   const access = useRead(initial.context, 'directory/access', directoryAccess, true)
@@ -215,7 +192,7 @@ function AuthorizedDirectory({
   let title = '',
     description: string | undefined,
     content: ReactNode
-  const menu = links(access)
+  const menu = directoryLinks(access)
   const denied =
     area !== 'home' &&
     (area === 'employees' ? (mode === 'new' || mode === 'edit' ? !write : !read) : !admin)
@@ -252,6 +229,13 @@ function AuthorizedDirectory({
         : [saved.name, saved.detail].filter(Boolean).join(' · ')
     const actions = (
       <div className="platform-actions">
+        {area === 'employees' && admin && saved.submitted?.account_state === 'none' && (
+          <Button asChild>
+            <Link href={'/workspace/accounts/new/' + saved.submitted.id}>
+              Criar conta de acesso
+            </Link>
+          </Button>
+        )}
         {area === 'employees' && !read && write && saved.submitted && (
           <Button
             onClick={() => {
@@ -262,7 +246,7 @@ function AuthorizedDirectory({
             Corrigir cadastro
           </Button>
         )}
-        <Button asChild>
+        <Button asChild variant={area === 'employees' && admin ? 'outline' : 'default'}>
           <Link href={area === 'employees' && !read ? '/workspace' : href}>
             {area === 'units'
               ? 'Ver unidades'

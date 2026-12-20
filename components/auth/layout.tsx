@@ -38,6 +38,7 @@ export function AccessLayout({
   children,
   aside,
   trail,
+  className,
   back = '/login',
 }: {
   label: string
@@ -47,10 +48,11 @@ export function AccessLayout({
   children: ReactNode
   aside?: ReactNode
   back?: string
-  trail?: string
+  trail?: ReactNode
+  className?: string
 }) {
   return (
-    <main className="access-shell">
+    <main className={className ? 'access-shell ' + className : 'access-shell'}>
       <header>
         <div>
           <Link href={back} aria-label="Voltar ao login" className="access-back">

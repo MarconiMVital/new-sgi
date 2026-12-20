@@ -8,6 +8,7 @@ import { chromium, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { localStack } from './auth-local.ts'
+import { checkAccountScreens } from './accounts-visual.ts'
 import { checkPlatformVisual } from './platform-visual.ts'
 
 const origin = z
@@ -60,12 +61,17 @@ async function createActor(email: string, admin: boolean, previousSubject?: stri
   })
   return { email, pass, employee, subject: identity }
 }
-async function adminMailbox() {
+function visualMailboxes() {
   const env = parseEnv(readFileSync('.env.auth-edge.local', 'utf8'))
-  const addresses = z
+  const prefix = process.env.SGI_VISUAL_RECIPIENT_PREFIX ?? ''
+  return z
     .array(z.email().endsWith('@sgi.example'))
     .min(1)
     .parse(env.SGI_ALLOWED_RECIPIENTS?.split(','))
+    .filter((address) => address.startsWith(prefix) && !address.startsWith('account-'))
+}
+async function adminMailbox() {
+  const addresses = visualMailboxes()
   // Reutilizar unicamente a identidade do próprio ensaio, com todos os tenants anteriores suspensos.
   const owned =
     await sql`select u.id, u.email from auth.users u join sgi.accounts a on a.subject=u.id
@@ -330,54 +336,74 @@ try {
   }
   phase = 'login administrativo'
   await login(adminPage, admin, true)
-  phase = 'cadastros com RH desligado'
-  const branch = await exerciseUnit(adminPage)
-  const sector = await exerciseDepartments(adminPage)
-  await exerciseEmployee(adminPage, true, branch)
-  phase = 'cadastro permitido via grupos'
-  await sql`insert into sgi.activations(org_id,capability_id,enabled)
+  if (process.argv.includes('--accounts')) {
+    phase = 'telas administrativas da SPEC 06'
+    const id = randomUUID()
+    await sql`insert into sgi.employees(id,org_id,unit_id,department_id,name)
+      select ${id},${org},${hq},id,'Pessoa de teste' from sgi.departments where org_id=${org} and code='administration'`
+    const [newAddress, targetAddress] = visualMailboxes().filter(
+      (address) => address !== admin.email,
+    )
+    if (!newAddress || !targetAddress)
+      throw new Error('Reserve duas caixas sintéticas para as telas de contas.')
+    await checkAccountScreens(adminPage, origin, id, newAddress, targetAddress)
+    console.log(
+      'SPEC 06: telas administrativas verificadas no emulador, capturas em artifacts/accounts.',
+    )
+  } else {
+    phase = 'cadastros com RH desligado'
+    const branch = await exerciseUnit(adminPage)
+    const sector = await exerciseDepartments(adminPage)
+    await exerciseEmployee(adminPage, true, branch)
+    phase = 'cadastro permitido via grupos'
+    await sql`insert into sgi.activations(org_id,capability_id,enabled)
     select ${org},id,true from sgi.capabilities where code in ('hr','employee_directory')`
-  const rhSession = await login(rhPage, rh, false)
-  const employeeId = await exerciseEmployee(rhPage, false, branch)
-  phase = 'recusa da gestão de setores pelo RH'
-  const rhHeaders = { Origin: origin, 'x-sgi-context': rhSession, 'Idempotency-Key': randomUUID() }
-  assert.equal(
-    (
-      await rhPage.request.post(origin + '/api/v1/departments', {
-        headers: rhHeaders,
-        data: { name: 'Proposta' },
-      })
-    ).status(),
-    403,
-  )
-  assert.equal(
-    (
-      await rhPage.request.post(origin + '/api/v1/departments/' + sector + '/deactivations', {
-        headers: { ...rhHeaders, 'Idempotency-Key': randomUUID() },
-        data: { revision: 1 },
-      })
-    ).status(),
-    403,
-  )
-  phase = 'recusa da criação de conta por RH'
-  const denied = await rhPage.request.post(origin + '/api/v1/accounts', {
-    headers: { Origin: origin, 'x-sgi-context': rhSession },
-    data: { employee_id: employeeId, email: 'pessoa@sgi.example' },
-  })
-  assert.equal(denied.status(), 403)
-  assert.equal(
-    (await sql`select id from sgi.accounts where org_id=${org} and employee_id=${employeeId}`)
-      .length,
-    0,
-  )
-  await sql`update sgi.activations set enabled=false where org_id=${org}`
-  assert.equal((await rhPage.request.get(origin + '/api/v1/employees')).status(), 403)
-  assert.equal((await adminPage.request.get(origin + '/api/v1/employees')).status(), 200)
-  console.log(
-    'SPEC 05: cadastros, revisões, negativa de conta pelo RH e revogação conferidos no emulador com dois logins. Capturas em ' +
-      output +
-      '.',
-  )
+    const rhSession = await login(rhPage, rh, false)
+    const employeeId = await exerciseEmployee(rhPage, false, branch)
+    phase = 'recusa da gestão de setores pelo RH'
+    const rhHeaders = {
+      Origin: origin,
+      'x-sgi-context': rhSession,
+      'Idempotency-Key': randomUUID(),
+    }
+    assert.equal(
+      (
+        await rhPage.request.post(origin + '/api/v1/departments', {
+          headers: rhHeaders,
+          data: { name: 'Proposta' },
+        })
+      ).status(),
+      403,
+    )
+    assert.equal(
+      (
+        await rhPage.request.post(origin + '/api/v1/departments/' + sector + '/deactivations', {
+          headers: { ...rhHeaders, 'Idempotency-Key': randomUUID() },
+          data: { revision: 1 },
+        })
+      ).status(),
+      403,
+    )
+    phase = 'recusa da criação de conta por RH'
+    const denied = await rhPage.request.post(origin + '/api/v1/accounts', {
+      headers: { Origin: origin, 'x-sgi-context': rhSession },
+      data: { employee_id: employeeId, email: 'pessoa@sgi.example' },
+    })
+    assert.equal(denied.status(), 403)
+    assert.equal(
+      (await sql`select id from sgi.accounts where org_id=${org} and employee_id=${employeeId}`)
+        .length,
+      0,
+    )
+    await sql`update sgi.activations set enabled=false where org_id=${org}`
+    assert.equal((await rhPage.request.get(origin + '/api/v1/employees')).status(), 403)
+    assert.equal((await adminPage.request.get(origin + '/api/v1/employees')).status(), 200)
+    console.log(
+      'SPEC 05: cadastros, revisões, negativa de conta pelo RH e revogação conferidos no emulador com dois logins. Capturas em ' +
+        output +
+        '.',
+    )
+  }
 } catch (error) {
   console.error('Falha no ensaio local da SPEC 05 durante ' + phase + '.')
   if (error instanceof Error)
