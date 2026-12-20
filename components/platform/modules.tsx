@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -139,14 +139,15 @@ function ModuleEditor({
   const lastChoice = useRef<CapabilityCode>('allocation')
   const controls = useRef(new Map<CapabilityCode, HTMLInputElement>())
   const savedHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (busy) return
     if (saved) savedHeading.current?.focus()
     if (blocked || isStale || unverified) focus.current?.focus()
     else if (returnTo.current) {
       controls.current.get(returnTo.current)?.focus()
       returnTo.current = null
     }
-  }, [blocked, saved, isStale, unverified, pendingDraft, shortcut])
+  }, [busy, blocked, saved, isStale, unverified, pendingDraft, shortcut])
 
   function choose(code: CapabilityCode) {
     lastChoice.current = code
