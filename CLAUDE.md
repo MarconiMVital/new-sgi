@@ -3,6 +3,8 @@
 > Maintained by lowcode.agency
 > Compatible with: Cursor, Claude Code, Codex (see `AGENTS.md` for Codex entry)
 
+Neste checkout, siga as [instruções do SGI](./AGENTS.md). Antes de planejar ou implementar qualquer mudança visual, leia e aplique a [skill de responsividade do New SGI](./.agents/skills/new-sgi-responsive-ui/SKILL.md). Antes de concluir, registre o que foi validado no desktop e no mobile.
+
 ## Purpose
 
 This is a starter kit that bootstraps any new project with AI-assisted development best practices.
