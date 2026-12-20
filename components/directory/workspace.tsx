@@ -17,6 +17,8 @@ import {
   type Employee,
 } from '@/lib/directory/contracts'
 import type { Scope } from '@/lib/auth/contracts'
+import { EffectivePermissions } from '@/components/permissions/workspace'
+import type { SessionPermissions } from '@/lib/permissions/contracts'
 import { directoryLinks } from './navigation'
 import type { DirectoryPage } from './page'
 import { accountLabels, EmployeeForm, kindLabel, UnitForm, type Saved } from './forms'
@@ -24,6 +26,7 @@ import { DepartmentList, DepartmentForm } from './departments'
 import { EmployeeList, UnitList, returnToList } from './list'
 
 interface ScreenProps {
+  permissions?: SessionPermissions
   initial: Scope
   page: DirectoryPage
   logout: () => void
@@ -33,9 +36,10 @@ export function DirectoryWorkspace({ initial, page }: { initial: Scope; page: Di
   return (
     <Workspace
       initial={initial}
-      renderContent={(logout, logoutFailed) => (
+      renderContent={(logout, logoutFailed, permissions) => (
         <DirectoryScreen
           initial={initial}
+          permissions={permissions}
           page={page}
           logout={logout}
           logoutFailed={logoutFailed}
@@ -44,7 +48,7 @@ export function DirectoryWorkspace({ initial, page }: { initial: Scope; page: Di
     />
   )
 }
-export function DirectoryScreen({ initial, page, logout, logoutFailed }: ScreenProps) {
+export function DirectoryScreen({ initial, page, logout, logoutFailed, permissions }: ScreenProps) {
   const access = useRead(initial.context, 'directory/access', directoryAccess, true)
   const retry = access.retry
   useEffect(() => {
@@ -65,7 +69,14 @@ export function DirectoryScreen({ initial, page, logout, logoutFailed }: ScreenP
       </main>
     )
   const a = access.data
-  if (page.area === 'home' && !a.admin && !a.employee_read && !a.employee_write) {
+  if (
+    page.area === 'home' &&
+    !a.admin &&
+    !a.employee_read &&
+    !a.employee_write &&
+    !permissions?.actions.length &&
+    !permissions?.lead
+  ) {
     return (
       <AccessLayout
         label={initial.company_name ?? 'Acesso'}
@@ -90,6 +101,7 @@ export function DirectoryScreen({ initial, page, logout, logoutFailed }: ScreenP
       initial={initial}
       page={page}
       access={a}
+      permissions={permissions}
       logout={logout}
       logoutFailed={logoutFailed}
     />
@@ -166,6 +178,7 @@ function AuthorizedDirectory({
   initial,
   page,
   access,
+  permissions,
   logout,
   logoutFailed,
 }: ScreenProps & { access: DirectoryAccess }) {
@@ -200,19 +213,28 @@ function AuthorizedDirectory({
     title = 'Acesso indisponível'
     content = <p role="alert">Você não tem acesso a esta ação.</p>
   } else if (area === 'home') {
-    title = admin ? 'Administração da empresa' : 'Painel de RH'
+    title = admin
+      ? 'Administração da empresa'
+      : access.employee_read || access.employee_write
+        ? 'Painel de RH'
+        : 'Minha área'
     description = company
     content = (
-      <section className="platform-card">
-        <h2>{admin ? 'Bloco do Admin' : 'Cadastro de colaboradores'}</h2>
-        <div className="platform-links">
-          {menu.slice(1).map((link) => (
-            <TaskLink key={link.path} href={link.path}>
-              {link.label}
-            </TaskLink>
-          ))}
-        </div>
-      </section>
+      <div className="platform-form">
+        {menu.length > 1 && (
+          <section className="platform-card">
+            <h2>{admin ? 'Bloco do Admin' : 'Cadastro de colaboradores'}</h2>
+            <div className="platform-links">
+              {menu.slice(1).map((link) => (
+                <TaskLink key={link.path} href={link.path}>
+                  {link.label}
+                </TaskLink>
+              ))}
+            </div>
+          </section>
+        )}
+        {permissions && <EffectivePermissions permissions={permissions} />}
+      </div>
     )
   } else if (saved) {
     title =
@@ -393,8 +415,18 @@ function AuthorizedDirectory({
       tenant={{
         company,
         person: initial.employee_name ?? '',
-        role: admin ? 'Administrador' : 'RH',
-        section: admin ? (task ? 'Administração da empresa' : 'Administração') : 'RH',
+        role: admin
+          ? 'Administrador'
+          : access.employee_read || access.employee_write
+            ? 'RH'
+            : 'Colaborador',
+        section: admin
+          ? task
+            ? 'Administração da empresa'
+            : 'Administração'
+          : access.employee_read || access.employee_write
+            ? 'RH'
+            : 'Minha área',
         navigation: menu.map((link) => (
           <Link
             key={link.path}

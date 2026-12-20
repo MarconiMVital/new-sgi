@@ -1,9 +1,14 @@
 import type { NextRequest } from 'next/server'
 import { directoryRoute } from '@/lib/directory/http'
 
+import { permissionRoute } from '@/lib/permissions/http'
+
 export const dynamic = 'force-dynamic'
 async function handle(req: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
-  return directoryRoute(req, 'selectors', (await context.params).path ?? [])
+  const path = (await context.params).path ?? []
+  if (path.length === 1 && path[0] === 'accounts' && req.nextUrl.searchParams.has('purpose'))
+    return permissionRoute(req, 'selectors', path)
+  return directoryRoute(req, 'selectors', path)
 }
 export {
   handle as GET,

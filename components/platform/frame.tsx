@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { UserRound } from 'lucide-react'
@@ -9,6 +9,8 @@ import { companiesPath } from './request'
 
 export function Frame({
   title,
+  headingRef,
+  notificationsUnavailable,
   description,
   task,
   back,
@@ -18,13 +20,22 @@ export function Frame({
   tenant,
 }: {
   title: string
+  notificationsUnavailable?: boolean
+  headingRef?: Ref<HTMLHeadingElement>
   description?: string
   task?: boolean
   back?: string
   children: ReactNode
   logout: () => void
   logoutFailed: boolean
-  tenant?: { company: string; person: string; role: string; section: string; navigation: ReactNode }
+  tenant?: {
+    breadcrumb?: string
+    company: string
+    person: string
+    role: string
+    section: string
+    navigation: ReactNode
+  }
 }) {
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null),
@@ -95,9 +106,19 @@ export function Frame({
               </button>
               <span className="platform-mobile-name">SGI</span>
               <span className="platform-breadcrumb">
-                {tenant?.company ?? 'SGI / Administração global'}
+                {tenant?.breadcrumb ?? tenant?.company ?? 'SGI / Administração global'}
               </span>
             </>
+          )}
+          {notificationsUnavailable && !task && (
+            <span
+              className="permission-bell"
+              role="img"
+              aria-label="Notificações indisponíveis"
+              title="Notificações indisponíveis"
+            >
+              <Image src="/directory/bell.svg" width={22} height={22} alt="" />
+            </span>
           )}
           <span className="platform-user">
             <span aria-hidden="true">
@@ -116,6 +137,11 @@ export function Frame({
             {tenant ? (
               <b className="directory-person">
                 <span>{tenant.person}</span>
+                {notificationsUnavailable && !task && (
+                  <span className="permission-first-name">
+                    {tenant.person.trim().split(/\s+/)[0]}
+                  </span>
+                )}
                 <small>{tenant.role}</small>
               </b>
             ) : (
@@ -143,7 +169,9 @@ export function Frame({
       <main className="platform-main">
         <div className="access-heading">
           <p className="auth-kicker">{tenant?.section ?? 'Administração global'}</p>
-          <h1>{title}</h1>
+          <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+            {title}
+          </h1>
           {description && <p>{description}</p>}
         </div>
         {logoutFailed && (

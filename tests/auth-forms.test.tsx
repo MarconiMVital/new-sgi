@@ -307,3 +307,82 @@ test('a troca de login sinaliza somente a revalidação das abas do mesmo escopo
   vi.stubGlobal('BroadcastChannel', undefined)
   expect(sessionChannel(false)).toBeNull()
 })
+
+test('mudança de direitos pela sessão atual oculta o painel e descarta os dados da revisão anterior', async () => {
+  const view: Scope = {
+    context: crypto.randomUUID(),
+    role: 'member',
+    company_name: 'Empresa',
+    employee_name: 'Pessoa',
+    org_id: crypto.randomUUID(),
+    unit_id: crypto.randomUUID(),
+  }
+  const permissions = {
+    admin: false,
+    lead: false,
+    actions: [
+      {
+        permission: 'service.write',
+        scope: 'unit',
+        unit_id: crypto.randomUUID(),
+        unit_name: 'Filial',
+        group_id: crypto.randomUUID(),
+        group_name: 'Grupo',
+      },
+    ],
+  }
+  const delayed = Promise.withResolvers<Response>()
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ ...view, permissions, permissions_revision: 'um' }))
+    .mockReturnValueOnce(delayed.promise)
+  vi.stubGlobal('fetch', request)
+  const signals: EventTarget[] = []
+  vi.stubGlobal(
+    'EventSource',
+    class extends EventTarget {
+      constructor() {
+        super()
+        signals.push(this)
+      }
+      close() {}
+    },
+  )
+  render(
+    <Workspace
+      initial={view}
+      renderContent={(_logout, _failed, rights) => (
+        <input aria-label="Ação" defaultValue={rights?.actions[0]?.permission ?? 'Sem ação'} />
+      )}
+    />,
+  )
+  const field = await screen.findByLabelText('Ação')
+  fireEvent.change(field, { target: { value: 'Dado da filial' } })
+  act(() =>
+    signals
+      .at(-1)
+      ?.dispatchEvent(
+        new MessageEvent('verified', { data: JSON.stringify({ permissions_revision: 'um' }) }),
+      ),
+  )
+  expect(request).toHaveBeenCalledTimes(1)
+  act(() =>
+    signals
+      .at(-1)
+      ?.dispatchEvent(
+        new MessageEvent('verified', { data: JSON.stringify({ permissions_revision: 'dois' }) }),
+      ),
+  )
+  expect(field).not.toBeVisible()
+  await act(async () =>
+    delayed.resolve(
+      Response.json({
+        ...view,
+        permissions: { ...permissions, actions: [] },
+        permissions_revision: 'dois',
+      }),
+    ),
+  )
+  await waitFor(() => expect(screen.getByLabelText('Ação')).toHaveValue('Sem ação'))
+  expect(field).not.toBeInTheDocument()
+})

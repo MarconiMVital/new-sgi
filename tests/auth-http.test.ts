@@ -13,6 +13,8 @@ const flow = vi.hoisted(() => ({
 const session = vi.hoisted(() => ({
   read: vi.fn(),
   active: vi.fn(),
+  rights: vi.fn(),
+  rightsRevision: vi.fn(),
   suspended: vi.fn(),
   logout: vi.fn(),
   changeStatus: vi.fn(),
@@ -45,11 +47,17 @@ function request(path: string, data?: unknown, headers: Record<string, string> =
     params: Promise.resolve({ path: path.split('/') }),
   })
 }
+const rights = {
+  permissions_revision: 'a',
+  permissions: { admin: false, lead: false, actions: [] },
+}
 const cookies = { cookie: 'sgi_session=' + token, 'x-sgi-context': context }
 const globalCookies = { ...cookies, cookie: 'sgi_platform=' + token }
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubEnv('SGI_APP_ORIGIN', origin)
+  session.rights.mockResolvedValue({ ...view, ...rights })
+  session.rightsRevision.mockResolvedValue(rights.permissions_revision)
   session.read.mockResolvedValue({ sid, subject: user, view })
 })
 afterEach(() => vi.unstubAllEnvs())
@@ -140,7 +148,7 @@ test('emissão, reenvio, cancelamento, grant de senha e OTP exclusivo da platafo
 test('dados, mutações e replay de logout exigem o contexto e acesso vigentes', async () => {
   expect((await request('me')).status).toBe(401)
   expect((await request('auth/refresh', {}, { cookie: cookies.cookie })).status).toBe(400)
-  expect(await (await request('me', undefined, cookies)).json()).toEqual(view)
+  expect(await (await request('me', undefined, cookies)).json()).toEqual({ ...view, ...rights })
   expect((await request('auth/refresh', {}, cookies)).status).toBe(200)
   expect((await request('me/activity', {}, cookies)).status).toBe(200)
   for (const change of ['suspensions', 'reactivations'])
@@ -154,17 +162,19 @@ test('dados, mutações e replay de logout exigem o contexto e acesso vigentes',
 })
 test('o stream privado encerra na revogação e libera a consulta quando cancelado', async () => {
   session.suspended.mockResolvedValueOnce(true)
-  session.active.mockResolvedValueOnce(false)
+  session.rightsRevision.mockResolvedValueOnce(null)
   const stream = await request('me/events', undefined, cookies, '?context=' + context)
   expect(stream.headers.get('content-type')).toBe('text/event-stream')
   expect(await stream.text()).toContain('event: revoked\ndata: {"reason":"suspended"}')
-  session.active.mockRejectedValueOnce(new Error())
+  session.rightsRevision.mockRejectedValueOnce(new Error())
   const unavailable = await request('me/events', undefined, cookies, '?context=' + context)
   expect(await unavailable.text()).toBe('')
-  session.active.mockResolvedValueOnce(true)
+  session.rightsRevision.mockResolvedValueOnce('novo')
   const next = await request('me/events', undefined, cookies, '?context=' + context)
   const reader = next.body!.getReader()
-  expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: verified')
+  expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+    'event: verified\ndata: {"permissions_revision":"novo"}',
+  )
   await reader.cancel()
 })
 
@@ -220,4 +230,19 @@ test('a troca vincula os três comandos ao propósito e isola o grant de primeir
     ).status,
   ).toBe(200)
   expect(flow.save).toHaveBeenCalledWith(token, token, 'Titular123', 'change_login')
+})
+
+test('o retrato interno usa a mesma revisão para unidade e direitos e trata revogação durante a leitura', async () => {
+  const updatedUnit = randomUUID()
+  session.rights.mockResolvedValueOnce({ ...view, ...rights, unit_id: updatedUnit })
+  expect((await (await request('me', undefined, cookies)).json()).unit_id).toBe(updatedUnit)
+  session.rights.mockRejectedValueOnce(new AccessError('AUTH_REQUIRED'))
+  expect((await request('me', undefined, cookies)).status).toBe(401)
+  session.rights.mockRejectedValueOnce(new AccessError('AUTH_REQUIRED'))
+  session.suspended.mockResolvedValueOnce(true)
+  expect(await (await request('me', undefined, cookies)).json()).toMatchObject({
+    code: 'COMPANY_SUSPENDED',
+  })
+  session.rights.mockRejectedValueOnce(new Error('falha de banco'))
+  expect((await request('me', undefined, cookies)).status).toBe(503)
 })

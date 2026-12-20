@@ -181,13 +181,19 @@ export function ReferenceField<T extends UnitOption>({
   )
 }
 
-export function CommandFeedback({ issue }: { issue?: { message: string; code?: string } }) {
+export function CommandFeedback({
+  issue,
+  onReopen,
+}: {
+  issue?: { message: string; code?: string }
+  onReopen?: () => void
+}) {
   if (!issue) return null
   return (
     <div role="alert" className="platform-notice error">
       <p>{issue.message}</p>
-      {issue.code === 'STALE_REVISION' && (
-        <Button variant="outline" onClick={() => window.location.reload()}>
+      {['STALE_REVISION', 'LEAD_CONFLICT', 'STATE_CONFLICT'].includes(issue.code ?? '') && (
+        <Button variant="outline" onClick={onReopen ?? (() => window.location.reload())}>
           Reabrir cadastro
         </Button>
       )}

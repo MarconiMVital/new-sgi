@@ -1,5 +1,7 @@
 'use client'
 import { useEffect, useState, type ReactNode } from 'react'
+import { z } from 'zod'
+import { sessionPermissions, type SessionPermissions } from '@/lib/permissions/contracts'
 import { notifySessionChange, sessionChannel } from '@/lib/auth/browser'
 import { Button } from '@/components/ui/button'
 import { type Scope, scope } from '@/lib/auth/contracts'
@@ -14,9 +16,18 @@ export function AccessUnavailable({ retry }: { retry?: () => void }) {
   )
 }
 
+const workspaceView = scope.extend({
+  permissions: sessionPermissions.optional(),
+  permissions_revision: z.string().min(1).max(128).optional(),
+})
+
 interface WorkspaceProps {
   initial: Scope
-  renderContent?: (logout: () => void, logoutFailed: boolean) => ReactNode
+  renderContent?: (
+    logout: () => void,
+    logoutFailed: boolean,
+    permissions?: SessionPermissions,
+  ) => ReactNode
 }
 
 export function Workspace(props: WorkspaceProps) {
@@ -26,6 +37,7 @@ export function Workspace(props: WorkspaceProps) {
 function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
   const [access, setAccess] = useState<'checking' | 'verified' | 'unavailable'>('checking'),
     [hasVerified, setHasVerified] = useState(false),
+    [rights, setRights] = useState<{ version?: string; permissions?: SessionPermissions }>({}),
     [attempt, setAttempt] = useState(0),
     [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
   const leaving = logoutState === 'pending'
@@ -84,12 +96,14 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
           unavailable()
           return
         }
-        const view = scope.safeParse(await r.json())
+        const view = workspaceView.safeParse(await r.json())
         if (!mounted || current !== revision) return
         if (!view.success || view.data.context !== initial.context) {
           finish()
           return
         }
+        const version = view.data.permissions_revision
+        setRights({ version, permissions: view.data.permissions })
         setHasVerified(true)
         setAccess('verified')
         events = new EventSource(base + '/me/events?context=' + encodeURIComponent(initial.context))
@@ -110,8 +124,21 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
             void check()
           }
         }
-        events.addEventListener('verified', () => {
+        events.addEventListener('verified', (event) => {
           if (mounted && current === revision && document.visibilityState !== 'hidden') {
+            if (version !== undefined) {
+              let next: unknown
+              try {
+                next = JSON.parse(event.data)?.permissions_revision
+              } catch {
+                unavailable()
+                return
+              }
+              if (next !== version) {
+                void check()
+                return
+              }
+            }
             reconnecting = false
             setAccess('verified')
           }
@@ -195,9 +222,9 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
         </main>
       )}
       {hasVerified && (
-        <div hidden={!visible} inert={!visible}>
+        <div key={rights.version} hidden={!visible} inert={!visible}>
           {renderContent ? (
-            renderContent(() => void logout(), logoutState === 'failed')
+            renderContent(() => void logout(), logoutState === 'failed', rights.permissions)
           ) : (
             <AccessLayout
               label={platform ? 'Plataforma' : (initial.company_name ?? 'Acesso')}
