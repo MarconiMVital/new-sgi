@@ -70,7 +70,7 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
   async function send(
     path: string,
     body: object,
-    method: 'POST' | 'PATCH' | 'PUT' = 'POST',
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST',
     onInvalid?: (fields: string[]) => void,
   ) {
     if (inFlight.current) return

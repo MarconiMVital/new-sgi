@@ -23,5 +23,14 @@ export function directoryLinks(a: DirectoryAccess) {
       label: 'Setores',
       icon: '/directory/settings.svg',
     })
+  if (a.admin)
+    result.push(
+      { path: '/workspace/groups', label: 'Grupos e permissões', icon: '/directory/settings.svg' },
+      {
+        path: '/workspace/administration',
+        label: 'Administração protegida',
+        icon: '/directory/settings.svg',
+      },
+    )
   return result
 }

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { pageSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
 import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
+import { PermissionsWorkspace, type PermissionsPage } from '@/components/permissions/workspace'
 import { DirectoryWorkspace } from './workspace'
 
 export interface DirectoryPage {
@@ -18,6 +19,26 @@ export async function openDirectory(path: string[]) {
   if (initial === 'unavailable') return <AccessUnavailable />
   if (!initial) redirect('/login')
   const [area, target, action] = path
+  if (area === 'groups' || area === 'administration') {
+    let view: PermissionsPage
+    if (area === 'administration') {
+      if (path.length === 1) view = { mode: 'administration' }
+      else if (
+        path.length === 2 &&
+        (target === 'administrators' || target === 'lead' || target === 'financial-permissions')
+      )
+        view = { mode: target }
+      else notFound()
+    } else if (path.length === 1) view = { mode: 'groups' }
+    else if (target === 'new' && path.length === 2) view = { mode: 'new' }
+    else if (
+      z.uuid().safeParse(target).success &&
+      (path.length === 2 || (path.length === 3 && action === 'members'))
+    )
+      view = { mode: action ? 'members' : 'edit', id: target }
+    else notFound()
+    return <PermissionsWorkspace key={path.join('/')} initial={initial} page={view} />
+  }
   if (area === 'accounts') {
     let view: AccountsPage
     if (path.length === 1) view = { mode: 'list' }

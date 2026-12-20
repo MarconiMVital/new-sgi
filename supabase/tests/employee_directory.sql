@@ -160,7 +160,7 @@ begin
  assert exists(select from sgi.directory_finance_recipients where employee_id=rh.employee and finance_eligibility_revision>first_revision);
  assert not exists(select from sgi.directory_finance_recipients where employee_id=rh.employee and finance_eligibility_revision=first_revision);
  -- TRD § 8.4. Uma transferência encerra apenas a titularidade exclusiva.
- insert into sgi.groups(org_id,name,protected,exclusive_lead) values(org_a,'Gestor Geral',true,true) returning id into lead;
+ select id into strict lead from sgi.groups where org_id=org_a and exclusive_lead;
  insert into sgi.memberships(org_id,group_id,account_id,exclusive_lead) values(org_a,lead,rh.account,true);
  perform pg_temp.perform_action('admin','employees.update',rh.employee,jsonb_build_object('revision',(select revision from sgi.employees where id=rh.employee),'unit_id',branch),gen_random_uuid());
  assert exists(select from sgi.memberships where group_id=lead and account_id=rh.account and revoked_at is not null);

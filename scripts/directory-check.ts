@@ -8,6 +8,7 @@ import { chromium, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { localStack } from './auth-local.ts'
+import { checkPermissionScreens } from './permissions-visual.ts'
 import { checkAccountScreens } from './accounts-visual.ts'
 import { checkPlatformVisual } from './platform-visual.ts'
 
@@ -59,7 +60,7 @@ async function createActor(email: string, admin: boolean, previousSubject?: stri
         values(${org},${group},'employee.read','org'),(${org},${group},'employee.write','org')`
     }
   })
-  return { email, pass, employee, subject: identity }
+  return { email, pass, employee, account, subject: identity }
 }
 function visualMailboxes() {
   const env = parseEnv(readFileSync('.env.auth-edge.local', 'utf8'))
@@ -70,15 +71,16 @@ function visualMailboxes() {
     .parse(env.SGI_ALLOWED_RECIPIENTS?.split(','))
     .filter((address) => address.startsWith(prefix) && !address.startsWith('account-'))
 }
-async function adminMailbox() {
+async function fixtureMailbox(admin: boolean) {
   const addresses = visualMailboxes()
+  const name = admin ? 'Administrador de teste' : 'Gestora de RH de teste'
   // Reutilizar unicamente a identidade do próprio ensaio, com todos os tenants anteriores suspensos.
   const owned =
     await sql`select u.id, u.email from auth.users u join sgi.accounts a on a.subject=u.id
     join sgi.companies c on c.id=a.org_id join sgi.employees e on (e.org_id,e.id)=(a.org_id,a.employee_id)
     where lower(u.email)=any(${sql.array(addresses, 25)}::text[]) group by u.id,u.email
     having bool_and(c.status='suspended' and c.name='Empresa de validação' and
-      c.company_code='D'||upper(left(replace(c.id::text,'-',''),10)) and e.name='Administrador de teste')
+      c.company_code='D'||upper(left(replace(c.id::text,'-',''),10)) and e.name=${name})
     order by min(c.created_at) limit 1`
   if (owned[0]) return z.object({ id: z.uuid(), email: z.email() }).parse(owned[0])
   const free = await sql`select address from unnest(${sql.array(addresses, 25)}::text[]) as address
@@ -164,6 +166,7 @@ async function login(page: Page, actor: Awaited<ReturnType<typeof createActor>>,
     const { challenge_id } = z
       .object({ challenge_id: z.string().length(43) })
       .parse(await response.json())
+    assert.equal((await page.request.get(origin + '/api/v1/groups')).status(), 401)
     const digits = await otp(actor.email, seen)
     await expect
       .poll(
@@ -312,16 +315,24 @@ async function exerciseEmployee(page: Page, admin: boolean, unitId: string) {
   await save(page, 'employees/' + saved.id, submit, 'PATCH')
   return saved.id
 }
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  args: process.platform === 'darwin' ? ['--in-process-gpu'] : [],
+})
 try {
   await sql.begin(async (tx) => {
     await tx`insert into sgi.companies(id,company_code,name) values(${org},${code},'Empresa de validação')`
     await tx`select sgi.seed_company_catalogs(${org})`
     await tx`insert into sgi.units(id,org_id,name,kind,city) values(${hq},${org},'Matriz','headquarters','3550308')`
   })
-  const box = await adminMailbox()
+  const checkingPermissions = process.argv.includes('--permissions')
+  const box = await fixtureMailbox(true)
   const admin = await createActor(box.email, true, box.id)
-  const rh = await createActor('rh-' + randomUUID() + '@sgi.example', false)
+  const memberBox = checkingPermissions ? await fixtureMailbox(false) : undefined
+  const rh = await createActor(
+    memberBox?.email ?? 'rh-' + randomUUID() + '@sgi.example',
+    false,
+    memberBox?.id,
+  )
   const adminContext = await browser.newContext({ locale: 'pt-BR', reducedMotion: 'reduce' })
   const rhContext = await browser.newContext({
     locale: 'pt-BR',
@@ -330,13 +341,29 @@ try {
   })
   const adminPage = await adminContext.newPage(),
     rhPage = await rhContext.newPage()
-  if (box.id) {
-    phase = 'recuperação da identidade local do próprio ensaio'
-    await recoverFixture(adminPage, admin)
-  }
+  phase = 'recuperação das identidades locais do próprio ensaio'
+  await Promise.all([
+    box.id && recoverFixture(adminPage, admin),
+    memberBox?.id && recoverFixture(rhPage, rh),
+  ])
   phase = 'login administrativo'
   await login(adminPage, admin, true)
-  if (process.argv.includes('--accounts')) {
+  if (checkingPermissions) {
+    phase = 'permissões internas e designações da SPEC 07'
+    await sql`insert into sgi.activations(org_id,capability_id,enabled)
+      select ${org},id,true from sgi.capabilities`
+    await sql`insert into sgi.units(org_id,name,kind,city) values(${org},'Filial Campinas','branch','3509502')`
+    await sql`update sgi.employees set department_id=(select id from sgi.departments where org_id=${org} and is_finance),
+      corporate_email=${rh.email},corporate_email_verified_at=clock_timestamp()
+      where org_id=${org} and id=${rh.employee}`
+    await sql`select sgi.record_lead_obligation(${org},${randomUUID()},'fleet.change',${rh.account})`
+    await login(rhPage, rh, false)
+    await checkPermissionScreens(adminPage, rhPage, origin, rh.account)
+    phase = 'verificação adicional do Admin recém-nomeado'
+    await login(rhPage, rh, true)
+    assert.equal((await rhPage.request.get(origin + '/api/v1/groups')).status(), 200)
+    console.log('Grupos, painel, nomeação, vacância e revogação de acesso verificados no emulador.')
+  } else if (process.argv.includes('--accounts')) {
     phase = 'telas administrativas da SPEC 06'
     const id = randomUUID()
     await sql`insert into sgi.employees(id,org_id,unit_id,department_id,name)
@@ -405,7 +432,7 @@ try {
     )
   }
 } catch (error) {
-  console.error('Falha no ensaio local da SPEC 05 durante ' + phase + '.')
+  console.error('Falha no ensaio local durante ' + phase + '.')
   if (error instanceof Error)
     console.error(error.message.replace(/challenge_id[^\s]*/gi, '[desafio]').slice(0, 1000))
   process.exitCode = 1

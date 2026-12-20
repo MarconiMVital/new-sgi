@@ -32,7 +32,7 @@ export async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   options?: {
-    method?: 'POST' | 'PATCH' | 'PUT'
+    method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
     body?: object
     key?: string
     directory?: boolean
@@ -62,6 +62,7 @@ export async function request<T>(
       STATE_CONFLICT: 'A situação do cadastro mudou. Reabra os dados.',
       ACCOUNT_LINKED: 'Já existe uma conta vinculada a este colaborador ou endereço nesta empresa.',
       LAST_ADMIN: 'A empresa precisa manter pelo menos um administrador ativo.',
+      LEAD_CONFLICT: 'O titular mudou. Reabra a designação antes de confirmar.',
       PROTECTED_RESOURCE: 'Este cadastro é protegido.',
       FEATURE_DISABLED: 'A seção está desativada para esta empresa.',
     }

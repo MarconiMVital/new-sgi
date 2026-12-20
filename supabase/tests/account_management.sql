@@ -49,7 +49,7 @@ begin
  select * into strict other_admin from acct_people where x='B' and p='admin';
  insert into sgi.groups(org_id,name) values(admin.org,'Equipe') returning id into team;
  insert into sgi.groups(org_id,name) values(other_admin.org,'Equipe B') returning id into foreign_team;
- insert into sgi.groups(org_id,name,exclusive_lead,protected) values(admin.org,'Gestor Geral',true,true) returning id into lead_group;
+ select id into strict lead_group from sgi.groups where org_id=admin.org and exclusive_lead;
  assert not has_function_privilege('anon','sgi.account_command(uuid,uuid,text,uuid,jsonb,uuid)','execute');
  assert not has_function_privilege('authenticated','sgi.account_command(uuid,uuid,text,uuid,jsonb,uuid)','execute');
  assert not has_function_privilege('sgi_auth_login','sgi.account_update(uuid,uuid,uuid,jsonb,uuid)','execute');
@@ -63,8 +63,10 @@ begin
  assert pg_temp.cmd('admin','list',null,jsonb_build_object('unit_id',other_member.unit),null)='[]'::jsonb;
  assert jsonb_array_length(pg_temp.cmd('admin','list',null,'{"q":"member"}',null))=1;
  opts := pg_temp.cmd('admin','options',null,'{}',null);
- assert opts->'groups' = jsonb_build_array(jsonb_build_object('id',team,'name','Equipe'));
+ assert opts->'groups' @> jsonb_build_array(jsonb_build_object('id',team,'name','Equipe'));
+ assert not (opts->'groups' @> jsonb_build_array(jsonb_build_object('id',lead_group)));
  assert jsonb_array_length(opts->'units')=1;
+ insert into sgi.activations(org_id,capability_id,enabled) select admin.org,id,true from sgi.capabilities where code in ('allocation','vehicle_registry','finance');
  -- A27. O aviso acompanha o direito efetivo do titular sem modificar o destino.
  assert (pg_temp.cmd('admin','get',member.account,'{}',null)->>'missing_report_read')::boolean;
  insert into sgi.memberships(org_id,group_id,account_id) values(admin.org,team,member.account);
@@ -100,6 +102,10 @@ begin
  insert into sgi.provisioning(org_id,command_id,platform_actor,actor_session,generation,headquarters_id,employee_id,job_id,account_id,state)
    values(admin.org,gen_random_uuid(),other_admin.subject,other_admin.sid,1,admin.unit,candidate.employee,job,new_id,'complete');
  perform pg_temp.denied('admin','update',new_id,'{"revision":1,"login_enabled":false}',gen_random_uuid(),'LAST_ADMIN');
+ begin
+   perform sgi.permissions_command(admin.sid,admin.subject,'admins.remove',new_id,null,'{"revision":1}',gen_random_uuid());
+   raise exception 'A nomeação inicial pendente foi removida';
+ exception when raise_exception then if sqlerrm<>'LAST_ADMIN' then raise; end if; end;
  delete from sgi.provisioning where org_id=admin.org;
  delete from sgi.authority_assignments where org_id=admin.org and account_id=new_id;
  -- Uma conta desativada antes da primeira verificação deve retornar ao primeiro acesso.

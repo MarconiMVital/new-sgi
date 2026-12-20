@@ -68,3 +68,39 @@ test('a Preview usa a CA configurada e mantém a verificação TLS do servidor',
   await db.rows('select 1')
   expect(fake.make.mock.calls[0]?.[1].ssl).toEqual({ ca, rejectUnauthorized: true })
 })
+
+test('valida a projeção e a revisão dos direitos antes de enviá-las à sessão', async () => {
+  vi.stubEnv('SGI_AUTH_DATABASE_URL', 'postgres://sgi_auth_login@127.0.0.1:55422/postgres')
+  const { db } = await import('@/lib/auth/database')
+  const { makeSessions } = await import('@/lib/auth/sessions')
+  const sessions = makeSessions(db)
+  const subject = crypto.randomUUID(),
+    sid = crypto.randomUUID()
+  const permissions = { admin: false, lead: false, actions: [] }
+  const view = {
+    context: crypto.randomUUID(),
+    org_id: crypto.randomUUID(),
+    company_name: 'Empresa',
+    employee_name: 'Pessoa',
+    unit_id: crypto.randomUUID(),
+    role: 'member',
+  }
+  fake.unsafe.mockResolvedValueOnce([{ view, permissions, revision: 'um' }])
+  expect(await sessions.rights(sid, subject)).toEqual({
+    ...view,
+    permissions,
+    permissions_revision: 'um',
+  })
+  fake.unsafe.mockResolvedValueOnce([])
+  await expect(sessions.rights(sid, subject)).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
+  fake.unsafe.mockResolvedValueOnce([{ revision: 'dois' }])
+  expect(await sessions.rightsRevision(sid, subject)).toBe('dois')
+  fake.unsafe.mockResolvedValueOnce([
+    { view, permissions: { ...permissions, acesso: 'indevido' }, revision: 'um' },
+  ])
+  await expect(sessions.rights(sid, subject)).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+  fake.unsafe.mockRejectedValueOnce(new Error('ACTION_FORBIDDEN'))
+  expect(await sessions.rightsRevision(sid, subject)).toBeNull()
+  fake.unsafe.mockResolvedValueOnce([])
+  await expect(sessions.rightsRevision(sid, subject)).rejects.toThrow()
+})

@@ -5,6 +5,8 @@ import type { Database } from './database'
 import { AccessError, scope, type Scope } from './contracts'
 import { digest } from './vault'
 import { provider } from './provider'
+import { sessionPermissions } from '@/lib/permissions/contracts'
+import { z } from 'zod'
 
 interface Entry {
   vault: string
@@ -90,6 +92,39 @@ export function makeSessions(db: Database, connect = provider) {
       (await db.rows('select context from sgi.session_scope($1,$2)', [sid, subject])).length === 1
     )
   }
+  async function rights(sid: string, subject: string) {
+    const [row] = await db.rows<{ view: unknown; permissions: unknown; revision: unknown }>(
+      `select to_jsonb(sc) as view,sgi.session_permissions($1,$2) as permissions,
+         sgi.session_permissions_revision($1,$2) as revision from sgi.session_scope($1,$2) sc
+       where sc.role in ('admin','member')`,
+      [sid, subject],
+    )
+    if (!row) throw new AccessError('AUTH_REQUIRED')
+    const view = scope.safeParse(row.view)
+    const checked = sessionPermissions.safeParse(row.permissions)
+    const stamp = z.string().min(1).max(128).safeParse(row.revision)
+    if (
+      !view.success ||
+      !checked.success ||
+      !stamp.success ||
+      !view.data.org_id ||
+      checked.data.admin !== (view.data.role === 'admin')
+    )
+      throw new AccessError('UNAVAILABLE')
+    return { ...view.data, permissions: checked.data, permissions_revision: stamp.data }
+  }
+  async function rightsRevision(sid: string, subject: string) {
+    try {
+      const [row] = await db.rows<{ revision: unknown }>(
+        'select sgi.session_permissions_revision($1,$2) as revision',
+        [sid, subject],
+      )
+      return z.string().min(1).max(128).parse(row?.revision)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'ACTION_FORBIDDEN') return null
+      throw error
+    }
+  }
   async function changeStatus(sid: string, subject: string, target: string, suspend: boolean) {
     const [r] = await db.rows<{ ok: boolean }>('select sgi.set_company_status($1,$2,$3,$4) as ok', [
       sid,
@@ -115,5 +150,5 @@ export function makeSessions(db: Database, connect = provider) {
     )
     return rows.length === 1
   }
-  return { read, logout, active, suspended, changeStatus, provision }
+  return { read, logout, active, rights, rightsRevision, suspended, changeStatus, provision }
 }

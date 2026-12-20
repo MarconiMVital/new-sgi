@@ -28,25 +28,26 @@ function result(value: unknown, status = 200) {
 function fail() {
   throw new AccessError('ACTION_FORBIDDEN')
 }
-export async function readJsonBody(r: Request) {
+export async function readJsonBody(r: Request, maxBytes = 16_384) {
   if (r.headers.get('content-type')?.split(';')[0] !== 'application/json')
     throw new AccessError('INVALID_INPUT')
   const reader = r.body?.getReader()
   if (!reader) throw new AccessError('INVALID_INPUT')
-  const buffer = new Uint8Array(16384)
+  const decoder = new TextDecoder()
+  let body = ''
   let length = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
-    if (value.length + length > buffer.length) {
+    if (value.length + length > maxBytes) {
       await reader.cancel()
       throw new AccessError('INVALID_INPUT')
     }
-    buffer.set(value, length)
+    body += decoder.decode(value, { stream: true })
     length += value.length
   }
   try {
-    return JSON.parse(new TextDecoder().decode(buffer.subarray(0, length))) as unknown
+    return JSON.parse(body + decoder.decode()) as unknown
   } catch {
     throw new AccessError('INVALID_INPUT')
   }
@@ -84,7 +85,10 @@ function stream(
       req.signal.addEventListener('abort', close, { once: true })
       const poll = async () => {
         if (abort.signal.aborted) return
-        const live = await sessions.active(sid, subject).catch(() => undefined)
+        // Uma única consulta verifica a sessão e sinaliza a revisão da autorização.
+        const live = await (
+          platform ? sessions.active(sid, subject) : sessions.rightsRevision(sid, subject)
+        ).catch(() => undefined)
         if (abort.signal.aborted) return
         if (live === undefined) {
           close()
@@ -93,7 +97,12 @@ function stream(
         const suspended =
           !live && !platform && (await sessions.suspended(token, context).catch(() => false))
         if (abort.signal.aborted) return
-        const data = suspended ? JSON.stringify({ reason: 'suspended' }) : '{}'
+        const detail = suspended
+          ? { reason: 'suspended' }
+          : typeof live === 'string'
+            ? { permissions_revision: live }
+            : {}
+        const data = JSON.stringify(detail)
         controller.enqueue(
           encoder.encode(`event: ${live ? 'verified' : 'revoked'}\ndata: ${data}\n\n`),
         )
@@ -219,7 +228,7 @@ export async function authRoute(request: NextRequest, segments: string[]) {
             ? context()
             : undefined
       const token = credential()
-      const s = await sessions.read(token, platform, post, expected).catch(async (error) => {
+      async function explainDenial(error: unknown): Promise<never> {
         if (
           expected &&
           !platform &&
@@ -229,7 +238,10 @@ export async function authRoute(request: NextRequest, segments: string[]) {
         )
           throw new AccessError('COMPANY_SUSPENDED')
         throw error
-      })
+      }
+      const s = await sessions.read(token, platform, post, expected).catch(explainDenial)
+      if (path === 'me' && !platform)
+        return result(await sessions.rights(s.sid, s.subject).catch(explainDenial))
       return path === 'me/events'
         ? stream(request, s.sid, s.subject, token, s.view.context, platform)
         : result(s.view)

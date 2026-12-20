@@ -28,9 +28,8 @@ end$$;
 
 -- Testa uma designação e uma transferência concorrentes com a mesma elegibilidade.
 alter table race.directory_ids add column lead_group uuid;
-with reserved as (insert into sgi.groups(org_id,name,protected,exclusive_lead)
- select company,'Grupo reservado',true,true from race.context returning id)
-update race.directory_ids set lead_group=reserved.id from reserved;
+update race.directory_ids set lead_group=g.id from sgi.groups g, race.context c
+ where g.org_id=c.company and g.exclusive_lead;
 create function race.designate_lead() returns uuid language sql as $$
  insert into sgi.memberships(org_id,group_id,account_id,exclusive_lead)
  select x.company,f.lead_group,x.account_id,true from race.context x,race.directory_ids f returning id
