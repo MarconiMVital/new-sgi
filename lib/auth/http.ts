@@ -4,7 +4,6 @@ import { z } from 'zod'
 import {
   AccessError,
   code,
-  email,
   cookieName,
   destination,
   handle,
@@ -136,7 +135,9 @@ export async function authRoute(request: NextRequest, segments: string[]) {
         ? (request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
         : 'local'
     const session = request.cookies.get(cookieName(platform))?.value
-    const grantCookie = 'sgi_setup'
+    const change = !platform && path.startsWith('auth/change-login/')
+    const grantCookie = change ? 'sgi_change_setup' : 'sgi_setup'
+    const passwordPath = change ? '/api/v1/auth/change-login/password' : '/api/v1/auth/password'
     function credential() {
       if (!session || !handle.safeParse(session).success) throw new AccessError('AUTH_REQUIRED')
       return session
@@ -160,22 +161,26 @@ export async function authRoute(request: NextRequest, segments: string[]) {
       return result(await flows.start(d.purpose, d.company_code, d.email, ip), 202)
     }
     const match = /^auth\/challenges\/([\w-]{43})\/(verify|resend|cancel)$/.exec(path)
-    if (post && match?.[1]) {
-      if (match[2] === 'cancel') {
+    const changeAction = change && /^auth\/change-login\/(verify|resend)$/.exec(path)?.[1]
+    if (post && (match?.[1] || changeAction)) {
+      const token = changeAction ? handle.parse(request.headers.get('x-sgi-attempt')) : match![1]!
+      const action = changeAction || match?.[2]
+      const scope = changeAction ? 'change_login' : platform
+      if (action === 'cancel') {
         empty.parse(input)
-        return result(await flows.cancel(match[1], platform))
+        return result(await flows.cancel(token, platform))
       }
-      if (match[2] === 'resend') {
+      if (action === 'resend') {
         empty.parse(input)
-        return result(await flows.resend(match[1], platform, ip), 202)
+        return result(await flows.resend(token, scope, ip), 202)
       }
       const d = z.strictObject({ code }).parse(input),
-        answer = await flows.verify(match[1], d.code, platform)
+        answer = await flows.verify(token, d.code, scope)
       if (answer.kind === 'password') {
         const res = result({ kind: 'password' })
         res.cookies.set(grantCookie, answer.grant, {
           ...options,
-          path: '/api/v1/auth/password',
+          path: passwordPath,
           maxAge: 300,
         })
         return res
@@ -187,13 +192,15 @@ export async function authRoute(request: NextRequest, segments: string[]) {
       }
       return result(answer)
     }
-    if (post && !platform && path === 'auth/password') {
+    if (post && !platform && (path === 'auth/password' || path === 'auth/change-login/password')) {
       const d = savePassword.parse(input),
         g = handle.safeParse(request.cookies.get(grantCookie)?.value)
       const attempt = handle.safeParse(request.headers.get('x-sgi-attempt'))
       if (!g.success || !attempt.success) throw new AccessError('CHALLENGE_INVALID')
-      const res = result(await flows.save(g.data, attempt.data, d.password))
-      res.cookies.set(grantCookie, '', { ...options, path: '/api/v1/auth/password', maxAge: 0 })
+      const res = result(
+        await flows.save(g.data, attempt.data, d.password, change ? 'change_login' : false),
+      )
+      res.cookies.set(grantCookie, '', { ...options, path: passwordPath, maxAge: 0 })
       return res
     }
     if (post && path === 'auth/logout') {
@@ -230,12 +237,6 @@ export async function authRoute(request: NextRequest, segments: string[]) {
     if (post && path === 'auth/refresh') {
       empty.parse(input)
       return result((await sessions.read(credential(), platform, false, context())).view)
-    }
-    if (post && !platform && path === 'accounts') {
-      const d = z.strictObject({ employee_id: z.uuid(), email }).parse(input)
-      const s = await sessions.read(credential(), false, true, context())
-      await sessions.provision(s.sid, s.subject, d.employee_id, d.email)
-      return result({ kind: 'pending' }, 202)
     }
     return result({ code: 'NOT_FOUND' }, 404)
   } catch (error) {

@@ -143,9 +143,6 @@ test('dados, mutações e replay de logout exigem o contexto e acesso vigentes',
   expect(await (await request('me', undefined, cookies)).json()).toEqual(view)
   expect((await request('auth/refresh', {}, cookies)).status).toBe(200)
   expect((await request('me/activity', {}, cookies)).status).toBe(200)
-  expect(
-    (await request('accounts', { employee_id: user, email: 'a@sgi.example' }, cookies)).status,
-  ).toBe(202)
   for (const change of ['suspensions', 'reactivations'])
     expect(
       (await request('platform/companies/' + user + '/' + change, {}, globalCookies)).status,
@@ -193,4 +190,34 @@ test('atividade informa suspensão apenas para o cookie e o contexto da sessão 
   expect((await request('platform/me/activity', {}, globalCookies)).status).toBe(401)
   expect((await request('me/activity', {}, { cookie: cookies.cookie })).status).toBe(400)
   expect(session.suspended).not.toHaveBeenCalled()
+})
+
+test('a troca vincula os três comandos ao propósito e isola o grant de primeira senha', async () => {
+  const headers = { 'x-sgi-attempt': token }
+  flow.resend.mockResolvedValue({ kind: 'challenge' })
+  expect((await request('auth/change-login/resend', {}, headers)).status).toBe(202)
+  expect(flow.resend).toHaveBeenCalledWith(token, 'change_login', 'local')
+  flow.verify.mockResolvedValue({ kind: 'password', grant: token })
+  const checked = await request('auth/change-login/verify', { code: '012345' }, headers)
+  expect(flow.verify).toHaveBeenCalledWith(token, '012345', 'change_login')
+  expect(checked.headers.get('set-cookie')).toContain('Path=/api/v1/auth/change-login/password')
+  const body = { password: 'Titular123', confirmation: 'Titular123' }
+  expect(
+    (
+      await request('auth/change-login/password', body, {
+        ...headers,
+        cookie: 'sgi_setup=' + token,
+      })
+    ).status,
+  ).toBe(422)
+  flow.save.mockResolvedValue({ kind: 'done' })
+  expect(
+    (
+      await request('auth/change-login/password', body, {
+        ...headers,
+        cookie: 'sgi_change_setup=' + token,
+      })
+    ).status,
+  ).toBe(200)
+  expect(flow.save).toHaveBeenCalledWith(token, token, 'Titular123', 'change_login')
 })
