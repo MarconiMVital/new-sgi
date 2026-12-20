@@ -76,7 +76,15 @@ async function configure() {
       'f06-first',
       'f06-second',
     ].map((role) => role + '-' + suffix + '@sgi.example')
-    if (process.argv.includes('--platform')) {
+    if (process.argv.includes('--accounts')) {
+      const current = z
+        .array(z.email().endsWith('@sgi.example'))
+        .min(7)
+        .parse(edge.SGI_ALLOWED_RECIPIENTS?.split(','))
+      addresses.splice(0, 7, ...current.slice(0, 7))
+      for (const role of ['account-admin', 'account-holder', 'account-existing', 'account-new'])
+        addresses.push(role + '-' + suffix + '@sgi.example')
+    } else if (process.argv.includes('--platform')) {
       const current = z
         .array(z.email().endsWith('@sgi.example'))
         .min(4)
