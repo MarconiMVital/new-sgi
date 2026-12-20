@@ -2,7 +2,7 @@
 
 Sistema web multiempresa que substituirá o aplicativo da AGF no Bubble. A v1 integra logística, frota, manutenção, colaboradores, verbas e rateio por projeto. A expansão planejada contempla gestão completa de projetos e de RH, controle de estoque e almoxarifado, além de um chatbot integrado para apoiar o trabalho diário das equipes.
 
-**Stage 0 · Fundação local** — a página inicial permite conferir um rateio de 100 itens fictícios, filtrar por projeto e baixar o mesmo conjunto em PDF e XLSX. As funções de negócio, o login e as entregas externas entram nas etapas seguintes. A demonstração fica desativada em produção.
+O login, o primeiro acesso e a recuperação de senha usam o Supabase Auth e sessões por empresa. A [configuração e validação da autenticação](./docs/autenticacao.md) descreve como executar os três percursos no emulador e conectar o checkout ao desenvolvimento autorizado. A demonstração sintética de rateio permanece disponível em `/demo/reports` nos ambientes habilitados.
 
 [Plano](./implementation.md) · [Configuração manual](./your-turn.md) · [Produto](./PRD.md) · [Contratos e design](./TRD.md) · [30 especificações](./SPEC_INDEX.md) · [Decisões](./architecture-decisions.md#fundacao-sgi) · [Ensaio de relatórios](./docs/relatorios.md)
 

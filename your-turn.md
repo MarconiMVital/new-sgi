@@ -1,5 +1,8 @@
 # SGI · Manual setup
 
+Para configurar Auth, remetente e credenciais do SGI, siga o [roteiro da autenticação em desenvolvimento](./docs/autenticacao.md#aplicar-ao-supabase-de-desenvolvimento).
+
+
 The [Portuguese quick start](./README.md) runs locally with synthetic data and no credentials. This checkout has a Git remote, local `develop` and `feature/sgi-foundation` branches and a link to the existing development Supabase project. See the [verified configuration](./implementation.md#supabase-de-desenvolvimento). Hosting, email delivery and production remain separate steps.
 
 ## 1. Quick Checklist

@@ -1,0 +1,53 @@
+# Autenticação do SGI
+
+O login de uma empresa está em `/login`. O primeiro acesso começa em `/activate` e a recuperação em `/recover`. A plataforma usa `/platform/login`. A raiz abre o login ou a área da sessão vigente. A demonstração de rateio da fundação está em `/demo/reports`.
+
+## Executar no emulador
+
+Use Node 24, Deno, Docker local e a CLI do Supabase a partir da raiz do checkout. O diretório precisa estar compartilhado com o daemon Docker para que o gateway leia os templates HTML. Em Colima, a variável `DOCKER_HOST` pode apontar para o socket local do perfil já em uso.
+
+1. Inicie `supabase start`. Para um emulador já criado, aplique o histórico pendente com `supabase migration up --local`. Os templates e as opções de Auth são carregados ao iniciar o stack.
+2. Execute `npm run auth:local`. O comando confere as portas do emulador, configura a senha do papel restrito, o Vault e quatro destinatários sintéticos. A configuração web fica em `.env.local`. Os segredos da função ficam em `.env.auth-edge.local`. Cada execução prepara novos destinatários para uma rodada de testes.
+3. Em terminais separados, rode `supabase functions serve auth-code --env-file .env.auth-edge.local` e `npm run dev`. O gateway fornece ao worker as credenciais do Auth local.
+4. Abra [o login local](http://127.0.0.1:3107/login). Instale o Chromium da versão do projeto com `npx playwright install chromium`. Execute `npm run test:db` e `npm run test:auth:local`. A segunda suíte cria empresas e identidades sintéticas exclusivas desta rodada e percorre os formulários em Chromium com os intervalos reais de reenvio do Auth. O Mailpit captura as mensagens em [127.0.0.1:55424](http://127.0.0.1:55424). Após o ensaio, `artifacts/auth/contas-locais.md` identifica um vínculo pendente e uma identidade em duas empresas para teste manual. Para repetir com novas identidades, repita os passos 2 e 3.
+
+## Contratos implementados
+
+Os caminhos abaixo têm o prefixo `/api/v1`. Mutações exigem JSON e a origem exata de `SGI_APP_ORIGIN`. O cliente usa o handle da tentativa para reenvio, cancelamento e confirmação. A senha exige também o grant privado da mesma tentativa. O login devolve somente um cookie opaco da aplicação depois de concluir todas as verificações.
+
+| Fluxo | Caminho e efeito |
+| --- | --- |
+| Login | `POST /auth/login` com empresa, e-mail e senha. O usuário comum entra em `/workspace`. O Admin recebe um desafio. `POST /platform/auth/login` exige identidade da plataforma e OTP e abre `/platform/companies`. |
+| Primeiro acesso e recuperação | `POST /auth/challenges` retorna o mesmo formato para endereços elegíveis e desconhecidos. A sessão de configuração permite somente confirmar o vínculo ou definir a senha. |
+| Código | `POST /auth/challenges/{id}/verify`, `/resend` e `/cancel`. O prefixo adicional `/platform` identifica desafios globais. O servidor aplica seis dígitos, cinco tentativas, dez minutos, intervalo de 60 segundos e limite de três envios por hora para o contexto. |
+| Senha | `POST /auth/password` com `password`, `confirmation` e cabeçalho `x-sgi-attempt`. A primeira senha ou a recuperação exigem novo login. O segundo vínculo preserva a senha existente. |
+| Sessão | `GET /me`, `GET /me/events?context=…`, `POST /me/activity`, `POST /auth/refresh` e `POST /auth/logout`. As mutações da sessão recebem `x-sgi-context`, devolvido por `/me`. Apenas atividade humana renova os 30 minutos. A duração absoluta é de 12 horas. |
+| Provisionar vínculo | `POST /accounts` com `employee_id` e `email`, por Admin com sessão vigente. O worker revalida a autorização e localiza ou cria a identidade. A conta fica pendente até o código. O colaborador e a empresa devem existir. O ensaio local prepara o primeiro Admin e o principal de plataforma como fixtures de F06. |
+| Estado da empresa | `POST /platform/companies/{id}/suspensions` ou `/reactivations` por sessão global. A suspensão preserva os cadastros e revoga as sessões da empresa. A reativação permite novo login. |
+
+A senha pertence ao Supabase Auth. Para identidades gerenciadas, o banco exige grant vigente na alteração de senha pelo serviço Auth e preserva o e-mail da identidade compartilhada nas operações de usuário. O SGI guarda o estado de definição da primeira senha, os vínculos e as sessões autorizadas. O papel `sgi_auth_login` herda os privilégios do broker e não lê `auth.users` diretamente. O cofre privado de cada sessão usa `@supabase/ssr`. A função de escopo consulta a sessão do provedor e os vínculos no PostgreSQL. Os dois cookies operacionais são `sgi_session` e `sgi_platform`. A troca da senha revoga todas as sessões SGI da identidade no commit do Auth.
+
+## E-mails e falhas
+
+| Gatilho autorizado | Template e transporte | Resultado |
+| --- | --- | --- |
+| Primeiro acesso de identidade provisionada | `activate.html` em **Confirm signup**. O worker solicita o reenvio da confirmação nativa do usuário já criado. | Código para definir a primeira senha. |
+| Confirmação de outro vínculo | `activate.html` em **Magic link**. O pedido nativo usa `create_user: false`. | Código para confirmar a empresa e entrar com a senha existente. |
+| Recuperação | `recover.html` em **Reset password**. | Código para redefinir a senha com confirmação. |
+| Admin ou Superadmin após a senha | `admin.html` como modelo de template transacional da Brevo. O envio HTTPS passa `params.code`. | Código restrito ao desafio administrativo da empresa ou da plataforma. |
+
+Os três casos nativos usam o SMTP do Supabase Auth com a Brevo. Os templates mostram códigos, sem URL de ação. No emulador, os dois transportes terminam no Mailpit. O worker envia somente aos destinatários da allowlist de desenvolvimento. Falhas definitivas permitem solicitar outro código após o prazo. Timeout e respostas ambíguas são registrados como incertos. A fila guarda IDs e a conciliação permite consumir o código já emitido sem repetir o envio. O estado de entrega fica em `sgi.auth_deliveries`, com o identificador do provedor quando disponível. As leituras de diagnóstico devem usar estado e contagem.
+
+## Aplicar ao Supabase de desenvolvimento
+
+**Alvo autorizado:** projeto pessoal **SGI** (`sgi-dev`), referência `voiwimgnyneiakdcksot`. As verificações públicas de `npm run check:dev` cobrem o Auth fechado e os schemas privados. A lista de migrations, a função publicada e uma entrega real exigem acesso administrativo e um destinatário autorizado.
+
+1. Na conexão pessoal do Supabase, confira o nome, a organização e a referência do projeto. No checkout, confira `supabase/.temp/project-ref`, `git diff develop` e `supabase migration list --linked` usando o acesso pessoal desse projeto. Compare o histórico e revise `supabase db push --linked --dry-run`. Aplique apenas as migrations revisadas com `supabase db push --linked` e confira novamente o histórico.
+2. No gerenciador de segredos, gere valores independentes de 32 bytes em hexadecimal para `SGI_SESSION_ENCRYPTION_KEY` e `SGI_OTP_PEPPER` e um segredo dedicado `SGI_JOB_SECRET`. Configure a senha de `sgi_auth_login` via manutenção privada do banco. Use uma conexão desse papel no servidor Next (`SGI_AUTH_DATABASE_URL`), com TLS e referência do projeto. A chave de criptografia permanece no servidor web. O pepper é compartilhado com a Edge Function.
+3. Configure o processo local do Next com `SGI_ENV=development`, `SGI_DEV_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, a chave publicável do projeto e `SGI_APP_ORIGIN=http://127.0.0.1:3107`. Carregue estes valores antes de iniciar o servidor para separar a execução hospedada do ensaio com o emulador.
+4. Em **Authentication → URL Configuration**, autorize a origem do checkout usada no ensaio. Em **Sign In / Providers**, mantenha e-mail com confirmação, cadastro público e login anônimo desativados. Confira política de senha, OTP de seis dígitos por 600 s, intervalo de 60 s, rotação do refresh e templates de confirmação, magic link e recuperação.
+5. Na conta **Brevo do SGI**, verifique domínio e remetente em **Senders, Domains & Dedicated IPs**. Em **SMTP & API**, use as credenciais SMTP em **Authentication → SMTP Settings** do Supabase. Em **Transactional → Templates**, publique o modelo administrativo e guarde seu ID em `BREVO_ADMIN_TEMPLATE_ID`. Use a chave de API HTTPS e o endereço verificado em `BREVO_API_KEY` e `BREVO_ACCESS_FROM` somente nos segredos da função. Desative rastreamento de cliques nesses modelos.
+6. Nos segredos de Edge Functions, configure também `SGI_ENV=development`, `SGI_DEV_PROJECT_REF`, `SGI_OTP_PEPPER`, `SGI_JOB_SECRET` e `SGI_ALLOWED_RECIPIENTS` com os endereços expressamente autorizados, separados por vírgula. No Vault do PostgreSQL, configure `sgi_job_secret` com o mesmo segredo e `sgi_auth_function_url` com a URL HTTPS de `/functions/v1/auth-code` no projeto conferido. Publique apenas `auth-code` com `supabase functions deploy auth-code --project-ref voiwimgnyneiakdcksot`.
+7. Verifique no painel as versões, grants, políticas, fila e jobs Cron. Use o checkout local com duas empresas de ensaio e destinatários autorizados. Confira a caixa de entrada real, os três templates, o reenvio, as respostas genéricas, a suspensão de A durante uso e a recuperação com sessões ativas em A e B. Em falha parcial, consulte o histórico aplicado e os estados da fila, corrija o componente afetado e use uma migration corretiva quando a versão já estiver registrada.
+
+Os segredos pertencem aos cofres e aos arquivos locais ignorados. A documentação de [templates do Supabase](https://supabase.com/docs/guides/auth/auth-email-templates) e a [API de e-mail transacional da Brevo](https://developers.brevo.com/reference/sendtransacemail) descrevem os formatos usados.
