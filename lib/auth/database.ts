@@ -1,5 +1,6 @@
 import 'server-only'
 import postgres from 'postgres'
+import { z } from 'zod'
 import { getSupabaseConfig } from '@/lib/environment'
 import { AccessError } from './contracts'
 
@@ -42,8 +43,17 @@ function client() {
     target.hash
   )
     throw new AccessError('UNAVAILABLE')
+  const certificate = z
+    .string()
+    .trim()
+    .startsWith('-----BEGIN CERTIFICATE-----')
+    .endsWith('-----END CERTIFICATE-----')
+    .optional()
+    .safeParse(process.env.SGI_AUTH_DATABASE_CA)
+  if (!certificate.success) throw new AccessError('UNAVAILABLE')
+  const tls = certificate.data ? { ca: certificate.data, rejectUnauthorized: true } : 'verify-full'
   connection = postgres(target.toString(), {
-    ssl: local ? false : 'verify-full',
+    ssl: local ? false : tls,
     max: 6,
     prepare: false,
     connect_timeout: 5,

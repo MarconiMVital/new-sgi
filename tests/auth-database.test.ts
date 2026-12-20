@@ -51,3 +51,20 @@ test.each(['db.voiwimgnyneiakdcksot.supabase.co', 'aws-0-us-west-2.pooler.supaba
     expect(fake.make.mock.calls[0]?.[1].ssl).toBe('verify-full')
   },
 )
+test('a Preview usa a CA configurada e mantém a verificação TLS do servidor', async () => {
+  const project = 'voiwimgnyneiakdcksot'
+  vi.stubEnv('SGI_ENV', 'development')
+  vi.stubEnv('SGI_DEV_PROJECT_REF', project)
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://' + project + '.supabase.co')
+  vi.stubEnv(
+    'SGI_AUTH_DATABASE_URL',
+    'postgres://sgi_auth_login@db.' + project + '.supabase.co/postgres',
+  )
+  const { db } = await import('@/lib/auth/database')
+  vi.stubEnv('SGI_AUTH_DATABASE_CA', 'incompleta')
+  await expect(async () => db.rows('select 1')).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+  const ca = '-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----'
+  vi.stubEnv('SGI_AUTH_DATABASE_CA', ca)
+  await db.rows('select 1')
+  expect(fake.make.mock.calls[0]?.[1].ssl).toEqual({ ca, rejectUnauthorized: true })
+})
