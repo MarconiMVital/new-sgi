@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { notifySessionChange } from '@/lib/auth/browser'
 import Image from 'next/image'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import {
   code,
@@ -143,7 +143,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     activate = mode === 'activate'
   const prefix = '/api/v1/' + (global ? 'platform/' : '') + 'auth/'
   const loginPath = global ? '/platform/login' : '/login'
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (step !== 'entry') headingRef.current?.focus()
   }, [step])
   useEffect(() => {
