@@ -68,6 +68,7 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 
 - [ ] [03](./SPEC_03_Empresas.md) e [04](./SPEC_04_Modulos.md) · Provisionar `companies`, `units`, `capabilities`, `activations` e `provisioning` uma só vez. Bloquear desativação com pendência ou dependência. Não conceder acesso operacional ao Superadmin.
 - [ ] [05](./SPEC_05_Colaboradores.md) e [06](./SPEC_06_Contas.md) · Criar `departments`, `employees` e `account_identity_changes`. Garantir colaborador sem conta e uma conta por colaborador. Isolar a troca de login.
+  - Em 20/12/2026, o diretório da SPEC 05 passou no emulador com Admin e RH, e as migrations foram aplicadas ao `sgi-dev`. Os percursos de contas, viagens e entregas têm aceite nas SPECs seguintes. [Contratos e evidências dos cadastros](./docs/colaboradores.md)
 - [ ] [07](./SPEC_07_Permissoes.md) · Aplicar `groups`, `memberships`, `permissions`, `grants` e `authority_assignments` por operação e unidade. Preservar último Admin e vacância permitida na matriz.
 - [ ] [08](./SPEC_08_Cadastros.md) · Carregar sete setores, nove tipos, sete modalidades e municípios do IBGE. Garantir identidade estável e vigência em `clients`, `projects`, `municipalities` e `vehicle_catalog_entries`.
 - [ ] [09](./SPEC_09_Arquivos.md) · Proteger `files`, `storage_usage` e objetos privados. Validar conteúdo e assinatura, quarentena, antivírus, limite de 10 MB, autorização a cada abertura e alerta de capacidade sem revelar conteúdo.

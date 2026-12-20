@@ -26,21 +26,23 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
-- [ ] [TRD § 8.0](./TRD.md#sgi-8-0) · Sem o módulo de RH, o Admin encontra os setores provisionados para a empresa. Gravar o cadastro com setor de outra empresa ou tentar editar o indicador de Financeiro pelo formulário é recusado.
-- [ ] [**A24**](./PRD.md#a24) · O Admin cria duas filiais com nomes e municípios do IBGE e altera uma delas. A empresa continua com uma única matriz. Uma tentativa de criar a segunda matriz é recusada.
+O [registro de implementação e validação](./docs/colaboradores.md) identifica o que foi exercitado no diretório e as jornadas que dependem das SPECs 06, 07, 12, 25 e 26.
+
+- [x] [TRD § 8.0](./TRD.md#sgi-8-0) · Sem o módulo de RH, o Admin encontra os setores provisionados para a empresa. Gravar o cadastro com setor de outra empresa ou tentar editar o indicador de Financeiro pelo formulário é recusado.
+- [x] [**A24**](./PRD.md#a24) · O Admin cria duas filiais com nomes e municípios do IBGE e altera uma delas. A empresa continua com uma única matriz. Uma tentativa de criar a segunda matriz é recusada.
 - [ ] [**A05**](./PRD.md#a05) · Cadastrar uma pessoa sem conta e incluí-la em viagem funciona sem enviar convite ou conceder acesso.
-- [ ] [**A35**](./PRD.md#a35) · Com a seção ativa, Admin e RH autorizado salvam os mesmos campos e recebem as mesmas validações. Nenhum dos dois formulários cria usuário implicitamente.
-- [ ] [**A35**](./PRD.md#a35) · Desabilitar RH em empresa sem dependência ativa preserva ao Admin o acesso aos colaboradores. O perfil apenas de RH perde esse acesso.
-- [ ] [**A35**](./PRD.md#a35) · Uma conta apenas de RH não cria usuários, mesmo tentando a operação de acesso diretamente.
-- [ ] [**A25**](./PRD.md#a25) · Informar unidade ou setor de B no cadastro de A impede a gravação. Tentar criar uma segunda matriz na mesma empresa também falha.
-- [ ] [**A27**](./PRD.md#a27) · Cadastrar alguém no Financeiro sem endereço válido falha. Com endereço e sem conta, a pessoa continua fora da distribuição de relatórios.
-- [ ] [TRD § 8.4](./TRD.md#sgi-8-4) · Alterar a unidade de pessoa que ocupava a função exclusiva da matriz reavalia sua elegibilidade e registra vacância quando a perde.
+- [x] [**A35**](./PRD.md#a35) · Com a seção ativa, Admin e RH autorizado salvam os mesmos campos e recebem as mesmas validações. Nenhum dos dois formulários cria usuário implicitamente.
+- [x] [**A35**](./PRD.md#a35) · Desabilitar RH em empresa sem dependência ativa preserva ao Admin o acesso aos colaboradores. O perfil apenas de RH perde esse acesso.
+- [x] [**A35**](./PRD.md#a35) · Uma conta apenas de RH não cria usuários, mesmo tentando a operação de acesso diretamente.
+- [x] [**A25**](./PRD.md#a25) · Informar unidade ou setor de B no cadastro de A impede a gravação. Tentar criar uma segunda matriz na mesma empresa também falha.
+- [x] [**A27**](./PRD.md#a27) · Cadastrar alguém no Financeiro sem endereço válido falha. Com endereço e sem conta, a pessoa continua fora da distribuição de relatórios.
+- [x] [TRD § 8.4](./TRD.md#sgi-8-4) · Alterar a unidade de pessoa que ocupava a função exclusiva da matriz reavalia sua elegibilidade e registra vacância quando a perde.
 
 ### Gestão de setores
 
-- [ ] [**A35**](./PRD.md#a35) · Sem RH, a lista inicial contém exatamente os sete setores, com Almoxarifado e sem Comercial. Repetir o provisionamento não duplica a lista.
-- [ ] [TRD § 5.3](./TRD.md#sgi-5-3) · O Admin cria e desativa um setor da própria empresa. O setor inativo permanece no histórico e não pode ser atribuído a um novo colaborador. O RH não consegue criá-lo nem desativá-lo.
-- [ ] [TRD § 8.4](./TRD.md#sgi-8-4) · Recusar desativação do Financeiro, alteração do indicador protegido e uso de setor de outra empresa. Um nome semelhante não inclui a pessoa na distribuição.
+- [x] [**A35**](./PRD.md#a35) · Sem RH, a lista inicial contém exatamente os sete setores, com Almoxarifado e sem Comercial. Repetir o provisionamento não duplica a lista.
+- [x] [TRD § 5.3](./TRD.md#sgi-5-3) · O Admin cria e desativa um setor da própria empresa. O setor inativo permanece no histórico e não pode ser atribuído a um novo colaborador. O RH não consegue criá-lo nem desativá-lo.
+- [x] [TRD § 8.4](./TRD.md#sgi-8-4) · Recusar desativação do Financeiro, alteração do indicador protegido e uso de setor de outra empresa. Um nome semelhante não inclui a pessoa na distribuição.
 - [ ] [**A27**](./PRD.md#a27) · Tirar uma pessoa do Financeiro impede os próximos envios e downloads excepcionais desse vínculo sem afetar outra pessoa na mesma caixa.
 
 ## 4. Open Questions
