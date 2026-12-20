@@ -1,12 +1,17 @@
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { reconcileChange, sendChange } from './change_login.ts'
 
 interface Config {
   get(key: string): string | undefined
 }
 type Transport = typeof fetch
 const jobs = z.array(
-  z.object({ message: z.number().int(), job: z.uuid(), kind: z.enum(['code', 'provision']) }),
+  z.object({
+    message: z.number().int(),
+    job: z.uuid(),
+    kind: z.enum(['code', 'provision', 'change_login', 'reconcile_change_login']),
+  }),
 )
 const claim = z.array(
   z.object({
@@ -64,7 +69,33 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
         return r
       }
       const batch = jobs.parse(await (await rpc('sgi_read_auth_jobs', {})).json())
+      const admin = (path: string, body: Record<string, unknown>) =>
+        send(base + '/auth/v1/admin/' + path, {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            apikey: service,
+            Authorization: 'Bearer ' + service,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        })
       await Promise.all(batch.map(async ({ message, job, kind }) => {
+        if (kind === 'change_login' || kind === 'reconcile_change_login') {
+          const worker = {
+            local: environment === 'local',
+            get: (name: string) => env.get(name),
+            send,
+            recipients: list,
+            admin,
+            rpc,
+          }
+          if (kind === 'change_login') await sendChange(worker, job)
+          else await reconcileChange(worker, job)
+          await rpc('sgi_ack_auth_job', { message })
+          return
+        }
         if (kind === 'provision') {
           const [p] = z.array(z.object({ email: z.email(), known: z.boolean() })).max(1).parse(
             await (await rpc('sgi_begin_provision', { job })).json(),
@@ -73,17 +104,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
             const allowed = list.has(p.email.toLowerCase())
             if (allowed && !p.known) {
               // O índice único do Auth permite conciliar a criação pelo endereço após uma falha.
-              const created = await send(base + '/auth/v1/admin/users', {
-                method: 'POST',
-                redirect: 'error',
-                signal: AbortSignal.timeout(8000),
-                headers: {
-                  apikey: service,
-                  Authorization: 'Bearer ' + service,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ email: p.email, email_confirm: false }),
-              })
+              const created = await admin('users', { email: p.email, email_confirm: false })
               if (!created.ok && created.status !== 422) throw new Error('Provisionamento pendente')
             }
             await rpc('sgi_finish_provision', { job, allowed })

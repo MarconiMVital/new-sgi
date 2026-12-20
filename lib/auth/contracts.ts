@@ -5,7 +5,7 @@ export type Role = z.infer<typeof roleSchema>
 export const flowSchema = z.enum(['activate', 'recover'])
 export type Flow = z.infer<typeof flowSchema>
 export type NativeKind = 'signup' | 'magiclink' | 'recovery'
-export type Purpose = Flow | 'admin_login' | 'platform_login'
+export type Purpose = Flow | 'admin_login' | 'platform_login' | 'change_login'
 export const companyCode = z
   .string()
   .trim()

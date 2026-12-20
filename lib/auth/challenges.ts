@@ -21,7 +21,10 @@ interface PendingLogin {
 }
 const invalid = () => new AccessError('CHALLENGE_INVALID')
 const isAdmin = (client: Purpose) => client === 'admin_login' || client === 'platform_login'
-function sameContext(record: Challenge, platform: boolean) {
+type Context = boolean | 'change_login'
+function sameContext(record: Challenge, platform: Context) {
+  if (platform === 'change_login' || record.purpose === 'change_login')
+    return platform === record.purpose
   return platform === (record.purpose === 'platform_login')
 }
 export async function admit(
@@ -164,7 +167,7 @@ export function makeChallenges(db: Database, connect = provider) {
       throw e
     }
   }
-  async function resend(token: string, platform: boolean, ip: string) {
+  async function resend(token: string, platform: Context, ip: string) {
     await limit(db, 'resend-ip', ip, 30, 3600)
     // Os pedidos por contexto têm a mesma janela mesmo quando o endereço não é elegível.
     return db.transaction(async (query) => {
@@ -177,6 +180,24 @@ export function makeChallenges(db: Database, connect = provider) {
         throw invalid()
       if (record.cooldown) throw new AccessError('RATE_LIMITED', 60)
       await limit(query, 'code-account', record.rate_key, 3, 3600)
+      if (record.purpose === 'change_login') {
+        const [answer] = await query
+          .rows<{ ok: boolean }>('select sgi.resend_change_challenge($1) as ok', [record.id])
+          .catch((error: unknown) => {
+            if (
+              error instanceof Error &&
+              error.message === 'RATE_LIMITED' &&
+              'detail' in error &&
+              typeof error.detail === 'string' &&
+              /^[0-9]{1,4}$/.test(error.detail)
+            )
+              throw new AccessError('RATE_LIMITED', Number(error.detail))
+            throw error
+          })
+        if (!answer?.ok) throw invalid()
+        // O novo contexto é entregue somente no e-mail seguinte.
+        return { kind: 'challenge' as const, challenge_id: token, resend_after: 60 }
+      }
       const target =
         record.subject && record.eligible
           ? await currentTarget(query, record.subject, record.org_id)
@@ -190,7 +211,7 @@ export function makeChallenges(db: Database, connect = provider) {
       return issue(query, record.purpose, target, record.rate_key, undefined, record)
     })
   }
-  async function verify(token: string, code: string, platform: boolean) {
+  async function verify(token: string, code: string, platform: Context) {
     const record = await db.transaction(async (query) => {
       const row = await challenge(query, token)
       if (
@@ -201,10 +222,16 @@ export function makeChallenges(db: Database, connect = provider) {
         row.attempts >= 5
       )
         return null
-      const target =
-        row.subject && row.eligible && row.native_current
-          ? await currentTarget(query, row.subject, row.org_id)
-          : undefined
+      let target: Target | { subject: string; email: string; has_password: boolean } | undefined
+      if (row.subject && row.eligible && row.native_current) {
+        if (row.purpose === 'change_login') {
+          const [destination] = await query.rows<{ email: string; has_password: boolean }>(
+            'select * from sgi.change_target($1)',
+            [row.id],
+          )
+          if (destination) target = { ...destination, subject: row.subject }
+        } else target = await currentTarget(query, row.subject, row.org_id)
+      }
       const valid =
         !!target &&
         !!row.native_kind &&
@@ -238,8 +265,25 @@ export function makeChallenges(db: Database, connect = provider) {
         const row = await challenge(query, token)
         if (!row?.eligible || row.native_current || !row.live || row.state !== 'checking')
           throw invalid()
-        if (passwordClient && passwordIdentity)
+        if (passwordClient && passwordIdentity && 'role' in target)
           return admit(query, target, passwordIdentity.sid, passwordClient.seal(), row.id)
+        if (row.purpose === 'change_login') {
+          if (target.has_password) {
+            const [done] = await query.rows<{ ok: boolean }>(
+              'select sgi.complete_identity_change($1,$2) as ok',
+              [row.id, identity.sid],
+            )
+            if (!done?.ok) throw invalid()
+            return { kind: 'linked' as const }
+          }
+          const grant = newHandle()
+          const [ready] = await query.rows<{ ok: boolean }>(
+            'select sgi.begin_change_password($1,$2,$3,$4) as ok',
+            [row.id, identity.sid, digest(grant), otp.seal()],
+          )
+          if (!ready?.ok) throw invalid()
+          return { kind: 'password' as const, grant }
+        }
         if (row.purpose === 'activate' && target.has_password) {
           const [resultRow] = await query.rows<{ ok: boolean }>(
             'select sgi.activate_account($1) as ok',
@@ -269,22 +313,36 @@ export function makeChallenges(db: Database, connect = provider) {
       if (releaseOtp) await otp.logout()
     }
   }
-  async function save(grant: string, attempt: string, password: string) {
+  async function save(
+    grant: string,
+    attempt: string,
+    password: string,
+    context: false | 'change_login' = false,
+  ) {
     const record = await db.transaction(async (query) => {
       const row = await challenge(query, grant, true)
       if (
         !row?.subject ||
+        !sameContext(row, context) ||
         row.handle_digest !== digest(attempt) ||
         !row.grant_live ||
         !row.vault ||
-        !['activate', 'recover'].includes(row.purpose)
+        !['activate', 'recover', 'change_login'].includes(row.purpose)
       )
         throw invalid()
       if (row.state === 'saving' && row.password_changed) return row
       if (row.state !== 'grant' || !row.eligible) throw invalid()
-      const target = await currentTarget(query, row.subject, row.org_id)
-      if (!eligible(target, row.purpose) || (row.purpose === 'activate' && target?.has_password))
-        throw invalid()
+      if (row.purpose === 'change_login') {
+        const [destination] = await query.rows<{ has_password: boolean }>(
+          'select has_password from sgi.change_target($1)',
+          [row.id],
+        )
+        if (!destination || destination.has_password) throw invalid()
+      } else {
+        const target = await currentTarget(query, row.subject, row.org_id)
+        if (!eligible(target, row.purpose) || (row.purpose === 'activate' && target?.has_password))
+          throw invalid()
+      }
       await query.rows(
         "update sgi.auth_challenges set state='saving',save_started_at=clock_timestamp() where id=$1",
         [row.id],
@@ -309,6 +367,13 @@ export function makeChallenges(db: Database, connect = provider) {
       }
     }
     const ok = await db.transaction(async (query) => {
+      if (record.purpose === 'change_login') {
+        const [done] = await query.rows<{ ok: boolean }>(
+          'select sgi.complete_identity_change($1,$2) as ok',
+          [record.id, record.provider_session_id],
+        )
+        return done?.ok
+      }
       if (record.purpose === 'activate')
         return (
           await query.rows<{ ok: boolean }>('select sgi.activate_account($1) as ok', [record.id])
