@@ -3,6 +3,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { company, type Company } from '@/lib/platform/contracts'
+import { ModuleTask } from './modules'
 import { Frame } from './frame'
 import { AdminForm, CompanyForm, TaskLink } from './form'
 import { CompanyList } from './list'
@@ -10,7 +11,14 @@ import { Loading, useRead } from './data'
 import { ChangeStatus, SetupStatus, UsagePanel } from './tasks'
 import { companiesPath } from './request'
 export type CompanyView =
-  'list' | 'new' | 'detail' | 'initial-administrator' | 'storage-usage' | 'suspend' | 'reactivate'
+  | 'list'
+  | 'new'
+  | 'detail'
+  | 'modules'
+  | 'initial-administrator'
+  | 'storage-usage'
+  | 'suspend'
+  | 'reactivate'
 
 export function CompaniesScreen({
   view,
@@ -28,7 +36,7 @@ export function CompaniesScreen({
   const read = useRead(context, id ? 'companies/' + id : null, company)
   const [result, setResult] = useState<Company>()
   const [refreshing, setRefreshing] = useState(false)
-  const task = view === 'initial-administrator' || view === 'storage-usage'
+  const task = view === 'initial-administrator' || view === 'storage-usage' || view === 'modules'
   const chrome = { task, back: id ? companiesPath + '/' + id : companiesPath, logout, logoutFailed }
   if (view === 'list')
     return (
@@ -69,6 +77,9 @@ export function CompaniesScreen({
         )}
         {view === 'new' && (
           <div className="platform-links">
+            <TaskLink href={companiesPath + '/' + result.id + '/modules'}>
+              Configurar a empresa
+            </TaskLink>
             <TaskLink href={companiesPath + '/' + result.id + '/initial-administrator'}>
               Configurar primeiro acesso
             </TaskLink>
@@ -105,6 +116,15 @@ export function CompaniesScreen({
     )
   }
   const item = read.data
+  if (view === 'modules') {
+    if (!item || read.error)
+      return (
+        <Frame {...chrome} title="Módulos contratados">
+          <Loading error={read.error} retry={read.retry} />
+        </Frame>
+      )
+    return <ModuleTask company={item} context={context} chrome={chrome} />
+  }
   const title =
     view === 'new'
       ? 'Cadastrar empresa'

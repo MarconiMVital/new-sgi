@@ -17,7 +17,7 @@ export async function openCompanies(path: string[]) {
     if (!companyId.success || path.length > 2) notFound()
     id = companyId.data
     const task = z
-      .enum(['initial-administrator', 'suspend', 'reactivate', 'storage-usage'])
+      .enum(['initial-administrator', 'suspend', 'reactivate', 'storage-usage', 'modules'])
       .safeParse(path[1])
     if (path.length === 1) view = 'detail'
     else if (task.success) view = task.data

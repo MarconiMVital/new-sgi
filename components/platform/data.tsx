@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
-import { company } from '@/lib/platform/contracts'
+import { company, type ModuleIssueField } from '@/lib/platform/contracts'
 import { errorMessage, PlatformError, request } from './request'
 
 interface Snapshot<T> {
@@ -10,6 +10,7 @@ interface Snapshot<T> {
   data?: T
   next?: string | null
   error?: string
+  errorCode?: string
 }
 export function useRead<T>(context: string, path: string | null, schema: z.ZodType<T>) {
   const [snapshot, setSnapshot] = useState<Snapshot<T>>()
@@ -26,7 +27,12 @@ export function useRead<T>(context: string, path: string | null, schema: z.ZodTy
           setSnapshot({ path, data: reply.data, next: reply.meta?.next_cursor })
       })
       .catch((e: unknown) => {
-        if (!control.signal.aborted) setSnapshot({ path, error: errorMessage(e) })
+        if (!control.signal.aborted)
+          setSnapshot({
+            path,
+            error: errorMessage(e),
+            errorCode: e instanceof PlatformError ? e.code : undefined,
+          })
       })
     return () => control.abort()
   }, [context, path, schema, attempt])
@@ -45,11 +51,18 @@ export function Loading({ error, retry }: { error?: string; retry: () => void })
   )
 }
 export function useCompanyCommand(context: string) {
+  return usePlatformCommand(context, company)
+}
+export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>) {
   const [busy, setBusy] = useState(false)
-  const [issue, setIssue] = useState<{ message: string; code?: string }>()
+  const [issue, setIssue] = useState<{
+    message: string
+    code?: string
+    fields: ModuleIssueField[]
+  }>()
   const intent = useRef<{ payload: string; key: string }>(undefined)
   const inFlight = useRef(false)
-  async function send(path: string, body: object, method: 'POST' | 'PATCH' = 'POST') {
+  async function send(path: string, body: object, method: 'POST' | 'PATCH' | 'PUT' = 'POST') {
     if (inFlight.current) return
     const payload = JSON.stringify([path, method, body])
     if (intent.current?.payload !== payload) intent.current = { payload, key: crypto.randomUUID() }
@@ -57,7 +70,7 @@ export function useCompanyCommand(context: string) {
     setBusy(true)
     setIssue(undefined)
     try {
-      const result = await request(context, path, company, {
+      const result = await request(context, path, schema, {
         method,
         body,
         key: intent.current.key,
@@ -67,6 +80,7 @@ export function useCompanyCommand(context: string) {
     } catch (error) {
       setIssue({
         message: errorMessage(error),
+        fields: error instanceof PlatformError ? error.fields : [],
         code: error instanceof PlatformError ? error.code : undefined,
       })
     } finally {
@@ -74,7 +88,11 @@ export function useCompanyCommand(context: string) {
       setBusy(false)
     }
   }
-  return { busy, issue, send }
+  function reset() {
+    intent.current = undefined
+    setIssue(undefined)
+  }
+  return { busy, issue, send, reset }
 }
 export function CommandError({ issue }: { issue?: { message: string; code?: string } }) {
   if (!issue) return null

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { beforeEach, afterEach, test, expect, vi } from 'vitest'
-import { companyCnpj, createCompany, initialAdministrator } from '@/lib/platform/contracts'
+import {
+  capabilityCode,
+  companyCnpj,
+  createCompany,
+  initialAdministrator,
+} from '@/lib/platform/contracts'
 import { AccessError } from '@/lib/auth/contracts'
 const { rows, read } = vi.hoisted(() => ({ rows: vi.fn(), read: vi.fn() }))
 vi.mock('@/lib/auth/database', () => ({ db: { rows } }))
@@ -149,6 +154,7 @@ test.each([
   ['', ['GET', 'POST']],
   [id, ['GET', 'PATCH']],
   [id + '/storage-usage', ['GET']],
+  [id + '/modules', ['GET', 'PUT']],
   [id + '/initial-administrator', ['POST']],
   [id + '/initial-administrator/resume', ['POST']],
   [id + '/suspensions', ['POST']],
@@ -197,5 +203,139 @@ test('nega alvo, filtro, acesso interno e falhas privadas', async () => {
     expect(res.status).toBe(status)
     if (status === 429) expect(res.headers.get('retry-after')).toBe('30')
     expect(await res.text()).not.toContain('erro privado')
+  }
+})
+
+const modulePath = id + '/modules'
+const configured = {
+  id,
+  revision: 3,
+  capability_codes: ['vehicle_registry', 'finance', 'allocation'],
+}
+const moduleSelection = { revision: 2, capability_codes: configured.capability_codes }
+const moduleCatalog = capabilityCode.options.map((code) => ({
+  code,
+  label: code,
+  level: 1,
+  parent_code: null,
+  requires: [],
+}))
+
+test('GET de módulos lê uma projeção restrita à empresa da URL', async () => {
+  result = { ...configured, capabilities: moduleCatalog }
+  const reply = await request(id.toUpperCase() + '/modules')
+  expect(reply.status).toBe(200)
+  expect(reply.headers.get('cache-control')).toBe('private, no-store')
+  expect((await reply.json()).data).toEqual(result)
+  expect(read).toHaveBeenCalledWith('a'.repeat(43), true, false, ctx)
+  expect(rows.mock.lastCall).toEqual([
+    'select sgi.platform_modules($1,$2,$3) as result',
+    [sid, actor, id],
+  ])
+
+  for (const invalid of [
+    { ...configured, id: randomUUID(), capabilities: moduleCatalog },
+    { ...configured, capabilities: moduleCatalog.slice(1) },
+    { ...configured, capabilities: [...moduleCatalog.slice(1), moduleCatalog[1]] },
+    { ...configured, capabilities: moduleCatalog.map((item) => ({ ...item, account_id: actor })) },
+  ]) {
+    result = invalid
+    const res = await request(modulePath)
+    expect(res.status).toBe(503)
+    expect((await res.json()).data).toBeNull()
+  }
+})
+
+test('PUT repassa conjunto completo, revisão, identidade vigente e chave somente ao comando de módulos', async () => {
+  result = configured
+  for (const selection of [moduleSelection, { revision: 3, capability_codes: [] }]) {
+    result = { id, revision: selection.revision + 1, capability_codes: selection.capability_codes }
+    const res = await request(modulePath, 'PUT', selection)
+    expect(res.status).toBe(200)
+    expect((await res.json()).data).toEqual(result)
+    expect(read).toHaveBeenCalledWith('a'.repeat(43), true, true, ctx)
+    const [sql, params] = rows.mock.lastCall!
+    expect(sql).toBe('select sgi.set_platform_modules($1,$2,$3,$4::text::jsonb,$5) as result')
+    expect(params.slice(0, 3)).toEqual([sid, actor, id])
+    expect(JSON.parse(params[3])).toEqual(selection)
+    expect(params[4]).toBe(key)
+  }
+  result = { ...configured, employee_id: actor }
+  expect((await request(modulePath, 'PUT', moduleSelection)).status).toBe(503)
+})
+
+test('PUT de módulos exige sessão global, contexto, origem e chave, antes de gravar', async () => {
+  for (const [headers, status] of [
+    [{ cookie: 'sgi_session=' + 'a'.repeat(43) }, 401],
+    [{ 'x-sgi-context': '' }, 422],
+    [{ 'idempotency-key': '' }, 422],
+    [{ origin: 'https://outra.example' }, 403],
+    [{ host: 'outra.example' }, 403],
+    [{ 'content-type': 'text/plain' }, 400],
+  ] as const) {
+    expect((await request(modulePath, 'PUT', moduleSelection, headers)).status).toBe(status)
+  }
+  for (const role of ['admin', 'member']) {
+    read.mockResolvedValueOnce({ ...identity, view: { role } })
+    expect((await request(modulePath, 'PUT', moduleSelection)).status).toBe(403)
+  }
+  read.mockRejectedValueOnce(new AccessError('AUTH_REQUIRED'))
+  expect((await request(modulePath, 'PUT', moduleSelection)).status).toBe(401)
+  expect(rows.mock.calls.every(([sql]) => sql.includes('auth_limits'))).toBe(true)
+})
+
+test('PUT de módulos rejeita campos desconhecidos, códigos inválidos/repetidos e revisão inválida', async () => {
+  for (const invalid of [
+    { ...moduleSelection, capability_codes: ['unlisted'] },
+    { ...moduleSelection, capability_codes: ['finance', 'finance'] },
+    { ...moduleSelection, capability_codes: null },
+    { ...moduleSelection, revision: -1 },
+    { ...moduleSelection, revision: 1.5 },
+    { capability_codes: [] },
+  ]) {
+    expect((await request(modulePath, 'PUT', invalid)).status).toBe(422)
+  }
+  expect((await request(modulePath, 'PUT', { ...moduleSelection, org_id: id })).status).toBe(400)
+  expect((await request(modulePath + '?grant=admin')).status).toBe(400)
+  expect(rows.mock.calls.every(([sql]) => sql.includes('auth_limits'))).toBe(true)
+})
+
+test.each([
+  ['DEPENDENCY_REQUIRED', [{ path: 'allocation', code: 'finance' }], 409],
+  ['WORK_PENDING', [{ path: 'logistics_expenses', code: 'settlement' }], 409],
+  ['STALE_REVISION', undefined, 409],
+  ['IDEMPOTENCY_CONFLICT', undefined, 409],
+  ['DEPENDENCY_UNAVAILABLE', undefined, 503],
+] as const)(
+  'conflito %s resulta em resposta privada com dados permitidos',
+  async (code, fields, status) => {
+    rows
+      .mockResolvedValueOnce([{ count: 1, wait: 1 }])
+      .mockRejectedValueOnce(Object.assign(new Error(code), { detail: JSON.stringify(fields) }))
+    const reply = await request(modulePath, 'PUT', moduleSelection)
+    expect(reply.status).toBe(status)
+    const body = await reply.json()
+    expect(body.data).toBeNull()
+    expect(body.error.code).toBe(code)
+    expect(body.error.fields).toEqual(fields)
+  },
+)
+
+test('conteúdo inválido de DETAIL nunca sai da plataforma', async () => {
+  for (const detail of [
+    'mensagem privada',
+    JSON.stringify([{ path: 'finance', code: 'settlement', note: 'mensagem privada' }]),
+    JSON.stringify([{ path: 'empresa privada', code: 'settlement' }]),
+    JSON.stringify([{ path: 'finance', code: 'mensagem privada' }]),
+  ]) {
+    rows
+      .mockResolvedValueOnce([{ count: 1, wait: 1 }])
+      .mockRejectedValueOnce(Object.assign(new Error('WORK_PENDING'), { detail }))
+    const reply = await request(modulePath, 'PUT', moduleSelection)
+    expect(reply.status).toBe(409)
+    const { error } = await reply.json()
+    expect(error.code).toBe('WORK_PENDING')
+    expect(error.fields ?? []).toEqual([])
+    expect(JSON.stringify(error)).not.toContain('privada')
   }
 })

@@ -432,3 +432,110 @@
     display: none;
   }
 }
+
+.module-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sgi-espaco-12);
+  min-height: 48px;
+  padding: 10px var(--sgi-espaco-12);
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.module-editor > .platform-notice + .platform-actions {
+  margin-top: 0;
+}
+.module-layout .platform-notice > strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.module-layout .platform-notice > p {
+  color: var(--sgi-cor-ink);
+}
+.module-layout .platform-notice.error > p,
+.module-layout .platform-notice.warning > p {
+  color: inherit;
+}
+.module-unchanged {
+  justify-self: start;
+  background: var(--sgi-cor-canvas);
+  color: var(--sgi-cor-muted);
+  font-weight: 500;
+  line-height: 18px;
+}
+.module-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: inherit;
+  opacity: 0;
+}
+.module-option:has(:checked),
+.module-option:hover:not(:has(:disabled)) {
+  border-color: var(--sgi-cor-petrol);
+  background: var(--sgi-cor-tint);
+}
+.module-option:has(:focus-visible) {
+  outline: var(--sgi-controle-foco) solid var(--sgi-cor-focus);
+  outline-offset: 2px;
+}
+.module-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-4);
+  color: var(--sgi-cor-petrol);
+}
+.module-option:has(:checked) .module-check {
+  border: 0;
+}
+.module-others:not([hidden]) {
+  display: grid;
+  gap: var(--sgi-espaco-12);
+}
+.module-expand,
+.module-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sgi-espaco-8);
+  min-height: var(--sgi-controle-toque);
+  border-radius: var(--sgi-raio-8);
+  font-size: 14px;
+  color: var(--sgi-cor-petrol);
+  text-align: left;
+  cursor: pointer;
+}
+.module-expand {
+  font-weight: 600;
+  padding-inline: var(--sgi-espaco-12);
+}
+.module-expand[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.module-shortcut {
+  padding: var(--sgi-espaco-12);
+  color: var(--sgi-cor-ink);
+}
+.module-shortcut small {
+  display: block;
+  margin-top: var(--sgi-espaco-4);
+  color: var(--sgi-cor-muted);
+}
+.module-expand:hover,
+.module-shortcut:hover:enabled {
+  background: var(--sgi-cor-tint);
+}
+.module-option:has(:disabled),
+.module-shortcut:disabled {
+  cursor: default;
+}

@@ -9,6 +9,7 @@ test('a navegação direta das tarefas F06 exige sessão de plataforma', async (
     company + '/suspend',
     company + '/reactivate',
     company + '/storage-usage',
+    company + '/modules',
   ]) {
     await page.goto('/platform/companies/' + path)
     await expect(page).toHaveURL(/\/platform\/login$/)

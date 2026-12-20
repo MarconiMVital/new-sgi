@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { AccessError, cookieName, handle } from '@/lib/auth/contracts'
 import { readJsonBody, sessions } from '@/lib/auth/http'
-import { db } from '@/lib/auth/database'
+import { db, type Parameter } from '@/lib/auth/database'
 import { limit } from '@/lib/auth/records'
 import { verifier, matches } from '@/lib/auth/vault'
 import {
@@ -15,7 +15,11 @@ import {
   editCompany,
   initialAdministrator,
   listQuery,
+  moduleIssueFields,
+  modulesResult,
+  modulesSnapshot,
   revisionInput,
+  setModules,
   usage,
 } from './contracts'
 
@@ -29,6 +33,8 @@ const errors = {
   COMPANY_CODE_TAKEN: [409, 'Esse código de acesso já está cadastrado.'],
   STALE_REVISION: [409, 'O cadastro foi alterado. Reabra os dados antes de confirmar.'],
   STATE_CONFLICT: [409, 'A ação não está disponível no estado atual.'],
+  DEPENDENCY_REQUIRED: [409, 'Confira os módulos e seções que dependem desta seleção.'],
+  WORK_PENDING: [409, 'Esta alteração impediria a conclusão de operações em aberto.'],
   INITIAL_SETUP_COMPLETE: [409, 'A configuração inicial desta empresa já foi concluída.'],
   IDEMPOTENCY_CONFLICT: [409, 'Esta tentativa já foi usada com outros dados.'],
   ACCOUNT_LINKED: [409, 'A configuração precisa de conciliação.'],
@@ -60,6 +66,7 @@ const writes = {
   suspend: revisionInput,
   reactivate: revisionInput,
   resume: revisionInput,
+  setModules,
 }
 function operation(method: string, route: string, municipalities: boolean) {
   if (municipalities) return method === 'GET' ? 'cities' : null
@@ -67,7 +74,9 @@ function operation(method: string, route: string, municipalities: boolean) {
     if (route === 'collection') return 'list'
     if (route === 'item') return 'detail'
     if (route === 'storage-usage') return 'usage'
+    if (route === 'modules') return 'modules'
   }
+  if (method === 'PUT' && route === 'modules') return 'setModules'
   if (method === 'PATCH' && route === 'item') return 'edit'
   if (method === 'POST') {
     switch (route) {
@@ -86,6 +95,36 @@ function operation(method: string, route: string, municipalities: boolean) {
   return null
 }
 
+function queryPlatform(
+  op: string,
+  sid: string,
+  actor: string,
+  target: string | null,
+  payload: Record<string, unknown>,
+  key: string | null,
+) {
+  const args: Parameter[] = [sid, actor, target]
+  let sql: string
+  switch (op) {
+    case 'modules':
+      sql = 'select sgi.platform_modules($1,$2,$3) as result'
+      break
+    case 'setModules':
+      sql = 'select sgi.set_platform_modules($1,$2,$3,$4::text::jsonb,$5) as result'
+      args.push(JSON.stringify(payload), key)
+      break
+    case 'usage':
+      sql = 'select sgi.platform_usage($1,$2,$3) as result'
+      break
+    default:
+      return db.rows<{ result: unknown }>(
+        'select sgi.platform_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+        [sid, actor, op, target, JSON.stringify(payload), key],
+      )
+  }
+  return db.rows<{ result: unknown }>(sql, args)
+}
+
 export async function platformRoute(req: NextRequest, segments: string[], municipalities = false) {
   const requestId = randomUUID()
   let allow: string | undefined
@@ -95,7 +134,7 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
     const route = id ? rest.join('/') || 'item' : 'collection'
     const op = operation(req.method, route, municipalities)
     if (!op) {
-      const methods = ['GET', 'POST', 'PATCH'].filter((method) =>
+      const methods = ['GET', 'POST', 'PATCH', 'PUT'].filter((method) =>
         operation(method, route, municipalities),
       )
       allow = [...methods, 'OPTIONS'].join(', ')
@@ -104,7 +143,7 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
       }
       throw new PlatformError('METHOD_NOT_ALLOWED')
     }
-    const target = id ? z.uuid().parse(id) : null
+    const target = id ? z.uuid().parse(id).toLowerCase() : null
     const write = op in writes
     const origin = process.env.SGI_APP_ORIGIN
     if (
@@ -152,17 +191,7 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
         payload = writes[op as keyof typeof writes].parse(await readJsonBody(req))
       }
     }
-    const [row] =
-      op === 'usage'
-        ? await db.rows<{ result: unknown }>('select sgi.platform_usage($1,$2,$3) as result', [
-            session.sid,
-            session.subject,
-            target,
-          ])
-        : await db.rows<{ result: unknown }>(
-            'select sgi.platform_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-            [session.sid, session.subject, op, target, JSON.stringify(payload), key],
-          )
+    const [row] = await queryPlatform(op, session.sid, session.subject, target, payload, key)
     const raw = row?.result
     let nextCursor: string | null = null
     let data: unknown
@@ -177,7 +206,11 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
           nextCursor =
             page.next_cursor + '.' + cursorTag(session.subject, query.status, page.next_cursor)
       } else if (op === 'cities') data = z.strictObject({ items: z.array(city) }).parse(raw).items
-      else data = (op === 'usage' ? usage : company).parse(raw)
+      else if (op === 'modules' || op === 'setModules') {
+        const config = (op === 'modules' ? modulesSnapshot : modulesResult).parse(raw)
+        if (config.id !== target) throw new PlatformError('DEPENDENCY_UNAVAILABLE')
+        data = config
+      } else data = (op === 'usage' ? usage : company).parse(raw)
     } catch {
       throw new PlatformError('DEPENDENCY_UNAVAILABLE')
     }
@@ -204,6 +237,18 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
         : 'DEPENDENCY_UNAVAILABLE'
       code = known
       ;[status, message] = errors[known]
+      if (
+        (known === 'DEPENDENCY_REQUIRED' || known === 'WORK_PENDING') &&
+        error instanceof Error &&
+        'detail' in error &&
+        typeof error.detail === 'string'
+      ) {
+        try {
+          fields = moduleIssueFields(known, JSON.parse(error.detail))
+        } catch {
+          // Uma mensagem interna do banco nunca faz parte da resposta de plataforma.
+        }
+      }
     }
     const res = NextResponse.json(
       { data: null, meta: { request_id: requestId }, error: { code, message, fields } },

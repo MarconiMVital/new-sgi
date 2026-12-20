@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { moduleIssueFields, type ModuleIssueField } from '@/lib/platform/contracts'
 export const companiesPath = '/platform/companies'
 const errors: Record<string, string> = {
   INVALID_INPUT: 'Confira os campos informados.',
@@ -7,6 +8,9 @@ const errors: Record<string, string> = {
   STALE_REVISION: 'Os dados mudaram. Atualize a empresa e confira antes de confirmar.',
   IDEMPOTENCY_CONFLICT: 'O conteúdo desta tentativa mudou. Confira os dados.',
   STATE_CONFLICT: 'A situação da empresa mudou. Atualize para conferir.',
+  DEPENDENCY_REQUIRED: 'Há módulos ou seções que dependem desta seleção.',
+  WORK_PENDING: 'A empresa tem operações em aberto que precisam desta funcionalidade.',
+  DEPENDENCY_UNAVAILABLE: 'Não foi possível verificar a configuração agora. Tente novamente.',
   INITIAL_SETUP_COMPLETE: 'O primeiro acesso já foi configurado para esta empresa.',
   ACTION_FORBIDDEN: 'Você não tem acesso a esta ação.',
   AUTH_REQUIRED: 'Sua sessão terminou. Entre novamente.',
@@ -14,7 +18,10 @@ const errors: Record<string, string> = {
   RATE_LIMITED: 'Aguarde um momento antes de tentar novamente.',
 }
 export class PlatformError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly fields: ModuleIssueField[] = [],
+  ) {
     super(errors[code] ?? 'Não foi possível concluir agora. Tente novamente.')
   }
 }
@@ -23,7 +30,7 @@ export async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   options?: {
-    method?: 'POST' | 'PATCH'
+    method?: 'POST' | 'PATCH' | 'PUT'
     body?: object
     key?: string
     signal?: AbortSignal
@@ -41,8 +48,12 @@ export async function request<T>(
   })
   const value: unknown = await response.json()
   if (!response.ok) {
-    const failure = z.object({ error: z.object({ code: z.string() }) }).safeParse(value)
-    throw new PlatformError(failure.success ? failure.data.error.code : 'UNAVAILABLE')
+    const failure = z
+      .object({ error: z.object({ code: z.string(), fields: z.unknown().optional() }) })
+      .safeParse(value)
+    if (!failure.success) throw new PlatformError('UNAVAILABLE')
+    const { code, fields } = failure.data.error
+    throw new PlatformError(code, moduleIssueFields(code, fields))
   }
   return z
     .object({

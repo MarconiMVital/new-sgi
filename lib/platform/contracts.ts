@@ -57,6 +57,54 @@ export const company = z.strictObject({
   activated: z.boolean(),
 })
 export type Company = z.infer<typeof company>
+
+export const capabilityCode = z.enum([
+  'vehicle_registry',
+  'hr',
+  'employee_directory',
+  'finance',
+  'logistics_expenses',
+  'maintenance',
+  'logistics',
+  'allocation',
+])
+export type CapabilityCode = z.infer<typeof capabilityCode>
+const capabilityCodes = z
+  .array(capabilityCode)
+  .max(capabilityCode.options.length)
+  .refine((codes) => new Set(codes).size === codes.length, 'Capacidade repetida.')
+const capability = z.strictObject({
+  code: capabilityCode,
+  label: name,
+  level: z.union([z.literal(1), z.literal(2)]).nullable(),
+  parent_code: capabilityCode.nullable(),
+  requires: capabilityCodes,
+})
+export const setModules = revisionInput.extend({ capability_codes: capabilityCodes })
+export const modulesResult = setModules.extend({ id: z.uuid() })
+export type ModulesResult = z.infer<typeof modulesResult>
+export const modulesSnapshot = modulesResult.extend({
+  capabilities: z
+    .array(capability)
+    .length(capabilityCode.options.length)
+    .refine((items) => new Set(items.map((item) => item.code)).size === items.length),
+})
+export type ModulesSnapshot = z.infer<typeof modulesSnapshot>
+
+const pendingCategory = z.enum(['request', 'trip', 'receipt', 'decision', 'settlement', 'revision'])
+export type PendingCategory = z.infer<typeof pendingCategory>
+export interface ModuleIssueField {
+  path: CapabilityCode
+  code: CapabilityCode | PendingCategory
+}
+const dependencyFields = z.array(z.strictObject({ path: capabilityCode, code: capabilityCode }))
+const pendingFields = z.array(z.strictObject({ path: capabilityCode, code: pendingCategory }))
+export function moduleIssueFields(code: string, fields: unknown): ModuleIssueField[] {
+  if (code === 'DEPENDENCY_REQUIRED') return dependencyFields.safeParse(fields).data ?? []
+  if (code === 'WORK_PENDING') return pendingFields.safeParse(fields).data ?? []
+  return []
+}
+
 export const city = z.strictObject({
   code: z.string().regex(/^\d{7}$/),
   name,
