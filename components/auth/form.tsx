@@ -362,7 +362,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
       </div>
     )
   const form = (
-    <form key={step} noValidate aria-busy={busy} onSubmit={submit} className="auth-form">
+    <form
+      method="post"
+      key={step}
+      noValidate
+      aria-busy={busy}
+      onSubmit={submit}
+      className="auth-form"
+    >
       {global && step === 'entry' && <h2>Identificação</h2>}
       {step === 'linked' && <h2>Use sua senha atual</h2>}
       {step === 'entry' && (

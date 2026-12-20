@@ -60,6 +60,7 @@ test.each(['activate', 'recover'] as const)(
     reply(challenge)
     click('Enviar código')
     const digits = await screen.findByLabelText('Código de 6 dígitos')
+    expect(digits.closest('form')).toHaveAttribute('method', 'post')
     expect(digits).toHaveAccessibleDescription(/10 min.*5 tentativas.*60 s/)
     expect(screen.getAllByText(/Use os 6 dígitos em até 10 min/)).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Reenviar em 60 s' })).toBeDisabled()

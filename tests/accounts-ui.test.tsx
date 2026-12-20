@@ -260,6 +260,10 @@ test('abrir link exige código e apenas o OTP autoriza a primeira senha', async 
   })
   holder()
   await title('Confirmar novo e-mail')
+  expect(screen.getByLabelText('Código de 6 dígitos').closest('form')).toHaveAttribute(
+    'method',
+    'post',
+  )
   expect(f).not.toHaveBeenCalled()
   click('Confirmar endereço')
   expect(screen.getByLabelText('Código de 6 dígitos')).toHaveFocus()
