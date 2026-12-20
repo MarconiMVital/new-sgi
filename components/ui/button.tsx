@@ -9,7 +9,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-deep active:bg-foreground',
-        outline: 'border border-primary bg-card text-primary hover:bg-accent active:bg-secondary',
+        soft: 'bg-accent text-primary hover:bg-deep hover:text-white',
+        outline: 'border border-input bg-card text-primary hover:bg-accent active:bg-secondary',
         ghost: 'text-primary hover:bg-accent active:bg-secondary',
       },
       size: { default: 'px-4 py-2', icon: 'size-touch' },

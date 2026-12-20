@@ -32,7 +32,7 @@ export default defineConfig({
         command: 'npx --no-install next start --hostname 127.0.0.1 --port 3177',
         url: local,
         reuseExistingServer: false,
-        env: { SGI_ENV: 'local' },
+        env: { SGI_ENV: 'local', SGI_APP_ORIGIN: local },
         timeout: 60000,
       },
 })
