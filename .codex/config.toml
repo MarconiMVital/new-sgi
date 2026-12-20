@@ -1,0 +1,2 @@
+[mcp_servers.sgi_dev]
+url = "https://mcp.supabase.com/mcp?project_ref=voiwimgnyneiakdcksot&features=database,functions,debugging,development"
