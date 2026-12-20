@@ -1,9 +1,5 @@
-import { redirect } from 'next/navigation'
-import { pageSession } from '@/lib/auth/page'
-import { AccessUnavailable, Workspace } from '@/components/auth/workspace'
+import { openDirectory } from '@/components/directory/page'
+
 export default async function Page() {
-  const session = await pageSession(false)
-  if (session === 'unavailable') return <AccessUnavailable />
-  if (!session) redirect('/login')
-  return <Workspace initial={session} />
+  return openDirectory([])
 }

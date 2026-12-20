@@ -12,7 +12,12 @@ interface Snapshot<T> {
   error?: string
   errorCode?: string
 }
-export function useRead<T>(context: string, path: string | null, schema: z.ZodType<T>) {
+export function useRead<T>(
+  context: string,
+  path: string | null,
+  schema: z.ZodType<T>,
+  directory = false,
+) {
   const [snapshot, setSnapshot] = useState<Snapshot<T>>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => {
@@ -21,7 +26,7 @@ export function useRead<T>(context: string, path: string | null, schema: z.ZodTy
   useEffect(() => {
     if (!path) return
     const control = new AbortController()
-    void request(context, path, schema, { signal: control.signal })
+    void request(context, path, schema, { signal: control.signal, directory })
       .then((reply) => {
         if (!control.signal.aborted)
           setSnapshot({ path, data: reply.data, next: reply.meta?.next_cursor })
@@ -35,7 +40,7 @@ export function useRead<T>(context: string, path: string | null, schema: z.ZodTy
           })
       })
     return () => control.abort()
-  }, [context, path, schema, attempt])
+  }, [context, path, schema, attempt, directory])
   return { ...(snapshot?.path === path ? snapshot : undefined), retry }
 }
 export function Loading({ error, retry }: { error?: string; retry: () => void }) {
@@ -53,7 +58,7 @@ export function Loading({ error, retry }: { error?: string; retry: () => void })
 export function useCompanyCommand(context: string) {
   return usePlatformCommand(context, company)
 }
-export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>) {
+export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, directory = false) {
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState<{
     message: string
@@ -62,7 +67,12 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>) {
   }>()
   const intent = useRef<{ payload: string; key: string }>(undefined)
   const inFlight = useRef(false)
-  async function send(path: string, body: object, method: 'POST' | 'PATCH' | 'PUT' = 'POST') {
+  async function send(
+    path: string,
+    body: object,
+    method: 'POST' | 'PATCH' | 'PUT' = 'POST',
+    onInvalid?: (fields: string[]) => void,
+  ) {
     if (inFlight.current) return
     const payload = JSON.stringify([path, method, body])
     if (intent.current?.payload !== payload) intent.current = { payload, key: crypto.randomUUID() }
@@ -74,10 +84,13 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>) {
         method,
         body,
         key: intent.current.key,
+        directory,
       })
       intent.current = undefined
       return result.data
     } catch (error) {
+      if (error instanceof PlatformError && error.invalidFields.length)
+        onInvalid?.(error.invalidFields)
       setIssue({
         message: errorMessage(error),
         fields: error instanceof PlatformError ? error.fields : [],

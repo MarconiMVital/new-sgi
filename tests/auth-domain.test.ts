@@ -47,7 +47,7 @@ beforeAll(async () => {
  create role anon; create role authenticated; create role service_role; create role auth_service_test;
  create schema auth; create schema pgmq; create schema cron;
  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,encrypted_password text);
- create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
+ create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,created_at timestamptz,updated_at timestamptz);
  grant usage on schema auth to auth_service_test; grant select,update on auth.users to auth_service_test;
  create table auth.one_time_tokens(user_id uuid,token_type text,token_hash text,updated_at timestamptz);
  create function auth.jwt() returns jsonb language sql as $$ select '{}'::jsonb $$;
@@ -88,6 +88,14 @@ beforeEach(async () => {
 afterAll(async () => {
   vi.unstubAllEnvs()
   await pg.close()
+})
+test('revalida o diretório com sessões, contas e vínculos de duas empresas', async () => {
+  try {
+    await pg.exec(readFileSync('supabase/tests/employee_directory.sql', 'utf8'))
+  } catch (error) {
+    await pg.exec('rollback')
+    throw error
+  }
 })
 async function active() {
   await pg.exec(
