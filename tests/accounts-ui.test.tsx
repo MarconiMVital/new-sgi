@@ -6,7 +6,7 @@ import Page from '@/app/confirm-login-email/page'
 import { AccountsScreen, type AccountsPage } from '@/components/accounts/workspace'
 import { openDirectory } from '@/components/directory/page'
 import { pageSession } from '@/lib/auth/page'
-import type { Account } from '@/lib/accounts/contracts'
+import type { ManagedAccount } from '@/lib/accounts/contracts'
 vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -26,7 +26,7 @@ vi.mock('next/link', () => ({
 const aid = '661933ff-eb3b-48c3-8f57-6731063fa139',
   eid = '79ac1691-2169-448c-b574-95b73109df2a',
   uid = '623e6711-eec3-475b-9e84-3293b63f4237'
-const account: Account = {
+const account: ManagedAccount = {
   id: aid,
   employee_id: eid,
   full_name: 'Nome de teste',
@@ -35,6 +35,8 @@ const account: Account = {
   email: 'conta@sgi.example',
   state: 'active',
   login_enabled: true,
+  is_verified: true,
+  lead_impact: false,
   revision: 7,
   groups: [{ id: uid, name: 'Consulta' }],
   missing_report_read: true,
@@ -60,6 +62,9 @@ const scope = {
   role: 'admin' as const,
   unit_id: uid,
 }
+const listAccount = Object.fromEntries(
+  Object.entries(account).filter(([key]) => key !== 'is_verified' && key !== 'lead_impact'),
+)
 const ok = (data: unknown, next_cursor: string | null = null) =>
   Response.json({ data, meta: { next_cursor } })
 const fail = (code: string) => Response.json({ error: { code } }, { status: 409 })
@@ -73,8 +78,8 @@ function fixture(fn?: (path: string, options: RequestInit) => Response | undefin
       return ok({ units: [{ id: uid, name: 'Matriz' }], groups: account.groups })
     if (path.startsWith('employees/')) return ok(person)
     if (path.startsWith('employees?')) return ok([person])
-    if (path === 'accounts/' + aid) return ok(account)
-    return ok([account])
+    if (path === 'accounts/' + aid + '?view=management') return ok(account)
+    return ok([listAccount])
   })
   vi.stubGlobal('fetch', fetcher)
   return fetcher
@@ -121,7 +126,7 @@ test('workspace reconhece lista, detalhe, troca e criação, inclusive a partir 
 test('lista filtra, pagina, limpa filtros e apresenta aviso e vínculos', async () => {
   const f = fixture((path) =>
     path === 'accounts'
-      ? ok([account], 'cursor')
+      ? ok([listAccount], 'cursor')
       : path.startsWith('accounts?')
         ? ok([])
         : undefined,
@@ -150,7 +155,7 @@ test('detalhe protege o último Admin e apresenta confirmação da desativação
   let active = true,
     deny = true
   const f = fixture((path, req) => {
-    if (path !== 'accounts/' + aid) return
+    if (!path.startsWith('accounts/' + aid)) return
     if (req.method === 'PATCH') {
       if (deny) return fail('LAST_ADMIN')
       active = !active
@@ -181,11 +186,16 @@ test('detalhe protege o último Admin e apresenta confirmação da desativação
   ).toBe(true)
 })
 test('Admin valida o novo e-mail e acompanha a situação sem acesso ao desafio', async () => {
-  const f = fixture((path) =>
-    path.endsWith('/identity-changes')
-      ? ok({ state: 'pending_verification', target_masked: 'n•••@sgi.example', revision: 7 })
-      : undefined,
-  )
+  let submitted = false
+  const f = fixture((path) => {
+    const change = { state: 'pending_verification', target_masked: 'n•••@sgi.example' }
+    if (path.endsWith('/identity-changes')) {
+      submitted = true
+      return ok({ ...change, revision: 7 })
+    }
+    if (submitted && path.endsWith('?view=management'))
+      return ok({ ...account, identity_change: { ...change, delivery: 'pending' } })
+  })
   show({ mode: 'change', id: aid })
   await screen.findByLabelText('Novo e-mail de acesso')
   click('Enviar verificação')
@@ -250,6 +260,10 @@ test('abrir link exige código e apenas o OTP autoriza a primeira senha', async 
   })
   holder()
   await title('Confirmar novo e-mail')
+  expect(screen.getByLabelText('Código de 6 dígitos').closest('form')).toHaveAttribute(
+    'method',
+    'post',
+  )
   expect(f).not.toHaveBeenCalled()
   click('Confirmar endereço')
   expect(screen.getByLabelText('Código de 6 dígitos')).toHaveFocus()
@@ -321,12 +335,16 @@ test('reenvio respeita Retry-After e falha de rede permite nova tentativa', asyn
 })
 test('situação pendente é retomada pelo ID da conta e preserva o endereço atual', async () => {
   fixture((path) =>
-    path === 'accounts/' + aid
+    path === 'accounts/' + aid + '?view=management'
       ? ok({
           ...account,
           groups: [],
           missing_report_read: false,
-          identity_change: { state: 'pending_password', target_masked: 'd•••@sgi.example' },
+          identity_change: {
+            delivery: 'accepted',
+            state: 'pending_password',
+            target_masked: 'd•••@sgi.example',
+          },
         })
       : undefined,
   )
@@ -360,4 +378,54 @@ test('percorre busca e paginação de colaborador e apresenta falha de provision
   status = 'failed'
   show({ mode: 'new', employeeId: eid })
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir o vínculo')
+})
+
+test('a tela acompanha até a falha do worker e conserva o endereço informado', async () => {
+  let reads = 0
+  let submitted = false
+  fixture((path) => {
+    const change = { target_masked: 'n•••@sgi.example', state: 'pending_verification' }
+    if (path.endsWith('/identity-changes')) {
+      submitted = true
+      return ok({ ...change, revision: 7 })
+    }
+    if (submitted && path.endsWith('?view=management')) {
+      reads++
+      return ok({
+        ...account,
+        identity_change:
+          reads === 1
+            ? { ...change, delivery: 'pending' }
+            : { ...change, delivery: 'failed', state: 'failed' },
+      })
+    }
+  })
+  show({ mode: 'change', id: aid })
+  await screen.findByLabelText('Novo e-mail de acesso')
+  set('Novo e-mail de acesso', 'novo@sgi.example')
+  click('Enviar verificação')
+  expect(await screen.findByText('Envio em fila')).toBeVisible()
+  expect(await screen.findByText('Falha no envio', {}, { timeout: 5000 })).toBeVisible()
+  expect(screen.getByLabelText('Novo e-mail de acesso')).toHaveValue('novo@sgi.example')
+})
+test('desativação exibe o impacto e confirma a vacância que o servidor registrou', async () => {
+  fixture((path, req) => {
+    if (path.endsWith('?view=management')) return ok({ ...account, lead_impact: true })
+    if (req.method === 'PATCH') {
+      expect(JSON.parse(String(req.body)).expected_lead).toBe(true)
+      return ok({
+        id: aid,
+        revision: 8,
+        state: 'inactive',
+        login_enabled: false,
+        lead_vacated: true,
+      })
+    }
+  })
+  show({ mode: 'detail', id: aid })
+  await title(account.full_name)
+  click('Desativar acesso')
+  expect(screen.getByText(/ficará sem titular/)).toBeVisible()
+  click('Confirmar desativação')
+  expect(await screen.findByText(/ficou sem titular/)).toBeVisible()
 })

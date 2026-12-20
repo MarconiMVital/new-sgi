@@ -121,7 +121,9 @@ export async function checkPlatformModules(page: Page, origin: string, context: 
     logistics.filter((item) => item !== 'logistics'),
   )
   assert.equal(unavailable.status(), 503)
-  assert.equal((await unavailable.json()).error.code, 'DEPENDENCY_UNAVAILABLE')
+  const denied = (await unavailable.json()).error
+  assert.equal(denied.code, 'DEPENDENCY_UNAVAILABLE')
+  assert.equal(denied.reason, 'obligations_unavailable')
   assert.deepEqual(await read(target), applied)
   assert.deepEqual(await Promise.all([a, b, c].map(read)), independent)
 
@@ -163,6 +165,16 @@ export async function checkPlatformModules(page: Page, origin: string, context: 
   ])
   // Remover somente RH conserva o trio mínimo de Rateio.
   await configure(allocation, ['allocation', 'finance', 'vehicle_registry'])
+  await open(allocation)
+  const current = await read(allocation)
+  await check('Rateio').uncheck()
+  await button('Confirmar módulos').click()
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Nada foi salvo')
+  await expect(button('Recarregar configuração')).toBeFocused()
+  assert.deepEqual(await read(allocation), current)
+  await capture('retirada-indisponivel')
+  await button('Cancelar').click()
+  await expect(check('Rateio')).toBeChecked()
   console.log(
     'SPEC 04: sete empresas locais, configuração atômica, isolamento, conflito e comparação responsiva.',
   )

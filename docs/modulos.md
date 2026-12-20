@@ -12,7 +12,7 @@ No detalhe da empresa, o Superadmin abre **Módulos contratados**. Rateio e Gest
 | Mesmo comando retransmitido | Revalidar acesso e recuperar o recibo. Outra intenção com a mesma chave recebe `409 IDEMPOTENCY_CONFLICT`. |
 | Conjunto sem pré-requisito | `409 DEPENDENCY_REQUIRED`, com os códigos do dependente e do requisito. |
 | Retirada impediria concluir uma obrigação | `409 WORK_PENDING`, com a função e a categoria do impedimento. |
-| Fonte necessária ausente ou incompatível | `503 DEPENDENCY_UNAVAILABLE`. Toda a configuração anterior continua válida. |
+| Fonte necessária ausente ou incompatível | `503 DEPENDENCY_UNAVAILABLE` com `error.reason = obligations_unavailable` quando o banco recusa a retirada. A tela mantém o rascunho, identifica a configuração vigente e permite cancelar ou recarregar. |
 
 `sgi.set_platform_modules` bloqueia a empresa, valida a revisão, escreve as diferenças e registra auditoria e recibo na mesma transação. A desativação conserva os registros históricos. A revisão pertence ao agregado da SPEC 03, portanto uma edição concorrente do cadastro também exige reconfirmação. [Migration](../supabase/migrations/20261220193203_platform_modules.sql) · [Schemas HTTP](../lib/platform/contracts.ts)
 
@@ -69,3 +69,9 @@ Em 20/12/2026, o Superadmin de teste entrou com senha e OTP e criou a empresa **
 ### Recuperação
 
 Se o PUT falhar antes do commit, a transação reverte ativações, auditoria e recibo. Em caso de resposta perdida, retransmitir a mesma intenção com a mesma chave. Para desfazer uma alteração já confirmada, ler a revisão atual e submeter o conjunto desejado como nova operação, respeitando dependências e pendências. Para corrigir o schema após aplicação em desenvolvimento, versionar uma migration corretiva e ensaiá-la no emulador antes de aplicá-la ao mesmo projeto.
+
+### Regressão da mensagem de dependência em 20/12/2026
+
+Na branch de correções 03–07, um Superadmin sintético entrou com senha e OTP no Chromium, com Supabase local e Mailpit. O bloqueio de retirada do Financeiro identificou Rateio, Logística e Controle de Gastos e orientou a remover as dependências. As duas capturas mostram essa mensagem. O navegador percorreu 390, 767, 768, 1.024, 1.199, 1.200 e 1.360 px e conferiu a largura da página e os alvos das ações. A auditoria axe passou em 390 × 844 e 1.360 × 900. [Desktop](evidencias/modulos/modulos-financeiro-em-uso-1360.png) · [Celular emulado](evidencias/modulos/modulos-financeiro-em-uso-390.png)
+
+Nessa execução, o PUT de retirada sem fonte operacional respondeu 503 com o motivo esperado. A releitura preservou revisão e códigos. O percurso de conflito e recarga também passou. No último cenário visual do 503, o seletor de alerta incluía o anunciador de navegação do Next.js; o roteiro passou a buscar o alerta dentro de `main`. A verificação de foco e cancelamento nesse cenário passou em teste de componente e aguarda nova execução no navegador. O serviço hospedado exige evidência separada.

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -96,6 +96,7 @@ function ModuleEditor({
   const isStale =
     command.issue?.code === 'STALE_REVISION' || (!saved && base.revision !== company.revision)
   const pending = command.issue?.code === 'WORK_PENDING'
+  const unverified = command.issue?.code === 'OBLIGATIONS_UNAVAILABLE'
   const blocked = !!localBlock || pending || command.issue?.code === 'DEPENDENCY_REQUIRED'
   const busy = command.busy || refreshing
   const hasLogistics = added.includes('logistics')
@@ -138,14 +139,15 @@ function ModuleEditor({
   const lastChoice = useRef<CapabilityCode>('allocation')
   const controls = useRef(new Map<CapabilityCode, HTMLInputElement>())
   const savedHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (busy) return
     if (saved) savedHeading.current?.focus()
-    if (blocked || isStale) focus.current?.focus()
+    if (blocked || isStale || unverified) focus.current?.focus()
     else if (returnTo.current) {
       controls.current.get(returnTo.current)?.focus()
       returnTo.current = null
     }
-  }, [blocked, saved, isStale, pendingDraft, shortcut])
+  }, [busy, blocked, saved, isStale, unverified, pendingDraft, shortcut])
 
   function choose(code: CapabilityCode) {
     lastChoice.current = code
@@ -195,7 +197,8 @@ function ModuleEditor({
         .filter(Boolean)
         .join(' ')
       setDifferences(
-        summary || 'O cadastro da empresa mudou. Os módulos contratados continuam iguais.',
+        summary ||
+          'A configuração vigente foi recarregada. Os módulos contratados continuam iguais.',
       )
       // Reaplicar apenas diferenças explícitas. Um controle que voltou à situação original
       // não pode desfazer uma mudança concorrente da outra pessoa.
@@ -311,8 +314,9 @@ function ModuleEditor({
               )}
             </div>
             <p>
-              Para prosseguir, a empresa precisa concluir as pendências operacionais antes da
-              retirada dos módulos dependentes.
+              {pending
+                ? 'Conclua as pendências operacionais indicadas antes de solicitar a retirada.'
+                : 'Para retirar esta opção, retire primeiro os módulos ou seções que dependem dela.'}
             </p>
             <div className="platform-actions">
               <Button ref={focus} onClick={cancel}>
@@ -428,10 +432,13 @@ function ModuleEditor({
             {(command.issue || isStale) && (
               <div role="alert" className="platform-notice error">
                 <p>
-                  {command.issue?.message ??
-                    'A empresa mudou durante a consulta. Confira os dados atuais.'}
+                  {unverified
+                    ? 'Não foi possível verificar as obrigações para esta retirada. Nada foi salvo. Sua seleção continua em rascunho.'
+                    : (command.issue?.message ??
+                      'A empresa mudou durante a consulta. Confira os dados atuais.')}
                 </p>
-                {isStale && (
+                {unverified && <p>Configuração vigente · {list(base.capability_codes)}</p>}
+                {(isStale || unverified) && (
                   <Button
                     ref={focus}
                     variant="outline"
@@ -446,7 +453,7 @@ function ModuleEditor({
             )}
             <div className="platform-actions">
               <Button
-                disabled={busy || isStale || !changed || missing.length > 0}
+                disabled={busy || isStale || unverified || !changed || missing.length > 0}
                 onClick={() => void save()}
               >
                 Confirmar módulos

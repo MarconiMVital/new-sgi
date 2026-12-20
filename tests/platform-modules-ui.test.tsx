@@ -156,6 +156,7 @@ test('módulos contratados conservam dependências e exigem retirada explícita 
   toggle('Financeiro')
   expect(screen.getByRole('heading', { name: 'Financeiro em uso' })).toBeVisible()
   expect(screen.getByRole('alert')).toHaveTextContent('Rateio exige Financeiro.')
+  expect(screen.queryByText(/conclu.*pendências operacionais/i)).toBeNull()
   expect(screen.getByRole('button', { name: 'Manter configuração' })).toHaveFocus()
   click('Manter configuração')
   expect(await ready()).toBeChecked()
@@ -253,6 +254,41 @@ test('falha na leitura permite nova tentativa e retirada de módulo com sua seç
   fireEvent.click(confirm())
   await screen.findByText('Nenhum módulo contratado.')
 })
+
+test.each(['Cancelar', 'Recarregar configuração'])(
+  'uma fonte indisponível conserva a configuração e permite %s após o PUT',
+  async (action) => {
+    const codes: CapabilityCode[] = ['allocation', 'finance', 'vehicle_registry']
+    const api = show(codes)
+    await ready()
+    toggle('Rateio')
+    api.mockResolvedValueOnce(
+      Response.json(
+        {
+          error: { code: 'DEPENDENCY_UNAVAILABLE', reason: 'obligations_unavailable' },
+        },
+        { status: 503 },
+      ),
+    )
+    fireEvent.click(confirm())
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Nada foi salvo. Sua seleção continua em rascunho.')
+    expect(alert).toHaveTextContent('Configuração vigente · Rateio, Financeiro, Registro Veicular')
+    expect(screen.getByRole('button', { name: 'Recarregar configuração' })).toHaveFocus()
+    expect(confirm()).toBeDisabled()
+    if (action === 'Recarregar configuração') {
+      api.mockResolvedValueOnce(reply(snapshot(codes))).mockResolvedValueOnce(reply(company))
+      click(action)
+      await screen.findByText(/configuração vigente foi recarregada/i)
+      expect(await ready()).not.toBeChecked()
+      expect(confirm()).toBeEnabled()
+    }
+    click('Cancelar')
+    expect(await ready()).toBeChecked()
+    expect(confirm()).toBeDisabled()
+    expect(api.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+  },
+)
 
 test('remarcar o módulo restaura a seleção anterior das seções e respeita a recusa explícita', async () => {
   const api = show(['hr', 'employee_directory'])

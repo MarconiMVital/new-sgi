@@ -421,6 +421,12 @@ test.each([
   )
   show('financial-permissions')
   await screen.findByText(label)
+  expect(screen.getByText(/inclusive com Rateio desligado/)).toHaveTextContent(
+    /exige Rateio ativo e permissão de leitura/,
+  )
+  expect(screen.getByText(/inclusive com Rateio desligado/)).toHaveTextContent(
+    /Em cada envio.+endereço corporativo verificado/,
+  )
 })
 test('uma falha ao carregar o resumo não apresenta contagem zero', async () => {
   let allowed = false

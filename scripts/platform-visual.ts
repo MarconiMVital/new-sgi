@@ -14,11 +14,14 @@ export async function checkPlatformVisual(
   assert.equal(new URL(page.url()).hostname, '127.0.0.1')
   const viewport = page.viewportSize()
   const content = dialog ?? page.getByRole('main')
-  await expect(dialog ? dialog.getByRole('heading').first() : content.locator('h1')).toBeVisible()
+  const heading = dialog ? dialog.getByRole('heading').first() : content.locator('h1')
+  await expect(heading).toBeVisible()
+  const expectedHeading = await heading.innerText()
   await page.evaluate(() => document.fonts.ready)
   await mkdir(output, { recursive: true })
   for (const width of [1360, 1199, 1200, 1024, 767, 768, 390]) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 })
+    await expect(heading).toHaveText(expectedHeading)
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
       width,
@@ -50,13 +53,26 @@ export async function checkPlatformVisual(
     if (width === 390 || width === 1360) {
       await page.mouse.move(0, 0)
       await page.evaluate(() => window.scrollTo(0, 0))
+      await expect(heading).toHaveText(expectedHeading)
       const audit = await new AxeBuilder({ page }).analyze()
+      if (audit.violations.length)
+        console.error('axe', audit.violations.map((item) => item.id).join(', '))
       assert.deepEqual(
         audit.violations.map((item) => item.id),
         [],
         'Acessibilidade em ' + screen + ' a ' + width + ' px.',
       )
-      await page.screenshot({ path: output + '/' + screen + '-' + width + '.png' })
+      await expect(heading).toHaveText(expectedHeading)
+      await expect(heading).toBeVisible()
+      await page.screenshot({
+        path: output + '/' + screen + '-' + width + '.png',
+        mask: [
+          page.locator(
+            'input[type="email"], input[value*="@"], input[type="password"], input[autocomplete="one-time-code"]',
+          ),
+          page.getByText(/[^\s@]+@[^\s@]+\.[^\s@]+/),
+        ],
+      })
     }
   }
   if (viewport) await page.setViewportSize(viewport)

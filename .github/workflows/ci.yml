@@ -81,7 +81,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
       - name: Conferir o projeto de desenvolvimento e localizar a Preview deste commit
         id: preview
         env:
@@ -91,12 +90,20 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: node scripts/ci.ts preview
+      - run: npx playwright install --with-deps --only-shell chromium
       - name: Repetir o teste no ambiente integrado
         env:
           SGI_DEV_PROJECT_REF: ${{ vars.SGI_DEV_PROJECT_REF }}
           SGI_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           SGI_PREVIEW_SHA: ${{ github.sha }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           test -n "$SGI_PREVIEW_URL"
-          npm run test:e2e
+          if test -n "$VERCEL_AUTOMATION_BYPASS_SECRET"; then
+            npm run test:e2e
+          else
+            npx --yes --package=vercel@69.1.0 -- vercel env run --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --environment development -- npm run test:e2e
+          fi

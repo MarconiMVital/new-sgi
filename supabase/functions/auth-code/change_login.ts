@@ -127,10 +127,13 @@ export async function sendChange(worker: Worker, job: string) {
       },
     )
     if (res.ok) {
-      const parsed = z.object({ messageId: z.string().optional(), ID: z.string().optional() })
+      const parsed = z.object({
+        messageId: z.string().trim().min(1).optional(),
+        ID: z.string().trim().min(1).optional(),
+      })
         .safeParse(await res.json().catch(() => null))
       if (parsed.success) reference = parsed.data.messageId ?? parsed.data.ID ?? null
-      outcome = 'accepted'
+      if (reference) outcome = 'accepted'
     } else if (res.status < 500 && res.status !== 408) outcome = 'failed'
   } catch { /* O provedor pode ter aceitado antes da interrupção da resposta. */ }
   await finish(outcome, reference)

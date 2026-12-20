@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { enterPreview } from './preview-access'
+import { enterPreview, readPrivateApi } from './preview-access'
 
 test('o titular confirma o código e mantém os campos durante a mudança de largura', async ({
   page,
@@ -48,8 +48,8 @@ test('o titular confirma o código e mantém os campos durante a mudança de lar
 test('rotas de contas exigem uma sessão interna', async ({ page, baseURL }) => {
   await enterPreview(page, baseURL)
   await page.goto('/workspace/accounts')
-  await expect(page).toHaveURL(/\/login$/)
-  const response = await page.request.get('/api/v1/accounts')
+  await expect(page).toHaveURL(new URL('/login', baseURL).href)
+  const response = await readPrivateApi(page, '/api/v1/accounts')
   expect(response.status()).toBe(401)
   expect(response.headers()['cache-control']).toBe('private, no-store')
 })

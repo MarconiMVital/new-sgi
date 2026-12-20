@@ -73,7 +73,8 @@ function api(
       return Promise.resolve(ok([{ id: uid, name: unit.name }]))
     if (path.startsWith('selectors/municipalities')) return Promise.resolve(ok([city]))
     if (path.startsWith('units/')) return Promise.resolve(ok(unit))
-    if (path.startsWith('employees/')) return Promise.resolve(ok(person))
+    if (path.startsWith('employees/'))
+      return Promise.resolve(ok({ ...person, department_active: true, lead_impact: false }))
     return Promise.resolve(
       ok(path.startsWith('units') ? [unit] : path.startsWith('employees') ? [person] : []),
     )
@@ -267,6 +268,8 @@ test.each([true, false])(
       'Informe um e-mail corporativo válido.',
     )
     input('E-mail corporativo', 'maria@sgi.example')
+    fireEvent.blur(screen.getByLabelText('E-mail corporativo'))
+    expect(screen.getByLabelText('E-mail corporativo')).toHaveAttribute('aria-invalid', 'false')
     click(save)
     await screen.findByRole('heading', { name: 'Colaborador cadastrado' })
     expect(
@@ -278,10 +281,15 @@ test.each([true, false])(
   },
 )
 test('consulta e edição preservam o setor anterior e não alteram o login', async () => {
-  const f = api(rh, (path) => (path.startsWith('selectors/departments') ? ok([]) : undefined))
+  const historical = { ...person, department_active: false, lead_impact: false }
+  const f = api(rh, (path) => {
+    if (path.startsWith('selectors/departments')) return ok([])
+    if (path === 'employees/' + eid + '?view=employment') return ok(historical)
+  })
   show('employees', 'edit', eid)
   await screen.findByDisplayValue(person.full_name)
   await screen.findByRole('option', { name: finance.name })
+  expect(screen.getByLabelText('Setor')).toHaveAccessibleDescription('Inativo · vínculo histórico')
   click('Salvar cadastro')
   await screen.findByText('Altere um campo antes de salvar.')
   input('Nome completo', 'Maria Lima')
@@ -292,9 +300,13 @@ test('consulta e edição preservam o setor anterior e não alteram o login', as
     full_name: 'Maria Lima',
   })
   cleanup()
-  api({ ...rh, employee_write: false })
+  api({ ...rh, employee_write: false }, (path) =>
+    path.includes('?view=employment') ? ok({ ...historical, lead_impact: null }) : undefined,
+  )
   show('employees', 'detail', eid)
   await screen.findByRole('heading', { name: person.full_name })
+  expect(screen.getByLabelText('Setor')).toHaveValue(finance.name)
+  expect(screen.getByLabelText('Setor')).toHaveAccessibleDescription('Inativo · vínculo histórico')
   expect(screen.queryByRole('link', { name: 'Editar colaborador' })).toBeNull()
   cleanup()
   api(rh)
@@ -534,4 +546,70 @@ test('busca global de referências conserva seleção e percorre resultados com 
   expect(button('Buscar unidade')).toHaveFocus()
   expect(screen.getByLabelText('Unidade')).toHaveValue(other.id)
   expect(f.mock.calls.some(([path]) => path.includes('q=Nor'))).toBe(true)
+})
+
+test.each([true, false])('transferência explicita o efeito da titularidade (%s)', async (lead) => {
+  const other = { id: did, name: 'Filial de ensaio' }
+  const mock = api(admin, (path, req) => {
+    if (path.includes('?view=employment'))
+      return ok({ ...person, department_active: true, lead_impact: lead })
+    if (path.startsWith('selectors/units')) return ok([{ id: uid, name: unit.name }, other])
+    if (req.method === 'PATCH') return ok({ id: eid, revision: 3, lead_vacated: lead })
+  })
+  show('employees', 'edit', eid)
+  await screen.findByRole('option', { name: other.name })
+  input('Unidade', did)
+  if (lead) {
+    expect(screen.getByText(/encerrará a designação/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveAttribute(
+      'href',
+      '/workspace/employees',
+    )
+    input('Unidade', uid)
+    expect(screen.queryByText(/encerrará a designação/)).toBeNull()
+    input('Unidade', did)
+  } else expect(screen.queryByText(/encerrará a designação/)).toBeNull()
+  click(lead ? 'Confirmar transferência' : 'Salvar colaborador')
+  await screen.findByRole('heading', { name: 'Cadastro atualizado' })
+  expect(
+    JSON.parse(String(mock.mock.calls.find((c) => c[1].method === 'PATCH')?.[1].body)),
+  ).toEqual({
+    revision: 2,
+    unit_id: did,
+    expected_lead: lead,
+  })
+  expect(!!screen.queryByText('A função de Gestor Geral ficou sem titular.')).toBe(lead)
+})
+test('trocar de setor revalida e-mail sem apagar os erros de outros campos', async () => {
+  api(admin, (path) =>
+    path.startsWith('selectors/departments')
+      ? ok([finance, { id: eid, name: 'Operações', is_finance: false }])
+      : undefined,
+  )
+  show('employees', 'new')
+  await screen.findByRole('option', { name: finance.name })
+  click('Salvar colaborador')
+  input('Setor', did)
+  expect(screen.getByLabelText('E-mail corporativo')).toHaveAccessibleDescription(
+    'O Financeiro exige um e-mail corporativo válido.',
+  )
+  input('Setor', eid)
+  expect(screen.getByLabelText('E-mail corporativo')).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByLabelText('Nome completo')).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('requer nova leitura quando a designação muda durante a transferência', async () => {
+  const location = { id: did, name: 'Outra unidade' }
+  const apiMock = api(admin, (path, req) => {
+    if (path.startsWith('selectors/units')) return ok([{ id: uid, name: unit.name }, location])
+    if (req.method === 'PATCH') return fail('LEAD_CONFLICT')
+  })
+  show('employees', 'edit', eid)
+  await screen.findByRole('option', { name: location.name })
+  input('Unidade', did)
+  click('Salvar colaborador')
+  expect(await screen.findByRole('button', { name: 'Reabrir cadastro' })).toBeVisible()
+  expect(button('Salvar colaborador')).toBeDisabled()
+  expect(screen.queryByText('A função de Gestor Geral ficou sem titular.')).toBeNull()
+  expect(apiMock.mock.calls.filter(([, req]) => req.method === 'PATCH')).toHaveLength(1)
 })

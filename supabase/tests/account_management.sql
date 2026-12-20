@@ -118,7 +118,10 @@ begin
  assert answer->>'state'='pending';
  -- A56. Desativar a conta do Financeiro de A preserva a sessão de B e os grupos comuns.
  insert into sgi.memberships(org_id,group_id,account_id,exclusive_lead) values(admin.org,lead_group,member.account,true);
- perform pg_temp.cmd('admin','update',member.account,'{"revision":1,"login_enabled":false}',gen_random_uuid());
+ perform pg_temp.denied('admin','update',member.account,'{"revision":1,"login_enabled":false,"expected_lead":false}',gen_random_uuid(),'LEAD_CONFLICT');
+ answer:=pg_temp.cmd('admin','update',member.account,'{"revision":1,"login_enabled":false,"expected_lead":true}',cmd_id);
+ assert answer->'lead_vacated'='true'::jsonb;
+ assert answer=pg_temp.cmd('admin','update',member.account,'{"revision":1,"login_enabled":false,"expected_lead":true}',cmd_id);
  assert not exists(select from sgi.session_scope(member.sid,member.subject));
  assert exists(select from sgi.session_scope(other_member.sid,other_member.subject));
  assert exists(select from sgi.memberships where account_id=member.account and group_id=team and revoked_at is null);

@@ -33,13 +33,18 @@ export const employee = mutationResult.extend({
   corporate_email: email.nullable(),
   account_state: z.enum(['none', 'pending', 'active', 'inactive']),
 })
+export const employeeDetail = employee.extend({
+  department_active: z.boolean().nullable(),
+  lead_impact: z.boolean().nullable(),
+})
+export const transferResult = mutationResult.extend({ lead_vacated: z.boolean() })
 export const passengerOption = z.strictObject({ employee_id: id, label: name })
 export const recipientOption = z.strictObject({ recipient_account_id: id, label: name })
 
 export type DirectoryAccess = z.infer<typeof directoryAccess>
 export type Unit = z.infer<typeof unit>
 export type Department = z.infer<typeof department>
-export type Employee = z.infer<typeof employee>
+export type Employee = z.infer<typeof employeeDetail>
 export type UnitOption = z.infer<typeof unitOption>
 export type DepartmentOption = z.infer<typeof departmentOption>
 export type MutationResult = z.infer<typeof mutationResult>
@@ -63,8 +68,9 @@ export const createEmployee = z.strictObject({
 })
 export const editEmployee = createEmployee
   .partial()
-  .extend(revisionInput.shape)
-  .refine((v) => Object.keys(v).some((k) => k !== 'revision'))
+  .extend({ ...revisionInput.shape, expected_lead: z.boolean().optional() })
+  .refine((v) => v.expected_lead === undefined || !!v.unit_id)
+  .refine((v) => Object.keys(v).some((k) => k !== 'revision' && k !== 'expected_lead'))
 
 export const directoryQuery = cityQuery.omit({ uf: true }).extend({
   cursor: z.string().min(1).max(160).optional(),

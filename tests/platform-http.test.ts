@@ -98,6 +98,33 @@ test('lista protege cursor por autor e filtro e valida dados externos', async ()
   result = { items: [{ ...org, employee_id: id }], next_cursor: null }
   expect((await request()).status).toBe(503)
 })
+test('acompanhamento valida a projeção da empresa e mantém privados os dados do provedor', async () => {
+  const path = id + '/initial-administrator/status'
+  const status = {
+    ...org,
+    provision_job_state: 'done',
+    delivery_reason: 'ip_denied',
+    acceptance_confirmed: false,
+    retry_allowed: true,
+  }
+  result = status
+  const response = await request(path)
+  expect((await response.json()).data).toEqual(status)
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  expect(rows).toHaveBeenCalledWith(expect.stringContaining('platform_setup_status'), [
+    sid,
+    actor,
+    id,
+  ])
+  for (const extra of [
+    { id: randomUUID() },
+    { provider_ref: 'private' },
+    { delivery_reason: 'unknown' },
+  ]) {
+    result = { ...status, ...extra }
+    expect((await request(path)).status).toBe(503)
+  }
+})
 test('cidade, detalhe e consumo usam projeções reduzidas', async () => {
   expect((await (await request(id)).json()).data).toEqual(org)
   const items = [{ code: '3550308', name: 'São Paulo', uf: 'SP' }]
@@ -320,6 +347,18 @@ test.each([
     expect(body.error.fields).toEqual(fields)
   },
 )
+
+test('só a recusa transacional do PUT identifica a fonte de obrigações indisponível', async () => {
+  rows
+    .mockResolvedValueOnce([{ count: 1, wait: 1 }])
+    .mockRejectedValueOnce(Object.assign(new Error('DEPENDENCY_UNAVAILABLE'), { code: 'P0001' }))
+  const denied = await request(modulePath, 'PUT', moduleSelection)
+  expect((await denied.json()).error.reason).toBe('obligations_unavailable')
+  rows.mockResolvedValueOnce([{ count: 1, wait: 1 }]).mockResolvedValueOnce([{ result: {} }])
+  const unknown = await request(modulePath, 'PUT', moduleSelection)
+  expect(unknown.status).toBe(503)
+  expect((await unknown.json()).error.reason).toBeUndefined()
+})
 
 test('conteúdo inválido de DETAIL nunca sai da plataforma', async () => {
   for (const detail of [

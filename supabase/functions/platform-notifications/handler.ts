@@ -118,7 +118,7 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
       const deliver = async (job: string, claim: Claim) => {
         if (!recipients.has(claim.email.toLowerCase())) {
           console.warn('sgi.platform.delivery.recipient_denied')
-          return { outcome: 'failed', reference: null }
+          return { outcome: 'failed', reference: null, reason: 'recipient_denied' }
         }
         const { title, text } = message(claim, origin)
         const from = claim.kind === 'first_access' ? accessFrom : alertsFrom
@@ -154,33 +154,36 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
             },
           )
           if (res.ok) {
-            const ack = z.object({ messageId: z.string().optional(), ID: z.string().optional() })
-              .safeParse(await res.json().catch(() => null))
-            return {
-              outcome: 'accepted',
-              reference: ack.success ? ack.data.messageId ?? ack.data.ID ?? null : null,
-            }
+            const reference = z.string().trim().min(1).max(256)
+            const result = await res.json().catch(() => null)
+            const ack = local
+              ? z.object({ ID: reference }).transform((v) => v.ID).safeParse(result)
+              : z.object({ messageId: reference }).transform((v) => v.messageId).safeParse(result)
+            if (ack.success) return { outcome: 'accepted', reference: ack.data, reason: null }
+            return { outcome: 'uncertain', reference: null, reason: 'unknown_acceptance' }
           }
-          // O erro externo pode incluir o endereço de origem, o destinatário ou o corpo.
-          // Registrar apenas o status e uma categoria fechada permite diagnosticar a entrega.
-          if (!local) {
-            const reason = z.object({ message: z.string().max(4096) }).safeParse(
-              await res.json().catch(() => null),
-            )
-            const category = reason.success &&
-                /(?:unauthori[sz]ed|unrecognised|unrecognized) IP|IP address.*not.*authori[sz]ed/i
-                  .test(reason.data.message)
-              ? 'ip_denied'
-              : 'rejected'
-            console.warn('sgi.platform.delivery.provider', res.status, category)
+          if (res.status === 429) {
+            return { outcome: 'retry', reference: null, reason: 'rate_limited' }
           }
-          if (res.status === 429) return { outcome: 'retry', reference: null }
-          return {
-            outcome: res.status >= 500 || res.status === 408 ? 'uncertain' : 'failed',
-            reference: null,
+          if (res.status >= 500 || res.status === 408) {
+            return { outcome: 'uncertain', reference: null, reason: 'unknown_acceptance' }
           }
+          // A resposta externa pode conter dados pessoais. Persistir somente a categoria.
+          const detail = z.object({
+            code: z.string().optional(),
+            message: z.string().max(4096).optional(),
+          })
+            .safeParse(await res.json().catch(() => null))
+          const ipDenied = !local && res.status === 401 && detail.success && (
+            detail.data.code === 'ip_denied' ||
+            /(?:unauthori[sz]ed|unrecognised|unrecognized) IP|IP address.*not.*authori[sz]ed/i
+              .test(detail.data.message ?? '')
+          )
+          const reason = ipDenied ? 'ip_denied' : 'rejected'
+          console.warn('sgi.platform.delivery.provider', res.status, reason)
+          return { outcome: 'failed', reference: null, reason }
         } catch {
-          return { outcome: 'uncertain', reference: null }
+          return { outcome: 'uncertain', reference: null, reason: 'unknown_acceptance' }
         }
       }
       const jobs = z.array(jobSchema).max(8).parse(
@@ -191,7 +194,7 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
           await (await rpc('sgi_claim_platform_delivery', { job })).json(),
         )
         if (claim) {
-          await rpc('sgi_finish_platform_delivery', { job, ...await deliver(job, claim) })
+          await rpc('sgi_finish_platform_delivery_v2', { job, ...await deliver(job, claim) })
         }
         await rpc('sgi_ack_platform_job', { message })
       }))

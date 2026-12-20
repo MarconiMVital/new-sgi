@@ -54,7 +54,7 @@ declare
   manager_group uuid; finance_group uuid; extra uuid; reserved uuid; intent uuid:=gen_random_uuid(); changes jsonb;
   result jsonb; grant_set jsonb:='[{"permission":"allowance.decide","scope":"org"}]'; members_before int;
   invalid text[]:=array['ACTION_FORBIDDEN','VALIDATION_FAILED','INVALID_INPUT','STATE_CONFLICT','NOT_FOUND'];
-  test_event uuid:=gen_random_uuid(); previous_revision bigint;
+  transfer_intent uuid:=gen_random_uuid(); test_event uuid:=gen_random_uuid(); previous_revision bigint;
 begin
   select * into strict a from permission_people where label='A' and profile='admin';
   select * into strict person from permission_people where label='A' and profile='manager';
@@ -176,8 +176,17 @@ begin
   assert (select bool_and(recipient_id=a.account) from sgi.lead_outbox where event_id=test_event);
   assert not pg_temp.allowed('eligible','request.review',a.org);
   previous_revision:=(pg_temp.revision(reserved)->>'revision')::bigint;
-  perform sgi.directory_command(a.sid,a.subject,'employees.update',a.employee,
-    jsonb_build_object('revision',(select revision from sgi.employees where id=a.employee),'unit_id',a.local_unit),gen_random_uuid());
+  assert sgi.directory_employee_detail(a.sid,a.subject,a.employee)->'lead_impact'='true'::jsonb;
+  changes:=jsonb_build_object('revision',(select revision from sgi.employees where id=a.employee),'unit_id',a.local_unit);
+  begin
+    perform sgi.directory_command(a.sid,a.subject,'employees.update',a.employee,changes||'{"expected_lead":false}',gen_random_uuid());
+    raise exception 'Transferência que causaria vacância não confirmada';
+  exception when raise_exception then if sqlerrm<>'LEAD_CONFLICT' then raise; end if; end;
+  assert sgi.current_lead(a.org)=a.account;
+  changes:=changes||'{"expected_lead":true}';
+  result:=sgi.directory_command(a.sid,a.subject,'employees.update',a.employee,changes,transfer_intent);
+  assert result->'lead_vacated'='true'::jsonb;
+  assert result=sgi.directory_command(a.sid,a.subject,'employees.update',a.employee,changes,transfer_intent);
   assert sgi.current_lead(a.org) is null;
   assert (pg_temp.revision(reserved)->>'revision')::bigint>previous_revision;
   assert not pg_temp.allowed('admin','request.review',a.org);

@@ -48,6 +48,20 @@ Em falha parcial, interromper a disponibilização do front afetado, consultar o
 
 O SMTP da Brevo pertence ao Supabase Auth. E-mails gerenciados pelo SGI seguem pela API HTTPS da Brevo em Edge Functions Deno. O ensaio de promoção usou o transporte local e o Mailpit. Os avisos por cargo gravados pela SPEC 07 ainda dependem do consumidor da SPEC 27 para envio.
 
+## Revalidação autenticada na Preview da develop
+
+Usar o alias autorizado da branch, a empresa sintética exclusiva do ensaio e dois contextos de navegador independentes. Antes e depois de cada lote, conferir que o alias resolve para o ID e SHA imutáveis do merge. Se mudar, repetir o lote. Registrar horários, revisões, resultados e telas sanitizadas. Manter endereços, códigos, cookies e credenciais fora dos artefatos.
+
+| Ensaio | Ação e evidência de aceite |
+| --- | --- |
+| União por ação e unidade | Como Admin, conceder à conta comum duas fontes para a mesma ação na filial A, outra concessão daquela ação na filial B e uma ação distinta. Conferir os escopos em `/me` na sessão da conta. Remover uma fonte de A, depois a última de A, e conferir novamente as duas filiais e a ação distinta. Remover a última fonte de B. Conferir o histórico do grupo. |
+| Designação e vacância | Designar um membro ativo da matriz. Abrir sua ficha em duas sessões autorizadas. Iniciar transferência para a filial, conferir o aviso e cancelar. Mudar a designação na outra sessão e tentar confirmar o rascunho antigo. Conferir conflito e unidade intacta. Reabrir, restabelecer a designação e concluir a transferência. Conferir recibo de vacância, titular ausente, auditoria e ausência de direitos adicionais no Admin. Repetir com membro comum e na desativação de um titular de ensaio. |
+| Concorrência | Em duas sessões de Admin de uma empresa exclusiva do teste, submeter designações com a mesma revisão e titular esperado. Conferir uma alteração, um conflito e um único titular. Declarar vacância manual e verificar a perda da ação na sessão da pessoa. |
+| Administração protegida | Confirmar a recusa do bloco protegido na sessão comum. Promover a conta e verificar a recusa na sessão anterior. Realizar novo login com OTP. Com os dois Admins sintéticos ativos em sessões independentes, tentar remover um ao outro em simultâneo e comprovar que ao menos um Admin ativo permanece. Usar o Admin remanescente para encerrar as atribuições temporárias. |
+| Financeiro e papéis | Com Rateio desligado, conferir a contagem antes e depois de incluir/remover uma concessão de consulta. Com RH ativo, conferir a edição permitida ao perfil exclusivo de RH e as recusas de setor, conta e administração. Com RH desligado e sem dependência de Logística, conferir diretório disponível ao Admin. |
+
+Em cada largura, conferir cancelamento, foco, texto de aviso e resultado efetivo antes de atribuir aceite à interface. A06 operacional exige os módulos de manutenção e verba. A prova de envio em A37 depende do consumidor da SPEC 27.
+
 ## Consumo pela SPEC 08
 
 Os cadastros comuns podem usar a sessão interna, a empresa resolvida no servidor, o bloco protegido do Admin e as permissões distintas `client.manage` e `project.manage`. A SPEC 08 deve reler o registro dentro da empresa antes de chamar o resolutor e gravar sua própria mutação, revisão e auditoria. A disponibilidade da projeção no painel não substitui essa verificação. [Cadastros comuns](../SPEC_08_Cadastros.md)

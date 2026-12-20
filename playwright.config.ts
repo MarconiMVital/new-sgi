@@ -21,7 +21,7 @@ export default defineConfig({
     baseURL: preview || local,
     browserName: 'chromium',
     // O Headless Shell 1259 do macOS não localiza o ICU no subprocesso de GPU ao capturar a tela.
-    launchOptions: !preview && process.platform === 'darwin' ? { args: ['--in-process-gpu'] } : {},
+    launchOptions: process.platform === 'darwin' ? { args: ['--in-process-gpu'] } : {},
     serviceWorkers: 'block',
     locale: 'pt-BR',
     timezoneId: 'America/Sao_Paulo',

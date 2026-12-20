@@ -56,7 +56,16 @@ export const company = z.strictObject({
   ]),
   activated: z.boolean(),
 })
+export const setupStatus = company.extend({
+  provision_job_state: z.enum(['pending', 'done', 'failed', 'cancelled']).nullable(),
+  delivery_reason: z
+    .enum(['recipient_denied', 'ip_denied', 'rejected', 'rate_limited', 'unknown_acceptance'])
+    .nullable(),
+  acceptance_confirmed: z.boolean(),
+  retry_allowed: z.boolean(),
+})
 export type Company = z.infer<typeof company>
+export type SetupStatusData = z.infer<typeof setupStatus>
 
 export const capabilityCode = z.enum([
   'vehicle_registry',

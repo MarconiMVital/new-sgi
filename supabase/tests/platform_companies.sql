@@ -23,7 +23,7 @@ declare
   fixture_code text := 'F'||upper(left(replace(create_key::text,'-',''),11));
   admin_email text := subject_id::text||'@sgi.example';
   company uuid; other_company uuid; legacy uuid;
-  first_account uuid; provision_job uuid; unit uuid; employee uuid;
+  delivery_id uuid; first_account uuid; provision_job uuid; unit uuid; employee uuid;
   found_company jsonb; create_data jsonb; setup jsonb; saved jsonb;
   revision int; i int; global_count int := 0; page jsonb; page_query jsonb := '{"limit":100}';
 begin
@@ -95,8 +95,27 @@ begin
   assert not (found_company ?| array['email','employee','account_id','handle','password','subject','job_id']);
   perform pg_temp.expect_platform_error(format('select sgi.platform_command(%L,%L,%L,%L,%L,%L)',
     provider,actor,'setup',company,setup,gen_random_uuid()),'INITIAL_SETUP_COMPLETE');
-  update sgi.platform_deliveries set state='failed' where org_id=company;
+  assert not has_function_privilege('authenticated','sgi.platform_setup_status(uuid,uuid,uuid)','EXECUTE');
+  assert not has_function_privilege('sgi_auth_broker','public.sgi_finish_platform_delivery_v2(uuid,text,text,text)','EXECUTE');
+  assert has_function_privilege('service_role','public.sgi_finish_platform_delivery_v2(uuid,text,text,text)','EXECUTE');
+  assert not (found_company ? 'delivery_reason');
+  select id into strict delivery_id from sgi.platform_deliveries where org_id=company;
+  perform * from public.sgi_claim_platform_delivery(delivery_id);
+  perform pg_temp.expect_platform_error(format('select public.sgi_finish_platform_delivery_v2(%L,%L,null,null)',delivery_id,'accepted'),'INVALID_INPUT');
+  perform public.sgi_finish_platform_delivery_v2(delivery_id,'uncertain',null,'unknown_acceptance');
+  saved:=sgi.platform_setup_status(provider,actor,company);
+  assert saved->>'delivery_state'='uncertain' and not (saved->>'retry_allowed')::boolean;
+  perform pg_temp.expect_platform_error(format('select sgi.platform_command(%L,%L,%L,%L,%L,%L)',
+    provider,actor,'resume',company,jsonb_build_object('revision',found_company->'revision'),gen_random_uuid()),'STATE_CONFLICT');
+  perform sgi.reconcile_platform_delivery(delivery_id,false,'fixture-provedor-sem-aceite');
   saved:=sgi.platform_command(provider,actor,'resume',company,jsonb_build_object('revision',found_company->'revision'),gen_random_uuid());
+  perform * from public.sgi_claim_platform_delivery(delivery_id);
+  perform public.sgi_finish_platform_delivery_v2(delivery_id,'failed',null,'ip_denied');
+  saved:=sgi.platform_setup_status(provider,actor,company);
+  assert saved->>'delivery_reason'='ip_denied' and saved->>'provision_job_state'='done';
+  assert (saved->>'retry_allowed')::boolean and not (saved ?| array['destination','email','subject','job_id','provider_ref']);
+  saved:=sgi.platform_command(provider,actor,'resume',company,jsonb_build_object('revision',found_company->'revision'),gen_random_uuid());
+  assert (sgi.platform_setup_status(provider,actor,company)->>'delivery_reason') is null;
   assert saved->>'delivery_state'='pending' and (select count(*) from sgi.platform_deliveries where org_id=company)=1;
   assert (select account_id from sgi.provisioning where org_id=company)=first_account;
 
@@ -152,6 +171,9 @@ begin
   assert exists(select from sgi.account_provisions where (org_id,employee_id,actor_session)=(other_company,employee,session_b));
   perform sgi.platform_command(provider,actor,'reactivate',company,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
   assert (select generation from sgi.companies where id=company)=2;
+  assert not (sgi.platform_setup_status(provider,actor,company)->>'retry_allowed')::boolean;
+  perform pg_temp.expect_platform_error(format('select sgi.platform_setup_status(%L,%L,%L)',
+    session_b,subject_id,company),'ACTION_FORBIDDEN');
   assert not exists(select from sgi.session_scope(session_a,subject_id));
   assert exists(select from sgi.session_scope(session_b,subject_id));
   perform pg_temp.expect_platform_error(format('select sgi.platform_command(%L,%L,%L,%L,%L,null)',

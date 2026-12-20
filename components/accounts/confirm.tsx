@@ -183,7 +183,7 @@ export function ConfirmLoginEmail() {
           <Link href="/login">Voltar ao login</Link>
         </>
       ) : (
-        <form className="auth-form" aria-busy={busy} noValidate onSubmit={submit}>
+        <form method="post" className="auth-form" aria-busy={busy} noValidate onSubmit={submit}>
           <h2>{step === 'password' ? 'Nova senha' : 'Verifique o novo endereço'}</h2>
           {step === 'password' ? (
             <>

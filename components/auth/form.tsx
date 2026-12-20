@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { notifySessionChange } from '@/lib/auth/browser'
 import Image from 'next/image'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import {
   code,
@@ -143,7 +143,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     activate = mode === 'activate'
   const prefix = '/api/v1/' + (global ? 'platform/' : '') + 'auth/'
   const loginPath = global ? '/platform/login' : '/login'
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (step !== 'entry') headingRef.current?.focus()
   }, [step])
   useEffect(() => {
@@ -362,7 +362,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
       </div>
     )
   const form = (
-    <form key={step} noValidate aria-busy={busy} onSubmit={submit} className="auth-form">
+    <form
+      method="post"
+      key={step}
+      noValidate
+      aria-busy={busy}
+      onSubmit={submit}
+      className="auth-form"
+    >
       {global && step === 'entry' && <h2>Identificação</h2>}
       {step === 'linked' && <h2>Use sua senha atual</h2>}
       {step === 'entry' && (
@@ -408,9 +415,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
               </p>
             </div>
           )}
-          <span className="sr-only" id="code-help">
-            {intro}
-          </span>
+          {isLogin && (
+            <span className="sr-only" id="code-help">
+              {intro}
+            </span>
+          )}
           <CodeInput value={digits} onChange={setDigits} error={errors.code} />
           {isLogin && (
             <p>
@@ -530,7 +539,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         <h1 ref={headingRef} tabIndex={-1}>
           {title}
         </h1>
-        <p>{intro}</p>
+        <p id={step === 'code' ? 'code-help' : undefined}>{intro}</p>
       </div>
       {form}
     </AuthLayout>

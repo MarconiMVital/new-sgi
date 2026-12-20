@@ -490,9 +490,20 @@ async function runPlatform(globalPage: Page) {
   async function enter(page: Page, address: string, pass: string, code?: string) {
     const prefix = code ? '' : 'platform/'
     await page.goto(origin + '/' + prefix + 'login')
+    // Confirmar a hidratação do formulário antes de preencher as credenciais do ensaio.
+    await page.getByRole('button', { name: code ? 'Entrar' : 'Continuar', exact: true }).click()
+    await page.locator('input[aria-invalid="true"]').first().waitFor()
     if (code) await page.getByLabel('Código da empresa').fill(code)
     await page.getByLabel(code ? 'E-mail' : 'E-mail de acesso', { exact: true }).fill(address)
     await page.getByLabel('Senha', { exact: true }).fill(pass)
+    // Um login da mesma caixa pode ter deixado um OTP anterior no Mailpit.
+    const priorMail = await fetch(
+      'http://127.0.0.1:55424/api/v1/search?query=' + encodeURIComponent('to:' + address),
+    )
+    const inbox = z
+      .object({ messages: z.array(z.object({ ID: z.string() })) })
+      .parse(await priorMail.json())
+    for (const letter of inbox.messages) seen.add(letter.ID)
     const [opened] = await Promise.all([
       page.waitForResponse((r) => r.url() === origin + '/api/v1/' + prefix + 'auth/login'),
       page.getByRole('button', { name: code ? 'Entrar' : 'Continuar', exact: true }).click(),
@@ -581,7 +592,9 @@ async function runPlatform(globalPage: Page) {
     await globalPage.getByLabel('E-mail de acesso').fill(address)
     if (visual) await visualCheck(globalPage, 'configurar-primeiro-acesso')
     await globalPage.getByRole('button', { name: 'Criar e enviar ativação' }).click()
-    await globalPage.getByText('Instruções enviadas', { exact: true }).waitFor({ timeout: 75000 })
+    await globalPage
+      .getByText('Convite aceito pelo provedor', { exact: true })
+      .waitFor({ timeout: 75000 })
     if (visual) await visualCheck(globalPage, 'configuracao-concluida')
     await readInstructions(address, code)
     const id = z.uuid().parse(new URL(globalPage.url()).pathname.split('/')[3])
@@ -699,14 +712,26 @@ async function runPlatform(globalPage: Page) {
     ).status(),
     200,
   )
-  // O cadastro de colaboradores é da SPEC 05. Este fixture adicional só existe
-  // para comprovar que B pode concluir uma gravação interna durante a suspensão de A.
-  const [auxiliary] = await sql`insert into sgi.employees(org_id,unit_id,department_id,name)
-    select ${b.id},${b.unit},id,'Auxiliar de ensaio A29' from sgi.departments
-    where org_id=${b.id} and code='administration' returning id`
-  const extraEmployee = z.uuid().parse(auxiliary?.id)
+  const bHeaders = { Origin: origin, 'x-sgi-context': scopeB.context }
+  const departments = await other.request.get(
+    origin + '/api/v1/selectors/departments?q=Administrativo',
+    { headers: bHeaders },
+  )
+  assert.equal(departments.status(), 200)
+  const sector = z
+    .object({ data: z.array(z.object({ id: z.uuid(), name: z.string() })) })
+    .parse(await departments.json())
+    .data.find((d) => d.name === 'Administrativo')
+  assert.ok(sector, 'Setor inicial da empresa B')
+  const auxiliary = await other.request.post(origin + '/api/v1/employees', {
+    headers: { ...bHeaders, 'Idempotency-Key': randomUUID() },
+    data: { full_name: 'Auxiliar de ensaio A29', unit_id: b.unit, department_id: sector.id },
+  })
+  assert.equal(auxiliary.status(), 201)
+  const extraEmployee = z.object({ data: z.object({ id: z.uuid() }) }).parse(await auxiliary.json())
+    .data.id
   const writeB = await other.request.post(origin + '/api/v1/accounts', {
-    headers: { Origin: origin, 'x-sgi-context': scopeB.context },
+    headers: { ...bHeaders, 'Idempotency-Key': randomUUID() },
     data: { employee_id: extraEmployee, email: addressA },
   })
   assert.equal(writeB.status(), 202)

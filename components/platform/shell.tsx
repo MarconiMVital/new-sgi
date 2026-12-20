@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { company, type Company } from '@/lib/platform/contracts'
+import { company, setupStatus, type Company } from '@/lib/platform/contracts'
 import { ModuleTask } from './modules'
 import { Frame } from './frame'
 import { AdminForm, CompanyForm, TaskLink } from './form'
@@ -33,7 +33,14 @@ export function CompaniesScreen({
   logout: () => void
   logoutFailed: boolean
 }) {
-  const read = useRead(context, id ? 'companies/' + id : null, company)
+  const tracking = view === 'initial-administrator'
+  const detail = useRead(context, id && !tracking ? 'companies/' + id : null, company)
+  const setup = useRead(
+    context,
+    id && tracking ? 'companies/' + id + '/initial-administrator/status' : null,
+    setupStatus,
+  )
+  const read = tracking ? setup : detail
   const [result, setResult] = useState<Company>()
   const [refreshing, setRefreshing] = useState(false)
   const task = view === 'initial-administrator' || view === 'storage-usage' || view === 'modules'
@@ -167,7 +174,14 @@ export function CompaniesScreen({
             <AdminForm item={item} context={context} onSaved={setupSaved} />
           )
         ) : (
-          <SetupStatus context={context} item={item} onUpdate={setupSaved} refresh={read.retry} />
+          setup.data && (
+            <SetupStatus
+              context={context}
+              item={setup.data}
+              onUpdate={setupSaved}
+              refresh={setup.retry}
+            />
+          )
         )
       ) : view === 'storage-usage' ? (
         <UsagePanel context={context} item={item} />

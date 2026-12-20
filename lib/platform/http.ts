@@ -20,6 +20,7 @@ import {
   modulesSnapshot,
   revisionInput,
   setModules,
+  setupStatus,
   usage,
 } from './contracts'
 
@@ -73,6 +74,7 @@ function operation(method: string, route: string, municipalities: boolean) {
   if (method === 'GET') {
     if (route === 'collection') return 'list'
     if (route === 'item') return 'detail'
+    if (route === 'initial-administrator/status') return 'setupStatus'
     if (route === 'storage-usage') return 'usage'
     if (route === 'modules') return 'modules'
   }
@@ -106,6 +108,9 @@ function queryPlatform(
   const args: Parameter[] = [sid, actor, target]
   let sql: string
   switch (op) {
+    case 'setupStatus':
+      sql = 'select sgi.platform_setup_status($1,$2,$3) as result'
+      break
     case 'modules':
       sql = 'select sgi.platform_modules($1,$2,$3) as result'
       break
@@ -210,6 +215,10 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
         const config = (op === 'modules' ? modulesSnapshot : modulesResult).parse(raw)
         if (config.id !== target) throw new PlatformError('DEPENDENCY_UNAVAILABLE')
         data = config
+      } else if (op === 'setupStatus') {
+        const status = setupStatus.parse(raw)
+        if (status.id !== target) throw new PlatformError('DEPENDENCY_UNAVAILABLE')
+        data = status
       } else data = (op === 'usage' ? usage : company).parse(raw)
     } catch {
       throw new PlatformError('DEPENDENCY_UNAVAILABLE')
@@ -250,8 +259,18 @@ export async function platformRoute(req: NextRequest, segments: string[], munici
         }
       }
     }
+    // Somente a exceção explícita da transação comprova que a retirada foi recusada.
+    const reason =
+      req.method === 'PUT' &&
+      segments[1] === 'modules' &&
+      error instanceof Error &&
+      error.message === 'DEPENDENCY_UNAVAILABLE' &&
+      'code' in error &&
+      error.code === 'P0001'
+        ? 'obligations_unavailable'
+        : undefined
     const res = NextResponse.json(
-      { data: null, meta: { request_id: requestId }, error: { code, message, fields } },
+      { data: null, meta: { request_id: requestId }, error: { code, message, fields, reason } },
       { status, headers },
     )
     if (error instanceof AccessError && error.retryAfter)

@@ -55,7 +55,7 @@ export function AdminHub({ context }: { context: string }) {
           </TaskLink>
           <TaskLink href={adminPath + '/financial-permissions'}>
             Permissões financeiras
-            <small>Confira quem pode consultar e quem recebe relatórios.</small>
+            <small>Confira as concessões de consulta e os critérios de entrega.</small>
           </TaskLink>
         </div>
       </section>
@@ -139,8 +139,8 @@ export function FinancialPermissions({ context }: { context: string }) {
             title={count === 1 ? 'Uma conta sem consulta' : count + ' contas sem consulta'}
             tone="warning"
           >
-            Conta ativa do Financeiro com e-mail corporativo verificado recebe a entrega, mesmo sem
-            leitura. Confira os grupos.
+            Confira a concessão de consulta nos grupos dessas contas. O vínculo com o Financeiro,
+            por si só, não concede leitura.
           </Notice>
         )}
         {count !== undefined && count > 0 && (
@@ -149,8 +149,9 @@ export function FinancialPermissions({ context }: { context: string }) {
           </ActionLink>
         )}
         <p>
-          Colaboradores sem acesso ao SGI não recebem o relatório. Outros setores podem ter consulta
-          sem envio.
+          A contagem considera a concessão configurada, inclusive com Rateio desligado. Consultar
+          relatórios exige Rateio ativo e permissão de leitura. Em cada envio, a entrega depende da
+          conta ativa no Financeiro e do endereço corporativo verificado.
         </p>
       </aside>
     </div>

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { TaskLink } from '@/components/platform/form'
 import { Loading, useRead } from '@/components/platform/data'
 import {
   directoryAccess,
-  employee,
+  employeeDetail,
   unit,
   type DirectoryAccess,
   type Unit,
@@ -107,14 +107,23 @@ export function DirectoryScreen({ initial, page, logout, logoutFailed, permissio
     />
   )
 }
-function Properties({ values }: { values: [string, string][] }) {
+function Properties({ values }: { values: [string, string, string?][] }) {
+  const prefix = useId()
   return (
     <div className="platform-fields">
-      {values.map(([label, value]) => (
-        <label key={label} className="directory-property">
-          <span>{label}</span>
-          <input readOnly value={value} />
-        </label>
+      {values.map(([label, value, note], index) => (
+        <div key={label} className="directory-property">
+          <label htmlFor={prefix + index}>
+            <span>{label}</span>
+          </label>
+          <input
+            id={prefix + index}
+            readOnly
+            value={value}
+            aria-describedby={note ? prefix + index + '-note' : undefined}
+          />
+          {note && <p id={prefix + index + '-note'}>{note}</p>}
+        </div>
       ))}
     </div>
   )
@@ -155,7 +164,11 @@ function EmployeeDetail({ item, write }: { item: Employee; write: boolean }) {
           values={[
             ['Nome completo', item.full_name],
             ['Unidade', item.unit_name],
-            ['Setor', item.department_name ?? 'Não informado'],
+            [
+              'Setor',
+              item.department_name ?? 'Não informado',
+              item.department_active === false ? 'Inativo · vínculo histórico' : undefined,
+            ],
             ['Acesso ao SGI', accountLabels[item.account_state]],
             ['E-mail corporativo', item.corporate_email ?? 'Não informado'],
           ]}
@@ -196,8 +209,8 @@ function AuthorizedDirectory({
   )
   const person = useRead(
     initial.context,
-    area === 'employees' && read && id ? 'employees/' + id : null,
-    employee,
+    area === 'employees' && read && id ? 'employees/' + id + '?view=employment' : null,
+    employeeDetail,
     true,
   )
   const company = initial.company_name ?? 'Empresa'
@@ -251,6 +264,11 @@ function AuthorizedDirectory({
         : [saved.name, saved.detail].filter(Boolean).join(' · ')
     const actions = (
       <div className="platform-actions">
+        {saved.vacated && (
+          <p role="status" className="platform-notice">
+            A função de Gestor Geral ficou sem titular.
+          </p>
+        )}
         {area === 'employees' && admin && saved.submitted?.account_state === 'none' && (
           <Button asChild>
             <Link href={'/workspace/accounts/new/' + saved.submitted.id}>
@@ -294,7 +312,10 @@ function AuthorizedDirectory({
             <dl className="platform-fields">
               <div>
                 <dt>Setor</dt>
-                <dd>{saved.submitted.department_name}</dd>
+                <dd>
+                  {saved.submitted.department_name}
+                  {saved.submitted.department_active === false && ' · Inativo · vínculo histórico'}
+                </dd>
               </div>
               <div>
                 <dt>Unidade</dt>
