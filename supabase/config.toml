@@ -117,3 +117,8 @@ import_map = "./functions/deno.json"
 [functions.auth-code]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# A fila de F06 usa invocação interna autenticada pelo Vault.
+[functions.platform-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"
