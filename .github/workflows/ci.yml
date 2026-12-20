@@ -97,6 +97,13 @@ jobs:
           SGI_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           SGI_PREVIEW_SHA: ${{ github.sha }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           test -n "$SGI_PREVIEW_URL"
-          npm run test:e2e
+          if test -n "$VERCEL_AUTOMATION_BYPASS_SECRET"; then
+            npm run test:e2e
+          else
+            npx --yes --package=vercel@69.1.0 -- vercel env run --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --environment development -- npm run test:e2e
+          fi
