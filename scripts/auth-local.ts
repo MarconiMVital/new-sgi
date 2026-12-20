@@ -67,15 +67,29 @@ async function configure() {
       pepper = web.SGI_OTP_PEPPER || secret(),
       jobSecret = edge.SGI_JOB_SECRET || secret()
     const suffix = randomBytes(5).toString('hex')
-    const addresses = ['member', 'admin', 'platform', 'pending'].map(
-      (role) => role + '-' + suffix + '@sgi.example',
-    )
+    const addresses = [
+      'member',
+      'admin',
+      'platform',
+      'pending',
+      'f06-global',
+      'f06-first',
+      'f06-second',
+    ].map((role) => role + '-' + suffix + '@sgi.example')
+    if (process.argv.includes('--platform')) {
+      const current = z
+        .array(z.email().endsWith('@sgi.example'))
+        .min(4)
+        .parse(edge.SGI_ALLOWED_RECIPIENTS?.split(','))
+      addresses.splice(0, 4, ...current.slice(0, 4))
+    }
     // O único literal interpolado foi gerado localmente e validado como hexadecimal.
     await stack.sql.unsafe("alter role sgi_auth_login password '" + password + "'")
     await stack.sql.begin(async (tx) => {
       for (const [name, value] of [
         ['sgi_job_secret', jobSecret],
         ['sgi_auth_function_url', 'http://kong:8000/functions/v1/auth-code'],
+        ['sgi_platform_function_url', 'http://kong:8000/functions/v1/platform-notifications'],
       ] as const) {
         const [found] = await tx`select id from vault.decrypted_secrets where name=${name}`
         if (found) await tx`select vault.update_secret(${found.id},${value})`
@@ -101,10 +115,13 @@ async function configure() {
     save('.env.auth-edge.local', {
       SGI_ENV: 'local',
       SGI_JOB_SECRET: jobSecret,
+      SGI_APP_ORIGIN: z
+        .url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$/ })
+        .parse(process.env.SGI_APP_ORIGIN ?? 'http://127.0.0.1:3107'),
       SGI_ALLOWED_RECIPIENTS: addresses.join(','),
     })
     console.log(
-      'Emulador configurado. Os quatro destinatários sintéticos estão no ambiente privado da função.',
+      'Emulador configurado. Os destinatários sintéticos estão no ambiente privado da função.',
     )
   } finally {
     await stack.sql.end()

@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page } from '@playwright/test'
+
+// Chamado somente pelo percurso local com os registros e destinatários sintéticos.
+export async function checkPlatformVisual(page: Page, screen: string) {
+  assert.match(screen, /^[a-z0-9-]+$/)
+  assert.equal(new URL(page.url()).hostname, '127.0.0.1')
+  const viewport = page.viewportSize()
+  const main = page.getByRole('main')
+  await expect(main.locator('h1')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await mkdir('artifacts/platform', { recursive: true })
+  for (const width of [1360, 1199, 1200, 1024, 767, 768, 390]) {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 })
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+      'A página ultrapassou a largura em ' + screen + ' a ' + width + ' px.',
+    )
+    const actions = main.locator('[data-slot="button"]:visible')
+    for (const action of await actions.all()) {
+      await action.scrollIntoViewIfNeeded()
+      const target = await action.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        if (r.width < 44) return false
+        if (r.height >= 44) return true
+        if (el.matches(':disabled')) {
+          const bounds = getComputedStyle(el, '::after')
+          return r.height - parseFloat(bounds.top) - parseFloat(bounds.bottom) >= 44
+        }
+        const x = r.left + r.width / 2
+        const extra = (44 - r.height) / 2
+        return [r.top - extra + 0.5, r.bottom + extra - 0.5].every(
+          (y) => document.elementFromPoint(x, y)?.closest('[data-slot="button"]') === el,
+        )
+      })
+      assert.ok(target, 'Alvo de toque pequeno em ' + screen + ' a ' + width + ' px.')
+      if (width === 1360 && (await action.isEnabled())) {
+        await action.hover()
+        await expect(action).toHaveCSS('cursor', 'pointer')
+      }
+    }
+    if (width === 390 || width === 1360) {
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => window.scrollTo(0, 0))
+      const audit = await new AxeBuilder({ page }).analyze()
+      assert.deepEqual(
+        audit.violations.map((item) => item.id),
+        [],
+        'Acessibilidade em ' + screen + ' a ' + width + ' px.',
+      )
+      await page.screenshot({ path: 'artifacts/platform/' + screen + '-' + width + '.png' })
+    }
+  }
+  if (viewport) await page.setViewportSize(viewport)
+}
