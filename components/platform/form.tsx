@@ -146,6 +146,7 @@ export function CompanyForm({
       />
       {item && (
         <div className="platform-links">
+          <TaskLink href={detail + '/modules'}>Módulos contratados</TaskLink>
           <TaskLink href={detail + '/initial-administrator'}>
             {item.provisioning_state === 'new' ? 'Configurar primeiro acesso' : 'Primeiro acesso'}
           </TaskLink>

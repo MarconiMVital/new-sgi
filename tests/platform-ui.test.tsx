@@ -85,6 +85,7 @@ test('rotas da plataforma conferem escopo e segmentos', async () => {
     [['new'], 'new'],
     [[fixture.id], 'detail'],
     [[fixture.id, 'suspend'], 'suspend'],
+    [[fixture.id, 'modules'], 'modules'],
   ] as const) {
     expect((await Page({ params: Promise.resolve({ path: [...path] }) })).props.view).toBe(view)
   }
@@ -141,6 +142,10 @@ test('detalhe edita cadastro permitido, recupera revisão e conserva código', a
   f.mockResolvedValueOnce(reply(fixture))
   show('detail')
   await screen.findByRole('link', { name: 'Configurar primeiro acesso' })
+  expect(screen.getByRole('link', { name: 'Módulos contratados' })).toHaveAttribute(
+    'href',
+    '/platform/companies/' + fixture.id + '/modules',
+  )
   expect(screen.getByLabelText('Código de acesso')).toHaveAttribute('readonly')
   click('Salvar cadastro')
   await screen.findByText('Altere o nome ou o CNPJ antes de salvar.')
