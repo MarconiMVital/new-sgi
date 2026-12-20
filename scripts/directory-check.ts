@@ -192,6 +192,7 @@ async function login(page: Page, actor: Awaited<ReturnType<typeof createActor>>,
   return context
 }
 async function visual(page: Page, state: string) {
+  if (process.argv.includes('--historical') && !state.startsWith('setor-historico')) return
   phase = 'interface ' + state
   await checkPlatformVisual(page, state, output)
 }
@@ -262,7 +263,8 @@ async function exerciseDepartments(page: Page, unitId: string) {
   await expect(open).toBeFocused()
   await open.click()
   phase = 'interface desativar-setor'
-  await checkPlatformVisual(page, 'desativar-setor', output, dialog)
+  if (!process.argv.includes('--historical'))
+    await checkPlatformVisual(page, 'desativar-setor', output, dialog)
   const [response] = await Promise.all([
     page.waitForResponse(
       (r) =>
@@ -274,14 +276,15 @@ async function exerciseDepartments(page: Page, unitId: string) {
   assert.equal(response.status(), 200)
   await expect(row).toContainText('Inativo')
   await home(page, 'employees/' + historical.id)
-  await expect(page.getByLabel('Setor', { exact: true })).toHaveValue(
-    'Qualidade · Inativo · vínculo histórico',
+  await expect(page.getByLabel('Setor', { exact: true })).toHaveValue('Qualidade')
+  await expect(page.getByLabel('Setor', { exact: true })).toHaveAccessibleDescription(
+    'Inativo · vínculo histórico',
   )
   await visual(page, 'setor-historico-ficha')
   await page.getByRole('link', { name: 'Editar colaborador' }).click()
-  await expect(
-    page.getByRole('option', { name: 'Qualidade · Inativo · vínculo histórico' }),
-  ).toBeAttached()
+  await expect(page.getByLabel('Setor', { exact: true })).toHaveAccessibleDescription(
+    'Inativo · vínculo histórico',
+  )
   await visual(page, 'setor-historico-edicao')
   await page.getByLabel('Nome completo').fill('Cadastro histórico atualizado')
   await save(page, 'employees/' + historical.id, 'Salvar colaborador', 'PATCH')
@@ -365,6 +368,14 @@ try {
   })
   const adminPage = await adminContext.newPage(),
     rhPage = await rhContext.newPage()
+  adminPage.on('response', (r) => {
+    if (r.status() >= 400) {
+      const segment = new URL(r.url()).pathname.match(
+        /^\/api\/v1\/(me|employees|directory|units|departments|selectors)(?:\/|$)/,
+      )?.[1]
+      if (segment) console.error('HTTP local', segment, r.status())
+    }
+  })
   phase = 'recuperação das identidades locais do próprio ensaio'
   await Promise.all([
     box.id && recoverFixture(adminPage, admin),
