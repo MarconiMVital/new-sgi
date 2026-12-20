@@ -22,9 +22,11 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+O [registro de implementação e validação](./docs/modulos.md) identifica as evidências do configurador, os contratos das fontes de pendência e os cenários operacionais que dependem de outras SPECS.
+
 - [ ] [**A31**](./PRD.md#a31) · Em três empresas distintas, cadastrar veículo e consultar documentos só com Registro Veicular, cadastrar colaborador só com RH e habilitar Financeiro sozinho sem Controle de Gastos de Logística.
 - [ ] [**A32**](./PRD.md#a32) · Ativar Manutenção em empresa vazia habilita Registro Veicular. É possível registrar serviço sem Logística. Desligar isoladamente Registro Veicular falha.
-- [ ] [**A33**](./PRD.md#a33) · Ativar Logística habilita os três pré-requisitos e não altera seções não relacionadas nem a empresa B. Omitir qualquer pré-requisito impede a operação.
+- [x] [**A33**](./PRD.md#a33) · Ativar Logística habilita os três pré-requisitos e não altera seções não relacionadas nem a empresa B. Omitir qualquer pré-requisito impede a operação.
 - [ ] [**A34**](./PRD.md#a34) · Um solicitante inclui passageiro sem login, o Gestor Geral atribui veículo e o solicitante não recebe o direito de decidir a verba.
 - [ ] [**A60**](./PRD.md#a60) · Ativar apenas Rateio com as dependências mínimas permite prévia só com combustível após configurar o mês inicial.
 - [ ] [**A60**](./PRD.md#a60) · Tentar remover uma dependência ativa, uma seção com prestação pendente ou a função de revisão em uso conserva a configuração anterior e informa o impedimento.
