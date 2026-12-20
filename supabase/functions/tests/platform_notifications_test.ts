@@ -19,6 +19,7 @@ interface Scenario {
   mode?: string
   claim?: Record<string, unknown> | null
   allowed?: boolean
+  ack?: Record<string, unknown>
   status?: number
   code?: string
   error?: boolean
@@ -51,7 +52,7 @@ async function run(opts: Scenario = {}) {
     if (r.url.endsWith('sgi_claim_platform_delivery')) {
       return Response.json(opts.claim === null ? [] : [opts.claim ?? source])
     }
-    if (r.url.endsWith('sgi_finish_platform_delivery')) {
+    if (r.url.endsWith('sgi_finish_platform_delivery_v2')) {
       saved.push(payload)
       return Response.json(null)
     }
@@ -59,7 +60,11 @@ async function run(opts: Scenario = {}) {
     letters.push(payload)
     if (opts.error) throw new Error('Falha sintética')
     return Response.json(
-      opts.providerMessage ? { message: opts.providerMessage } : { messageId: 'aceite-sintético' },
+      opts.providerMessage
+        ? { message: opts.providerMessage }
+        : opts.ack ?? (opts.mode === 'development'
+          ? { messageId: 'aceite-sintético' }
+          : { ID: 'aceite-sintético' }),
       { status: opts.status ?? 201 },
     )
   }
@@ -128,10 +133,13 @@ Deno.test('diagnostica recusa do provedor com status e categoria fechada', async
       const [message, category] of [
         ['Using an unrecognised IP address 192.0.2.10', 'ip_denied'],
         ['Unexpected reason including a private address', 'rejected'],
-      ]
+      ] as const
     ) {
       const r = await run({ mode: 'development', status: 401, providerMessage: message })
-      check(r.saved[0]?.outcome === 'failed')
+      check(
+        r.saved[0]?.outcome === 'failed' && r.saved[0]?.reason === category &&
+          !JSON.stringify(r.saved).includes(message),
+      )
       check(
         JSON.stringify(entries.pop()) ===
           JSON.stringify(['sgi.platform.delivery.provider', 401, category]),
@@ -157,4 +165,14 @@ Deno.test('registra o resultado sem redirecionar destinatários nem repetir acei
   check((await run({ allowed: false })).letters.length === 0)
   check((await run({ claim: null })).saved.length === 0)
   check((await run({ claim: { ...source, url: 'interna' } })).status === 503)
+})
+
+Deno.test('aceite HTTPS exige referência do provedor e o worker não reenvia ao perder a resposta', async () => {
+  for (const ack of [{}, { messageId: '' }, { ID: 'apenas-local' }]) {
+    const r = await run({ mode: 'development', ack })
+    check(
+      r.saved[0]?.outcome === 'uncertain' && r.saved[0]?.reason === 'unknown_acceptance' &&
+        r.letters.length === 1,
+    )
+  }
 })

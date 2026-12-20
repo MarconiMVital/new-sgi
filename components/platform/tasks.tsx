@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { usage, type Company, type Usage } from '@/lib/platform/contracts'
+import { usage, type Company, type SetupStatusData, type Usage } from '@/lib/platform/contracts'
 import { CommandError, Loading, useCompanyCommand, useRead } from './data'
 import { companiesPath } from './request'
 
@@ -79,7 +79,7 @@ export function SetupStatus({
   refresh,
 }: {
   context: string
-  item: Company
+  item: SetupStatusData
   onUpdate: (c: Company) => void
   refresh: () => void
 }) {
@@ -87,12 +87,11 @@ export function SetupStatus({
   const suspended = item.status === 'suspended'
   const available = !suspended && !item.activated
   const reserved = item.provisioning_state === 'reserved'
-  const retry =
+  const retry = available && item.retry_allowed
+  const waiting =
     available &&
-    (reserved ||
-      (item.provisioning_state === 'complete' &&
-        ['failed', 'cancelled'].includes(item.delivery_state)))
-  const waiting = available && (reserved || ['pending', 'sending'].includes(item.delivery_state))
+    ((reserved && item.provision_job_state === 'pending') ||
+      ['pending', 'sending'].includes(item.delivery_state))
   useEffect(() => {
     if (!waiting) return
     let remaining = 24
@@ -118,7 +117,13 @@ export function SetupStatus({
               'platform-badge ' + (suspended ? 'error' : item.activated ? 'ok' : 'warning')
             }
           >
-            {adminState(item)}
+            {suspended
+              ? 'Acesso suspenso'
+              : item.activated
+                ? 'Acesso ativado'
+                : item.provisioning_state === 'complete'
+                  ? 'Aguardando ativação'
+                  : adminState(item)}
           </span>
         </p>
         {suspended && (
@@ -130,13 +135,54 @@ export function SetupStatus({
         {available && reserved && (
           <p>Os dados desta configuração estão reservados e serão reutilizados na retomada.</p>
         )}
-        {available && item.delivery_state === 'accepted' && (
-          <div className="platform-notice ok">
-            <strong>Instruções enviadas</strong>
-            <p>
-              O primeiro Admin deve verificar o e-mail para ativar a conta e assumir a gestão da
-              empresa.
-            </p>
+        {reserved && ['failed', 'cancelled'].includes(item.provision_job_state ?? '') && (
+          <p role="status">O provisionamento foi interrompido antes do envio do convite.</p>
+        )}
+        {item.provisioning_state === 'complete' && (
+          <div className="platform-notice" role="status">
+            <strong>
+              {
+                {
+                  none: 'Convite sem envio registrado',
+                  pending: 'Convite na fila de envio',
+                  sending: 'Envio em andamento',
+                  accepted: item.acceptance_confirmed
+                    ? 'Convite aceito pelo provedor'
+                    : 'Aceite sem referência disponível',
+                  failed: 'Falha no envio',
+                  cancelled: 'Envio interrompido',
+                  uncertain: 'Aceite do convite incerto',
+                }[item.delivery_state]
+              }
+            </strong>
+            {item.delivery_state === 'accepted' && (
+              <p>O recebimento deve ser confirmado na caixa do titular.</p>
+            )}
+            {item.delivery_state === 'uncertain' && (
+              <p>
+                Confira o evento com o provedor e registre a conciliação antes de qualquer novo
+                envio.
+              </p>
+            )}
+            {item.delivery_state === 'cancelled' && (
+              <p>Confira a situação da empresa e a elegibilidade da reserva.</p>
+            )}
+            {item.delivery_state === 'failed' && (
+              <p>
+                {item.delivery_reason && item.delivery_reason !== 'unknown_acceptance'
+                  ? {
+                      recipient_denied:
+                        'Confira a autorização do endereço de teste neste ambiente.',
+                      ip_denied:
+                        'O provedor recusou a origem de rede. Solicite a revisão da saída autorizada.',
+                      rejected:
+                        'O provedor recusou a solicitação. Confira a configuração do envio.',
+                      rate_limited:
+                        'O limite de tentativas foi atingido. Confira a disponibilidade do provedor.',
+                    }[item.delivery_reason]
+                  : 'Confira o registro da última tentativa antes de retomar.'}
+              </p>
+            )}
           </div>
         )}
         <CommandError issue={command.issue} />
@@ -146,7 +192,9 @@ export function SetupStatus({
               Retomar configuração
             </Button>
           )}
-          {waiting && (
+          {(waiting ||
+            item.delivery_state === 'uncertain' ||
+            (available && item.delivery_state === 'accepted')) && (
             <Button variant="outline" onClick={refresh}>
               Consultar situação
             </Button>

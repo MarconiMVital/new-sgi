@@ -158,9 +158,16 @@ test('detalhe edita cadastro permitido, recupera revisão e conserva código', a
     revision: 1,
   })
 })
+const deliveryStatus = {
+  provision_job_state: 'done',
+  delivery_reason: null,
+  acceptance_confirmed: true,
+  retry_allowed: false,
+} as const
+
 test('configuração inicial aceita seleção do IBGE e atualiza estado do envio', async () => {
   const f = api()
-  f.mockResolvedValueOnce(reply(fixture))
+  f.mockResolvedValueOnce(reply({ ...fixture, ...deliveryStatus, provision_job_state: null }))
   show('initial-administrator')
   await screen.findByText('Matriz e administrador')
   click('Criar e enviar ativação')
@@ -175,9 +182,9 @@ test('configuração inicial aceita seleção do IBGE e atualiza estado do envio
   fireEvent.keyDown(combo, { key: 'ArrowDown' })
   fireEvent.keyDown(combo, { key: 'Enter' })
   const done = { ...fixture, provisioning_state: 'complete', delivery_state: 'accepted' }
-  f.mockResolvedValueOnce(reply(done)).mockResolvedValueOnce(reply(done))
+  f.mockResolvedValueOnce(reply(done)).mockResolvedValueOnce(reply({ ...done, ...deliveryStatus }))
   click('Criar e enviar ativação')
-  await screen.findByText('Instruções enviadas')
+  await screen.findByText('Convite aceito pelo provedor')
   expect(JSON.parse(f.mock.calls[2]![1].body)).toEqual({
     headquarters: { name: 'Matriz', city: city.code },
     employee: { full_name: 'Carolina Alves', email: 'pessoa@sgi.example' },
@@ -202,11 +209,14 @@ test('seletor vazio e busca sem resultados preservam a entrada', async () => {
 test('retomada envia revisão da mesma empresa e não reabre os campos', async () => {
   const f = api(),
     failed = { ...fixture, provisioning_state: 'complete', delivery_state: 'failed' }
-  f.mockResolvedValueOnce(reply(failed))
+  f.mockResolvedValueOnce(
+    reply({ ...failed, ...deliveryStatus, delivery_reason: 'ip_denied', retry_allowed: true }),
+  )
   show('initial-administrator')
   await screen.findByText('Falha no envio')
+  expect(screen.getByText(/origem de rede/)).toBeVisible()
   const done = { ...failed, delivery_state: 'accepted', activated: true }
-  f.mockResolvedValueOnce(reply(done)).mockResolvedValueOnce(reply(done))
+  f.mockResolvedValueOnce(reply(done)).mockResolvedValueOnce(reply({ ...done, ...deliveryStatus }))
   click('Retomar configuração')
   await screen.findByText('Acesso ativado')
   expect(f.mock.calls[1]![0]).toMatch(/initial-administrator\/resume$/)
@@ -242,6 +252,7 @@ test.each([true, false])('suspensão prevalece na tela com ativação %s', (acti
       context={context}
       item={{
         ...fixture,
+        ...deliveryStatus,
         status: 'suspended',
         provisioning_state: 'complete',
         delivery_state: 'accepted',
@@ -253,7 +264,7 @@ test.each([true, false])('suspensão prevalece na tela com ativação %s', (acti
   )
   expect(screen.getByText('Acesso suspenso')).toHaveClass('error')
   expect(screen.getByText('Acesso interno bloqueado')).toBeVisible()
-  expect(screen.queryByText('Instruções enviadas')).not.toBeInTheDocument()
+  expect(screen.queryByText('O primeiro Admin deve verificar o e-mail')).not.toBeInTheDocument()
   expect(screen.queryByText('Acesso ativado')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Retomar configuração' })).not.toBeInTheDocument()
 })
@@ -264,7 +275,13 @@ test('reserva pendente limita consultas automáticas e mantém consulta e retoma
     render(
       <SetupStatus
         context={context}
-        item={{ ...fixture, provisioning_state: 'reserved' }}
+        item={{
+          ...fixture,
+          ...deliveryStatus,
+          retry_allowed: true,
+          provision_job_state: 'pending',
+          provisioning_state: 'reserved',
+        }}
         refresh={refresh}
         onUpdate={vi.fn()}
       />,
@@ -352,4 +369,35 @@ test('menu mobile abre, retorna o foco ao botão de origem e oferece sair', asyn
   expect(screen.getByRole('button', { name: 'Abrir menu' })).toHaveFocus()
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+})
+
+test('ativação posterior conserva a falha de entrega e um aceite incerto exige conciliação', () => {
+  const item = {
+    ...fixture,
+    ...deliveryStatus,
+    activated: true,
+    provisioning_state: 'complete',
+    delivery_state: 'failed',
+    delivery_reason: 'ip_denied',
+  } as const
+  const view = render(
+    <SetupStatus context={context} item={item} onUpdate={vi.fn()} refresh={vi.fn()} />,
+  )
+  expect(screen.getByText('Acesso ativado')).toBeVisible()
+  expect(screen.getByText(/origem de rede/)).toBeVisible()
+  view.rerender(
+    <SetupStatus
+      context={context}
+      item={{
+        ...item,
+        activated: false,
+        delivery_state: 'uncertain',
+        delivery_reason: 'unknown_acceptance',
+      }}
+      onUpdate={vi.fn()}
+      refresh={vi.fn()}
+    />,
+  )
+  expect(screen.getByText(/registre a conciliação/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retomar configuração' })).toBeNull()
 })

@@ -98,6 +98,33 @@ test('lista protege cursor por autor e filtro e valida dados externos', async ()
   result = { items: [{ ...org, employee_id: id }], next_cursor: null }
   expect((await request()).status).toBe(503)
 })
+test('acompanhamento valida a projeção da empresa e mantém privados os dados do provedor', async () => {
+  const path = id + '/initial-administrator/status'
+  const status = {
+    ...org,
+    provision_job_state: 'done',
+    delivery_reason: 'ip_denied',
+    acceptance_confirmed: false,
+    retry_allowed: true,
+  }
+  result = status
+  const response = await request(path)
+  expect((await response.json()).data).toEqual(status)
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  expect(rows).toHaveBeenCalledWith(expect.stringContaining('platform_setup_status'), [
+    sid,
+    actor,
+    id,
+  ])
+  for (const extra of [
+    { id: randomUUID() },
+    { provider_ref: 'private' },
+    { delivery_reason: 'unknown' },
+  ]) {
+    result = { ...status, ...extra }
+    expect((await request(path)).status).toBe(503)
+  }
+})
 test('cidade, detalhe e consumo usam projeções reduzidas', async () => {
   expect((await (await request(id)).json()).data).toEqual(org)
   const items = [{ code: '3550308', name: 'São Paulo', uf: 'SP' }]
