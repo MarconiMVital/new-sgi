@@ -1,0 +1,27 @@
+import type { DirectoryAccess } from '@/lib/directory/contracts'
+export function directoryLinks(a: DirectoryAccess) {
+  const result = [{ path: '/workspace', label: 'Visão geral', icon: '/directory/overview.svg' }]
+  if (a.admin)
+    result.push({ path: '/workspace/units', label: 'Unidades', icon: '/auth/layers.svg' })
+  if (a.admin)
+    result.push({ path: '/workspace/accounts', label: 'Usuários', icon: '/directory/people.svg' })
+  if (a.admin || a.employee_read)
+    result.push({
+      path: '/workspace/employees',
+      label: 'Colaboradores',
+      icon: '/directory/people.svg',
+    })
+  else if (a.employee_write)
+    result.push({
+      path: '/workspace/employees/new',
+      label: 'Cadastrar colaborador',
+      icon: '/directory/people.svg',
+    })
+  if (a.admin)
+    result.push({
+      path: '/workspace/departments',
+      label: 'Setores',
+      icon: '/directory/settings.svg',
+    })
+  return result
+}

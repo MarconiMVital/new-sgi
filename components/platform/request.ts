@@ -60,6 +60,8 @@ export async function request<T>(
       NOT_FOUND: 'Cadastro indisponível.',
       STALE_REVISION: 'O cadastro mudou. Reabra os dados antes de confirmar.',
       STATE_CONFLICT: 'A situação do cadastro mudou. Reabra os dados.',
+      ACCOUNT_LINKED: 'Já existe uma conta vinculada a este colaborador ou endereço nesta empresa.',
+      LAST_ADMIN: 'A empresa precisa manter pelo menos um administrador ativo.',
       PROTECTED_RESOURCE: 'Este cadastro é protegido.',
       FEATURE_DISABLED: 'A seção está desativada para esta empresa.',
     }
@@ -88,6 +90,8 @@ export async function request<T>(
       invalidFields,
     )
   }
+  if (options?.directory && path === 'accounts' && options.method === 'POST')
+    return { data: schema.parse(value), meta: undefined }
   return z
     .object({
       data: schema,

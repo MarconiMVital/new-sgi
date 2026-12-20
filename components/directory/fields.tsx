@@ -11,6 +11,7 @@ export function TextField({
   initial,
   error,
   readOnly,
+  autoComplete,
   type = 'text',
   required,
 }: {
@@ -20,6 +21,7 @@ export function TextField({
   error?: string
   readOnly?: boolean
   type?: string
+  autoComplete?: string
   required?: boolean
 }) {
   return (
@@ -29,6 +31,7 @@ export function TextField({
         id={name}
         name={name}
         type={type}
+        autoComplete={autoComplete}
         defaultValue={initial ?? ''}
         readOnly={readOnly}
         required={required}

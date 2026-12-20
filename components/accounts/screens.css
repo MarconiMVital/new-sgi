@@ -1,0 +1,83 @@
+.account-notice {
+  background: var(--sgi-cor-tint);
+  color: var(--sgi-cor-petrol);
+  padding: 16px;
+  border-radius: var(--sgi-raio-8);
+  display: grid;
+  gap: 4px;
+}
+.account-notice p {
+  color: var(--sgi-cor-ink);
+}
+.account-desktop-trail > span {
+  margin-inline: 8px;
+}
+.auth-field input.account-code {
+  height: 56px;
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.account-text-action {
+  min-height: 44px;
+  color: var(--sgi-cor-petrol);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.account-text-action:not(:disabled):hover {
+  color: var(--sgi-cor-deep);
+}
+.account-text-action:disabled {
+  color: var(--sgi-cor-muted);
+  cursor: default;
+}
+.accounts-actions {
+  margin-top: 20px;
+  display: grid;
+  gap: 16px;
+}
+.accounts-actions small {
+  display: block;
+  margin-top: 4px;
+  color: var(--sgi-cor-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+@media (min-width: 768px) {
+  .account-table {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+}
+.accounts-filters summary {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sgi-cor-petrol);
+  min-height: 44px;
+  cursor: pointer;
+}
+.accounts-filters summary:hover {
+  text-decoration: underline;
+}
+.accounts-filters form {
+  margin: 8px 0 16px;
+}
+@media (max-width: 767px) {
+  .account-confirm .access-label,
+  .account-desktop-trail {
+    display: none;
+  }
+  .account-confirm .access-card {
+    padding: 16px;
+  }
+  .account-confirm .auth-actions [data-slot='button'] {
+    width: 100%;
+    min-height: 44px;
+  }
+  .accounts-filters .auth-field,
+  .accounts-filters form button {
+    flex-basis: 100%;
+  }
+}
