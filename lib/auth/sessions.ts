@@ -108,5 +108,12 @@ export function makeSessions(db: Database, connect = provider) {
     ])
     if (!r?.ok) throw new AccessError('ACTION_FORBIDDEN')
   }
-  return { read, logout, active, changeStatus, provision }
+  async function suspended(token: string, context: string) {
+    const rows = await db.rows(
+      "select id from sgi.sessions where handle_digest=$1 and id=$2 and org_id is not null and revoked_at is not null and revocation_reason='suspended'",
+      [digest(token), context],
+    )
+    return rows.length === 1
+  }
+  return { read, logout, active, suspended, changeStatus, provision }
 }
