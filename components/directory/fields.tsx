@@ -58,6 +58,7 @@ export function ReferenceField<T extends UnitOption>({
   onSelect,
   label,
   name,
+  description,
   error,
 }: {
   context: string
@@ -67,6 +68,7 @@ export function ReferenceField<T extends UnitOption>({
   onSelect: (option: T | null) => void
   label: string
   name: string
+  description?: string
   error?: string
 }) {
   const [cursor, setCursor] = useState('')
@@ -106,7 +108,10 @@ export function ReferenceField<T extends UnitOption>({
           required
           value={selected?.id ?? ''}
           aria-invalid={!!error}
-          aria-describedby={error ? name + '-error' : undefined}
+          aria-describedby={
+            [description && name + '-note', error && name + '-error'].filter(Boolean).join(' ') ||
+            undefined
+          }
           onChange={(e) => onSelect(options.find((row) => row.id === e.target.value) ?? null)}
         >
           <option value="">Selecione</option>
@@ -129,6 +134,7 @@ export function ReferenceField<T extends UnitOption>({
           <Search size={18} />
         </Button>
       </div>
+      {description && <p id={name + '-note'}>{description}</p>}
       <div className="auth-field" id={name + '-search-box'} hidden={!searching}>
         {searching && (
           <>

@@ -288,7 +288,8 @@ test('consulta e edição preservam o setor anterior e não alteram o login', as
   })
   show('employees', 'edit', eid)
   await screen.findByDisplayValue(person.full_name)
-  await screen.findByRole('option', { name: finance.name + ' · Inativo · vínculo histórico' })
+  await screen.findByRole('option', { name: finance.name })
+  expect(screen.getByLabelText('Setor')).toHaveAccessibleDescription('Inativo · vínculo histórico')
   click('Salvar cadastro')
   await screen.findByText('Altere um campo antes de salvar.')
   input('Nome completo', 'Maria Lima')
@@ -304,9 +305,8 @@ test('consulta e edição preservam o setor anterior e não alteram o login', as
   )
   show('employees', 'detail', eid)
   await screen.findByRole('heading', { name: person.full_name })
-  expect(screen.getByLabelText('Setor')).toHaveValue(
-    finance.name + ' · Inativo · vínculo histórico',
-  )
+  expect(screen.getByLabelText('Setor')).toHaveValue(finance.name)
+  expect(screen.getByLabelText('Setor')).toHaveAccessibleDescription('Inativo · vínculo histórico')
   expect(screen.queryByRole('link', { name: 'Editar colaborador' })).toBeNull()
   cleanup()
   api(rh)

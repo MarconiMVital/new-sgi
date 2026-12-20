@@ -293,11 +293,8 @@ export function EmployeeForm({
             <ReferenceField
               context={context}
               schema={departments}
-              selected={
-                historical && department
-                  ? { ...department, name: department.name + ' · Inativo · vínculo histórico' }
-                  : department
-              }
+              selected={department}
+              description={historical ? 'Inativo · vínculo histórico' : undefined}
               onSelect={(option) => {
                 setDepartment(option)
                 const field = formRef.current?.elements.namedItem('corporate_email')

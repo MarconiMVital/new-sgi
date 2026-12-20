@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
@@ -107,14 +107,23 @@ export function DirectoryScreen({ initial, page, logout, logoutFailed, permissio
     />
   )
 }
-function Properties({ values }: { values: [string, string][] }) {
+function Properties({ values }: { values: [string, string, string?][] }) {
+  const prefix = useId()
   return (
     <div className="platform-fields">
-      {values.map(([label, value]) => (
-        <label key={label} className="directory-property">
-          <span>{label}</span>
-          <input readOnly value={value} />
-        </label>
+      {values.map(([label, value, note], index) => (
+        <div key={label} className="directory-property">
+          <label htmlFor={prefix + index}>
+            <span>{label}</span>
+          </label>
+          <input
+            id={prefix + index}
+            readOnly
+            value={value}
+            aria-describedby={note ? prefix + index + '-note' : undefined}
+          />
+          {note && <p id={prefix + index + '-note'}>{note}</p>}
+        </div>
       ))}
     </div>
   )
@@ -157,9 +166,8 @@ function EmployeeDetail({ item, write }: { item: Employee; write: boolean }) {
             ['Unidade', item.unit_name],
             [
               'Setor',
-              item.department_active === false
-                ? item.department_name + ' · Inativo · vínculo histórico'
-                : (item.department_name ?? 'Não informado'),
+              item.department_name ?? 'Não informado',
+              item.department_active === false ? 'Inativo · vínculo histórico' : undefined,
             ],
             ['Acesso ao SGI', accountLabels[item.account_state]],
             ['E-mail corporativo', item.corporate_email ?? 'Não informado'],
