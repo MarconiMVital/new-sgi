@@ -4,4 +4,10 @@ url = "https://mcp.supabase.com/mcp?project_ref=voiwimgnyneiakdcksot&features=da
 [mcp_servers.brevo_sgi]
 url = "https://mcp.brevo.com/v1/brevo/mcp"
 http_headers_helper = 'node "$(git rev-parse --show-toplevel)/scripts/brevo-mcp-headers.ts"'
-enabled_tools = ["get_account", "get_senders", "get_smtp_templates", "get_smtp_template", "create_smtp_template"]
+enabled_tools = [
+  "accounts_get_account",
+  "senders_get_senders",
+  "templates_get_smtp_templates",
+  "templates_get_smtp_template",
+  "templates_create_smtp_template",
+]
