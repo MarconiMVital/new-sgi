@@ -24,6 +24,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+O [registro de validação de F06](./docs/empresas.md) reúne os testes do emulador, a comparação visual e o percurso do primeiro Admin no `sgi-dev`, incluindo o estado da entrega pela Brevo.
+
 - [ ] [**A24**](./PRD.md#a24) · Uma empresa cadastrada com matriz e duas filiais aparece em uma única linha global. As três unidades continuam distinguíveis internamente.
 - [ ] [TRD § 8.6](./TRD.md#sgi-8-6) · Na proposta de formato, aceitar códigos alfanuméricos de três e doze posições. Recusar duas e treze posições. Ao variar apenas a caixa das letras, impedir um segundo cadastro equivalente.
 - [ ] [**A28**](./PRD.md#a28) · Criar empresa com código repetido ou editar o código de uma empresa existente falha. Alterar somente nome ou CNPJ preserva os vínculos.

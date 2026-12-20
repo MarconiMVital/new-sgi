@@ -1,21 +1,21 @@
 # SGI — Sistema de Gestão Integrada
 
-O SGI substitui o aplicativo da AGF no Bubble. Cada empresa constitui um tenant, e matriz e filiais são unidades desse mesmo tenant. A versão atual implementa primeiro acesso, login, recuperação de senha, provisionamento de contas e suspensão ou reativação de empresas. A v1 prevê logística, frota, manutenção, colaboradores, verbas individuais e rateio por projeto. O rateio já tem uma demonstração com dados sintéticos em `/demo/reports`.
+O SGI substitui o aplicativo da AGF no Bubble. Cada empresa constitui um tenant, e matriz e filiais são unidades desse mesmo tenant. Pela administração global, o Superadmin cadastra a empresa, configura sua matriz e seu primeiro Admin, consulta o consumo agregado e suspende ou reativa o acesso. O titular ativa a conta e entra no workspace da empresa com senha e OTP. A v1 prevê logística, frota, manutenção, colaboradores, verbas individuais e rateio por projeto. O rateio já tem uma demonstração com dados sintéticos em `/demo/reports`.
 
 ## Arquitetura
 
-| Camada | Responsabilidade | Código |
-| --- | --- | --- |
-| Web e API | Next.js 16 App Router, React 19 e TypeScript estrito sobre Node.js 24. As páginas protegidas resolvem a sessão no servidor. Os Route Handlers em `/api/v1` validam entradas com Zod e exigem a origem exata nas mutações. | [Aplicação](./app) · [API](./app/api/v1) |
-| Interface | Componentes em Tailwind CSS 4 e shadcn/ui compartilham 67 tokens e oito estilos tipográficos. DM Sans e IBM Plex Mono são servidas pela aplicação. | [Componentes](./components) · [Tokens](./app/tokens.css) |
-| Persistência | PostgreSQL 17 mantém as tabelas operacionais no schema privado `sgi`. Políticas de acesso por linha (RLS), privilégios restritos e chaves estrangeiras compostas por empresa protegem os vínculos entre registros. | [Migrations](./supabase/migrations) · [Testes SQL](./supabase/tests) |
-| Processamento assíncrono | A fila guarda IDs. O Cron aciona a Edge Function `auth-code` para processar pedidos de acesso. No ensaio de rateio, funções Deno independentes geram PDF e XLSX da mesma versão dos dados, com valores em centavos inteiros. | [Edge Functions](./supabase/functions) · [Ensaio de relatórios](./docs/relatorios.md) |
+| Camada                   | Responsabilidade                                                                                                                                                                                                                                                                               | Código                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Web e API                | Next.js 16 App Router, React 19 e TypeScript estrito sobre Node.js 24. As páginas protegidas resolvem a sessão no servidor. Os Route Handlers em `/api/v1` validam entradas com Zod e exigem a origem exata nas mutações.                                                                      | [Aplicação](./app) · [API](./app/api/v1)                                              |
+| Interface                | Componentes em Tailwind CSS 4 e shadcn/ui compartilham 67 tokens e oito estilos tipográficos. DM Sans e IBM Plex Mono são servidas pela aplicação.                                                                                                                                             | [Componentes](./components) · [Tokens](./app/tokens.css)                              |
+| Persistência             | PostgreSQL 17 mantém as tabelas operacionais no schema privado `sgi`. Políticas de acesso por linha (RLS), privilégios restritos e chaves estrangeiras compostas por empresa protegem os vínculos entre registros.                                                                             | [Migrations](./supabase/migrations) · [Testes SQL](./supabase/tests)                  |
+| Processamento assíncrono | A fila guarda IDs. O Cron aciona `auth-code` para os pedidos de acesso e `platform-notifications` para instruções de primeiro acesso e alertas de armazenamento. No ensaio de rateio, funções Deno independentes geram PDF e XLSX da mesma versão dos dados, com valores em centavos inteiros. | [Edge Functions](./supabase/functions) · [Ensaio de relatórios](./docs/relatorios.md) |
 
 ### Identidade e isolamento
 
 Uma identidade do Supabase Auth pode ter vínculos em várias empresas. A sessão do SGI fixa a empresa escolhida no login. A administração da plataforma tem sessão própria, e os acessos administrativos exigem um código adicional por e-mail.
 
-O navegador recebe um cookie opaco `HttpOnly`, `Secure` e `SameSite=Lax`. Os tokens do provedor ficam cifrados no servidor. A cada leitura de sessão, o servidor confirma a identidade e a sessão no provedor e revalida o vínculo no banco. Uma reserva temporária no PostgreSQL serializa o acesso concorrente aos tokens durante a renovação. Suspender a empresa invalida suas sessões. [Implementação](./lib/auth) · [Contratos de autenticação](./docs/autenticacao.md)
+O navegador recebe um cookie opaco `HttpOnly`, `Secure` e `SameSite=Lax`. Os tokens do provedor ficam cifrados no servidor. A cada leitura de sessão, o servidor confirma a identidade e a sessão no provedor e revalida o vínculo no banco. Uma reserva temporária no PostgreSQL serializa o acesso concorrente aos tokens durante a renovação. Suspender a empresa invalida suas sessões. [Implementação](./lib/auth) · [Contratos de autenticação](./docs/autenticacao.md) · [Cadastro global e primeiro Admin](./docs/empresas.md)
 
 ## Desenvolvimento local
 
