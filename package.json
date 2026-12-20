@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3107",
+    "dev:sgi-dev": "SGI_ENV=development NODE_EXTRA_CA_CERTS=supabase/.temp/sgi-dev-root.crt node --env-file=.env.sgi-dev.local --env-file=.env.sgi-dev.runtime.local \"$npm_execpath\" run dev",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3107",
     "lint": "eslint . --max-warnings 0",
