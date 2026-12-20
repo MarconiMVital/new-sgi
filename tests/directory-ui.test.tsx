@@ -1,0 +1,537 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { DirectoryScreen, DirectoryWorkspace } from '@/components/directory/workspace'
+import { openDirectory, type DirectoryPage } from '@/components/directory/page'
+import Page from '@/app/workspace/[...path]/page'
+import { pageSession } from '@/lib/auth/page'
+import type { DirectoryAccess } from '@/lib/directory/contracts'
+import { UnitForm, EmployeeForm } from '@/components/directory/forms'
+import { CommandFeedback } from '@/components/directory/fields'
+
+vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => {
+    throw Error(url)
+  },
+  notFound: () => {
+    throw Error('404')
+  },
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: React.ComponentProps<'a'>) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}))
+const uid = '661933ff-eb3b-48c3-8f57-6731063fa139',
+  did = '623e6711-eec3-475b-9e84-3293b63f4237',
+  eid = '79ac1691-2169-448c-b574-95b73109df2a'
+const scope = {
+  context: '01a3d636-49cf-4dc1-8cc5-c08766cb7599',
+  company_name: 'Matriz de teste',
+  employee_name: 'Maria Silva',
+  unit_id: uid,
+  org_id: uid,
+  role: 'member' as const,
+}
+const admin = { admin: true, employee_read: true, employee_write: true },
+  rh = { ...admin, admin: false },
+  member = { admin: false, employee_read: false, employee_write: false }
+const city = { code: '3550308', name: 'São Paulo', uf: 'SP' }
+const unit = { id: uid, revision: 3, name: 'Unidade Sul', kind: 'branch' as const, city }
+const finance = { id: did, name: 'Financeiro', is_finance: true }
+const person = {
+  id: eid,
+  full_name: 'Maria Silva',
+  revision: 2,
+  unit_id: uid,
+  unit_name: unit.name,
+  department_id: did,
+  department_name: finance.name,
+  department_is_finance: true,
+  corporate_email: 'maria@sgi.example',
+  account_state: 'none' as const,
+}
+const ok = (data: unknown, next_cursor: string | null = null) =>
+  Response.json({ data, error: null, meta: { next_cursor } })
+const fail = (code: string) => Response.json({ error: { code } }, { status: 409 })
+function api(
+  access: DirectoryAccess = admin,
+  respond?: (path: string, req: RequestInit) => Response | undefined,
+) {
+  const mock = vi.fn((url: string, req: RequestInit) => {
+    const path = url.replace('/api/v1/', '')
+    const custom = respond?.(path, req)
+    if (custom) return Promise.resolve(custom)
+    if (req.method) return Promise.resolve(ok({ id: uid, revision: 2 }))
+    if (path === 'directory/access') return Promise.resolve(ok(access))
+    if (path.startsWith('selectors/departments')) return Promise.resolve(ok([finance]))
+    if (path.startsWith('selectors/units'))
+      return Promise.resolve(ok([{ id: uid, name: unit.name }]))
+    if (path.startsWith('selectors/municipalities')) return Promise.resolve(ok([city]))
+    if (path.startsWith('units/')) return Promise.resolve(ok(unit))
+    if (path.startsWith('employees/')) return Promise.resolve(ok(person))
+    return Promise.resolve(
+      ok(path.startsWith('units') ? [unit] : path.startsWith('employees') ? [person] : []),
+    )
+  })
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+function show(area: DirectoryPage['area'], mode: DirectoryPage['mode'] = 'list', id?: string) {
+  const logout = vi.fn()
+  render(
+    <DirectoryScreen
+      initial={scope}
+      page={{ area, mode, id }}
+      logout={logout}
+      logoutFailed={false}
+    />,
+  )
+  return logout
+}
+const button = (n: string) => screen.getByRole('button', { name: n })
+const click = (n: string) => fireEvent.click(button(n))
+const input = (n: string, v: string) =>
+  fireEvent.change(screen.getByLabelText(n, { exact: true }), { target: { value: v } })
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  window.history.replaceState(null, '', '/workspace')
+})
+
+test('URLs internas exigem sessão e reconhecem somente os destinos do cadastro', async () => {
+  vi.mocked(pageSession).mockResolvedValue(scope)
+  for (const [path, mode] of [
+    [[], 'list'],
+    [['units', 'new'], 'new'],
+    [['employees', eid], 'detail'],
+    [['units', uid, 'edit'], 'edit'],
+  ] as const)
+    expect((await Page({ params: Promise.resolve({ path: [...path] }) })).props.page.mode).toBe(
+      mode,
+    )
+  for (const path of [
+    ['other'],
+    ['units', 'x'],
+    ['units', 'new', 'edit'],
+    ['departments', did],
+    ['units', uid, 'bad'],
+    ['units', uid, 'edit', 'more'],
+  ])
+    await expect(openDirectory(path)).rejects.toThrow('404')
+  vi.mocked(pageSession).mockResolvedValue(null)
+  await expect(openDirectory([])).rejects.toThrow('/login')
+  vi.mocked(pageSession).mockResolvedValue('unavailable')
+  expect((await openDirectory([])).type.name).toBe('AccessUnavailable')
+  expect(
+    DirectoryWorkspace({
+      initial: scope,
+      page: { area: 'home', mode: 'list' },
+    }).props.renderContent(vi.fn(), true).props.logoutFailed,
+  ).toBe(true)
+})
+
+test('workspace preserva o membro sem concessões e restringe a navegação de RH', async () => {
+  api(member)
+  const logout = show('home')
+  await screen.findByRole('heading', { name: 'Minha área' })
+  click('Sair')
+  expect(logout).toHaveBeenCalled()
+  cleanup()
+  api({ ...member, employee_write: true })
+  show('home')
+  await screen.findByRole('heading', { name: 'Painel de RH' })
+  expect(screen.getAllByRole('link', { name: 'Cadastrar colaborador' })[0]).toHaveAttribute(
+    'href',
+    '/workspace/employees/new',
+  )
+  expect(screen.queryByRole('link', { name: 'Unidades' })).toBeNull()
+  cleanup()
+  api(rh)
+  show('units', 'new')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Você não tem acesso')
+  cleanup()
+  api({ ...rh, employee_write: false })
+  show('employees', 'new')
+  await screen.findByRole('alert')
+  cleanup()
+  api(admin)
+  show('home')
+  await screen.findByRole('heading', { name: 'Administração da empresa' })
+  expect(screen.getAllByText('Setores').length).toBeGreaterThan(0)
+})
+
+test('lista vinculada ao filtro e cursor contempla vazio, falha e retorno ao início', async () => {
+  let failing = true
+  api(admin, (path) => {
+    if (path === 'units') return ok([unit], '2')
+    if (path === 'units?cursor=2') return ok([])
+    if (path === 'units?q=nome') {
+      if (failing) {
+        failing = false
+        return fail('FEATURE_DISABLED')
+      }
+      return ok([])
+    }
+  })
+  show('units')
+  expect(await screen.findByRole('link', { name: unit.name })).toHaveAttribute(
+    'href',
+    '/workspace/units/' + uid,
+  )
+  click('Próxima página')
+  await screen.findByText('Nenhum registro disponível.')
+  click('Primeira página')
+  await screen.findByRole('link', { name: unit.name })
+  input('Buscar por nome', 'nome')
+  click('Buscar')
+  await screen.findByRole('alert')
+  click('Tentar novamente')
+  await screen.findByText('Nenhum resultado para esta busca.')
+  click('Limpar filtro')
+  await screen.findByRole('link', { name: unit.name })
+})
+test('filial só grava com município escolhido e revisão vigente; criação retorna sucesso', async () => {
+  const f = api()
+  show('units', 'new')
+  await screen.findByLabelText('Nome')
+  click('Salvar unidade')
+  expect(screen.getByLabelText('Nome')).toHaveFocus()
+  input('Nome', 'Sede Sul')
+  click('Salvar unidade')
+  expect(screen.getByLabelText('Catálogo de municípios')).toHaveFocus()
+  input('Catálogo de municípios', 'São')
+  await screen.findByRole('option')
+  fireEvent.keyDown(screen.getByLabelText('Catálogo de municípios'), { key: 'ArrowDown' })
+  fireEvent.keyDown(screen.getByLabelText('Catálogo de municípios'), { key: 'Enter' })
+  click('Salvar unidade')
+  await screen.findByRole('heading', { name: 'Unidade salva' })
+  const write = f.mock.calls.find((c) => c[1].method === 'POST')
+  expect(JSON.parse(String(write?.[1].body))).toEqual({
+    name: 'Sede Sul',
+    city: city.code,
+    kind: 'branch',
+  })
+  expect(screen.getByRole('link', { name: 'Ver unidades' })).toHaveAttribute(
+    'href',
+    '/workspace/units',
+  )
+})
+test('edição de filial busca município inicial, identifica conflito e preserva o rascunho', async () => {
+  let conflict = true
+  const f = api(admin, (_, req) => {
+    if (req.method === 'PATCH' && conflict) {
+      conflict = false
+      return fail('STALE_REVISION')
+    }
+  })
+  show('units', 'edit', uid)
+  await screen.findByDisplayValue('São Paulo / SP')
+  click('Salvar unidade')
+  await screen.findByText('Altere um campo antes de salvar.')
+  input('Nome', 'Nome corrigido')
+  click('Salvar unidade')
+  await screen.findByRole('button', { name: 'Reabrir cadastro' })
+  click('Salvar unidade')
+  await screen.findByRole('heading', { name: 'Unidade salva' })
+  const edits = f.mock.calls.filter((c) => c[1].method === 'PATCH')
+  expect(JSON.parse(String(edits[0]?.[1].body))).toEqual({ revision: 3, name: 'Nome corrigido' })
+  expect(new Headers(edits[0]?.[1].headers).get('Idempotency-Key')).toBe(
+    new Headers(edits[1]?.[1].headers).get('Idempotency-Key'),
+  )
+})
+
+test.each([true, false])(
+  'mesmas validações cadastrais e recebimento de sucesso (Admin=%s)',
+  async (isAdmin) => {
+    const f = api(isAdmin ? admin : rh)
+    show('employees', 'new')
+    await screen.findByRole('option', { name: finance.name })
+    const save = isAdmin ? 'Salvar colaborador' : 'Salvar cadastro'
+    click(save)
+    expect(screen.getByLabelText('Nome completo')).toHaveFocus()
+    input('Nome completo', 'Maria Silva')
+    input('Unidade', uid)
+    input('Setor', did)
+    click(save)
+    expect(screen.getByLabelText('E-mail corporativo')).toHaveFocus()
+    input('E-mail corporativo', 'errado')
+    click(save)
+    expect(screen.getByLabelText('E-mail corporativo')).toHaveAccessibleDescription(
+      'Informe um e-mail corporativo válido.',
+    )
+    input('E-mail corporativo', 'maria@sgi.example')
+    click(save)
+    await screen.findByRole('heading', { name: 'Colaborador cadastrado' })
+    expect(
+      screen.getByRole('link', { name: isAdmin ? 'Concluir sem conta' : 'Ver colaboradores' }),
+    ).toHaveAttribute('href', '/workspace/employees')
+    expect(f.mock.calls.filter((c) => c[1].method === 'POST').map((c) => c[0])).toEqual([
+      '/api/v1/employees',
+    ])
+  },
+)
+test('consulta e edição preservam o setor anterior e não alteram o login', async () => {
+  const f = api(rh, (path) => (path.startsWith('selectors/departments') ? ok([]) : undefined))
+  show('employees', 'edit', eid)
+  await screen.findByDisplayValue(person.full_name)
+  await screen.findByRole('option', { name: finance.name })
+  click('Salvar cadastro')
+  await screen.findByText('Altere um campo antes de salvar.')
+  input('Nome completo', 'Maria Lima')
+  click('Salvar cadastro')
+  await screen.findByRole('heading', { name: 'Cadastro atualizado' })
+  expect(JSON.parse(String(f.mock.calls.find((c) => c[1].method === 'PATCH')?.[1].body))).toEqual({
+    revision: 2,
+    full_name: 'Maria Lima',
+  })
+  cleanup()
+  api({ ...rh, employee_write: false })
+  show('employees', 'detail', eid)
+  await screen.findByRole('heading', { name: person.full_name })
+  expect(screen.queryByRole('link', { name: 'Editar colaborador' })).toBeNull()
+  cleanup()
+  api(rh)
+  show('employees')
+  await screen.findByRole('link', { name: person.full_name })
+  expect(screen.getByRole('link', { name: 'Cadastrar colaborador' })).toBeInTheDocument()
+})
+
+test('só filial apresenta edição; dados legados não inventam município', async () => {
+  api()
+  show('units', 'detail', uid)
+  await screen.findByRole('link', { name: 'Editar filial' })
+  cleanup()
+  api(admin, (path) =>
+    path === 'units/' + uid ? ok({ ...unit, kind: 'headquarters', city: null }) : undefined,
+  )
+  show('units', 'detail', uid)
+  await screen.findByDisplayValue('Não informado')
+  expect(screen.queryByRole('link', { name: 'Editar filial' })).toBeNull()
+  cleanup()
+  show('units', 'edit', uid)
+  await screen.findByText('Apenas filiais podem ser editadas nesta tela.')
+})
+test('seletores paginam e erro do servidor conserva formulário recuperável', async () => {
+  let down = true
+  api(admin, (p) => {
+    if (p.startsWith('selectors/units') && !p.includes('cursor'))
+      return ok([{ id: uid, name: unit.name }], 'mais')
+    if (p.startsWith('selectors/units') && down) {
+      down = false
+      return fail('ACTION_FORBIDDEN')
+    }
+    if (p.startsWith('selectors/units')) return ok([])
+  })
+  render(<EmployeeForm context={scope.context} admin={false} onSaved={vi.fn()} />)
+  await screen.findByRole('option', { name: unit.name })
+  input('Unidade', uid)
+  click('Mais opções de unidade')
+  await screen.findByRole('alert')
+  click('Tentar novamente')
+  await screen.findByRole('button', { name: 'Primeiras opções de unidade' })
+  expect(screen.getByLabelText('Unidade')).toHaveValue(uid)
+  click('Primeiras opções de unidade')
+  await screen.findByRole('button', { name: 'Mais opções de unidade' })
+  cleanup()
+  const done = vi.fn()
+  render(<UnitForm context={scope.context} company="Empresa" item={unit} onSaved={done} />)
+  input('Nome', 'Nova filial')
+  click('Salvar unidade')
+  await waitFor(() => expect(done).toHaveBeenCalled())
+  cleanup()
+  render(<CommandFeedback issue={{ message: 'Não permitido' }} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Não permitido')
+})
+
+test('RH apenas com escrita corrige os dados que acabou de salvar usando a revisão do recibo', async () => {
+  const f = api({ ...member, employee_write: true })
+  show('employees', 'new')
+  await screen.findByRole('option', { name: finance.name })
+  input('Nome completo', 'Ana Lima')
+  input('Unidade', uid)
+  input('Setor', did)
+  input('E-mail corporativo', 'ana@sgi.example')
+  click('Salvar cadastro')
+  await screen.findByRole('button', { name: 'Corrigir cadastro' })
+  click('Corrigir cadastro')
+  expect(await screen.findByDisplayValue('Ana Lima')).toBeInTheDocument()
+  input('Nome completo', 'Ana Silva')
+  click('Salvar cadastro')
+  await screen.findByRole('heading', { name: 'Cadastro atualizado' })
+  expect(JSON.parse(String(f.mock.calls.find((c) => c[1].method === 'PATCH')?.[1].body))).toEqual({
+    revision: 2,
+    full_name: 'Ana Silva',
+  })
+  cleanup()
+  show('employees', 'edit', uid)
+  await screen.findByText(/A edição exige a revisão/)
+  expect(
+    f.mock.calls.filter(
+      ([path, options]) => path.startsWith('/api/v1/employees') && !options.method,
+    ),
+  ).toHaveLength(0)
+})
+
+test('o retorno do detalhe conserva busca, página e posição no resultado', async () => {
+  api()
+  window.history.replaceState(null, '', '/workspace/units/' + uid + '?q=Unidade&cursor=segunda')
+  show('units', 'detail', uid)
+  const back = await screen.findByRole('link', { name: 'Ver unidades' })
+  const path = '/workspace/units?q=Unidade&cursor=segunda#entry-' + uid
+  expect(back).toHaveAttribute('href', path)
+  cleanup()
+  window.history.replaceState(null, '', path)
+  show('units')
+  const row = await screen.findByRole('link', { name: unit.name })
+  expect(row).toHaveFocus()
+  expect(row).toHaveAttribute('href', '/workspace/units/' + uid + '?q=Unidade&cursor=segunda')
+})
+
+test('a recusa de setor desativado durante a edição foca o seletor e conserva o nome', async () => {
+  api(rh, (_path, req) =>
+    req.method === 'PATCH'
+      ? Response.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              fields: [{ path: 'department_id', code: 'invalid_value' }],
+            },
+          },
+          { status: 422 },
+        )
+      : undefined,
+  )
+  show('employees', 'edit', eid)
+  await screen.findByDisplayValue(person.full_name)
+  input('Nome completo', 'Nome preservado')
+  click('Salvar cadastro')
+  await screen.findByText('Selecione um setor ativo da empresa.')
+  expect(screen.getByLabelText('Setor')).toHaveFocus()
+  expect(screen.getByDisplayValue('Nome preservado')).toBeInTheDocument()
+})
+
+test('setor protegido mantém ação desabilitada com o motivo e somente Admin pode desativar um setor comum', async () => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
+  let active = true,
+    conflict = true
+  const mock = api(admin, (path, req) => {
+    if (path.startsWith('departments?') || path === 'departments')
+      return ok([
+        { ...finance, is_active: true, revision: 1 },
+        { id: uid, name: 'Projetos', is_finance: false, is_active: active, revision: 2 },
+        { id: eid, name: 'Legado', is_finance: false, is_active: false, revision: 2 },
+      ])
+    if (path.includes('/deactivations') && req.method === 'POST') {
+      if (conflict) {
+        conflict = false
+        return fail('STALE_REVISION')
+      }
+      active = false
+      return ok({ id: uid, revision: 3 })
+    }
+  })
+  window.history.replaceState(null, '', '/workspace/departments?q=Setor&cursor=segunda')
+  show('departments')
+  const protectedRow = await screen.findByRole('row', { name: /Financeiro/ })
+  const protectedAction = within(protectedRow).getByRole('button', { name: 'Desativar' })
+  expect(protectedAction).toBeDisabled()
+  expect(protectedAction).toHaveAccessibleDescription(
+    'O Financeiro é um setor protegido da empresa.',
+  )
+  const trigger = within(screen.getByRole('row', { name: /Projetos/ })).getByRole('button', {
+    name: 'Desativar',
+  })
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole('dialog', { name: 'Desativar setor?' })
+  expect(button('Cancelar')).toHaveFocus()
+  fireEvent(dialog, new Event('cancel', { cancelable: true }))
+  expect(trigger).toHaveFocus()
+  fireEvent.click(trigger)
+  click('Cancelar')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(trigger)
+  click('Desativar setor')
+  await screen.findByRole('button', { name: 'Reabrir cadastro' })
+  click('Desativar setor')
+  expect(await screen.findByText('Setor desativado.')).toHaveFocus()
+  expect(screen.getByLabelText('Buscar por nome')).toHaveValue('Setor')
+  expect(window.location.search).toBe('?q=Setor&cursor=segunda')
+  const row = await screen.findByRole('row', { name: /Projetos/ })
+  expect(row).toHaveTextContent('Inativo')
+  const writes = mock.mock.calls.filter(([, request]) => request.method === 'POST')
+  expect(JSON.parse(String(writes[0]?.[1].body))).toEqual({ revision: 2 })
+  cleanup()
+  api(rh)
+  show('departments')
+  await screen.findByText('Você não tem acesso a esta ação.')
+})
+test('criação de setor só envia o nome e permite retomar após erro de validação', async () => {
+  let accepted = false
+  const mock = api(admin, (_path, req) => {
+    if (req.method === 'POST' && !accepted) {
+      accepted = true
+      return Response.json(
+        { error: { code: 'VALIDATION_FAILED', fields: [{ path: 'name', code: 'invalid_value' }] } },
+        { status: 422 },
+      )
+    }
+  })
+  show('departments', 'new')
+  await screen.findByRole('heading', { name: 'Novo setor' })
+  click('Salvar setor')
+  expect(screen.getByLabelText('Nome')).toHaveFocus()
+  input('Nome', 'Projetos')
+  click('Salvar setor')
+  expect(await screen.findByText('Confira o nome informado.')).toBeInTheDocument()
+  click('Salvar setor')
+  await screen.findByRole('heading', { name: 'Setor cadastrado' })
+  expect(screen.getByRole('link', { name: 'Ver setores' })).toHaveAttribute(
+    'href',
+    '/workspace/departments',
+  )
+  const sent = mock.mock.calls.find(([, request]) => request.method === 'POST')
+  expect(JSON.parse(String(sent?.[1].body))).toEqual({ name: 'Projetos' })
+})
+
+test('busca global de referências conserva seleção e percorre resultados com teclado', async () => {
+  const other = { id: eid, name: 'Unidade Norte' }
+  const f = api(rh, (p) =>
+    p.startsWith('selectors/units') && p.includes('q=Nor') ? ok([other]) : undefined,
+  )
+  render(<EmployeeForm context={scope.context} admin={false} onSaved={vi.fn()} />)
+  await screen.findByRole('option', { name: unit.name })
+  input('Unidade', uid)
+  click('Buscar unidade')
+  const search = screen.getByLabelText('Buscar unidade por nome')
+  expect(search).toHaveFocus()
+  fireEvent.change(search, { target: { value: 'Nor' } })
+  await screen.findByRole('option', { name: other.name })
+  expect(screen.getByLabelText('Unidade')).toHaveValue(uid)
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  expect(screen.getByLabelText('Unidade')).toHaveFocus()
+  input('Unidade', other.id)
+  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(button('Buscar unidade')).toHaveFocus()
+  expect(screen.getByLabelText('Unidade')).toHaveValue(other.id)
+  expect(f.mock.calls.some(([path]) => path.includes('q=Nor'))).toBe(true)
+})

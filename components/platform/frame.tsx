@@ -15,6 +15,7 @@ export function Frame({
   children,
   logout,
   logoutFailed,
+  tenant,
 }: {
   title: string
   description?: string
@@ -23,6 +24,7 @@ export function Frame({
   children: ReactNode
   logout: () => void
   logoutFailed: boolean
+  tenant?: { company: string; person: string; role: string; section: string; navigation: ReactNode }
 }) {
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null),
@@ -45,15 +47,17 @@ export function Frame({
     <>
       <Brand />
       <div className="platform-nav-info">
-        <p className="auth-kicker">Administração global</p>
-        <strong>SGI Plataforma</strong>
+        <p className="auth-kicker">{tenant ? 'Espaço da empresa' : 'Administração global'}</p>
+        <strong>{tenant?.company ?? 'SGI Plataforma'}</strong>
       </div>
       <nav aria-label="Navegação principal">
         <p className="auth-kicker">Navegação</p>
-        <Link className="platform-current" aria-current="page" href={companiesPath}>
-          <Image alt="" src="/auth/layers.svg" width={22} height={22} />
-          Empresas
-        </Link>
+        {tenant?.navigation ?? (
+          <Link className="platform-current" aria-current="page" href={companiesPath}>
+            <Image alt="" src="/auth/layers.svg" width={22} height={22} />
+            Empresas
+          </Link>
+        )}
       </nav>
       <Button className="platform-logout" variant="ghost" onClick={logout}>
         <Image src="/platform/log-out.svg" alt="" width={22} height={22} /> Sair
@@ -73,7 +77,9 @@ export function Frame({
                 </Link>
               </Button>
               <Brand />
-              <span className="platform-context">Administração global</span>
+              <span className="platform-context">
+                {tenant ? 'Administração da empresa' : 'Administração global'}
+              </span>
             </>
           ) : (
             <>
@@ -88,14 +94,33 @@ export function Frame({
                 <Image src="/platform/menu.svg" alt="" width={22} height={22} />
               </button>
               <span className="platform-mobile-name">SGI</span>
-              <span className="platform-breadcrumb">SGI / Administração global</span>
+              <span className="platform-breadcrumb">
+                {tenant?.company ?? 'SGI / Administração global'}
+              </span>
             </>
           )}
           <span className="platform-user">
             <span aria-hidden="true">
-              <UserRound size={18} />
+              {tenant?.person ? (
+                tenant.person
+                  .trim()
+                  .split(/\s+/)
+                  .filter((_, i, a) => i === 0 || i === a.length - 1)
+                  .map((n) => n[0])
+                  .join('')
+                  .toUpperCase()
+              ) : (
+                <UserRound size={18} />
+              )}
             </span>
-            Superadmin
+            {tenant ? (
+              <b className="directory-person">
+                <span>{tenant.person}</span>
+                <small>{tenant.role}</small>
+              </b>
+            ) : (
+              'Superadmin'
+            )}
           </span>
         </div>
       </header>
@@ -117,7 +142,7 @@ export function Frame({
       )}
       <main className="platform-main">
         <div className="access-heading">
-          <p className="auth-kicker">Administração global</p>
+          <p className="auth-kicker">{tenant?.section ?? 'Administração global'}</p>
           <h1>{title}</h1>
           {description && <p>{description}</p>}
         </div>

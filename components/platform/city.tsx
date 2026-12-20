@@ -8,15 +8,20 @@ export function CityField({
   context,
   onSelect,
   error,
+  initial,
+  directory = false,
 }: {
   context: string
   onSelect: (city: City | null) => void
+  initial?: City | null
+  directory?: boolean
   error?: string
 }) {
-  const [text, setText] = useState(''),
+  const [text, setText] = useState(initial ? initial.name + ' / ' + initial.uf : ''),
     [open, setOpen] = useState(false)
   const [query, setQuery] = useState(''),
     [active, setActive] = useState(-1)
+  const previous = useRef(initial ?? null)
   const id = useId(),
     input = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -25,11 +30,16 @@ export function CityField({
   }, [text])
   const found = useRead(
     context,
-    open && query ? 'municipalities?q=' + encodeURIComponent(query) : null,
+    open && query
+      ? (directory ? 'selectors/municipalities?q=' : 'municipalities?q=') +
+          encodeURIComponent(query)
+      : null,
     choices,
+    directory,
   )
   const items = query === text.trim() ? found.data : undefined
   function choose(c: City) {
+    previous.current = c
     setText(c.name + ' / ' + c.uf)
     onSelect(c)
     setOpen(false)
@@ -42,7 +52,7 @@ export function CityField({
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }}
     >
-      <label htmlFor={id}>Município / UF · IBGE</label>
+      <label htmlFor={id}>{directory ? 'Catálogo de municípios' : 'Município / UF · IBGE'}</label>
       <input
         id={id}
         name="city"
@@ -64,6 +74,7 @@ export function CityField({
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
+            if (open && previous.current) choose(previous.current)
             e.preventDefault()
             setOpen(false)
           }

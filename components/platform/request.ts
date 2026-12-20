@@ -21,8 +21,10 @@ export class PlatformError extends Error {
   constructor(
     readonly code: string,
     readonly fields: ModuleIssueField[] = [],
+    message = errors[code],
+    readonly invalidFields: string[] = [],
   ) {
-    super(errors[code] ?? 'Não foi possível concluir agora. Tente novamente.')
+    super(message ?? 'Não foi possível concluir agora. Tente novamente.')
   }
 }
 export async function request<T>(
@@ -33,13 +35,14 @@ export async function request<T>(
     method?: 'POST' | 'PATCH' | 'PUT'
     body?: object
     key?: string
+    directory?: boolean
     signal?: AbortSignal
   },
 ) {
   const headers = new Headers({ 'x-sgi-context': context })
   if (options?.body) headers.set('Content-Type', 'application/json')
   if (options?.key) headers.set('Idempotency-Key', options.key)
-  const response = await fetch('/api/v1/platform/' + path, {
+  const response = await fetch((options?.directory ? '/api/v1/' : '/api/v1/platform/') + path, {
     method: options?.method,
     body: options?.body && JSON.stringify(options.body),
     headers,
@@ -53,7 +56,37 @@ export async function request<T>(
       .safeParse(value)
     if (!failure.success) throw new PlatformError('UNAVAILABLE')
     const { code, fields } = failure.data.error
-    throw new PlatformError(code, moduleIssueFields(code, fields))
+    const directoryErrors: Record<string, string> = {
+      NOT_FOUND: 'Cadastro indisponível.',
+      STALE_REVISION: 'O cadastro mudou. Reabra os dados antes de confirmar.',
+      STATE_CONFLICT: 'A situação do cadastro mudou. Reabra os dados.',
+      PROTECTED_RESOURCE: 'Este cadastro é protegido.',
+      FEATURE_DISABLED: 'A seção está desativada para esta empresa.',
+    }
+    const invalidFields =
+      options?.directory && code === 'VALIDATION_FAILED'
+        ? z
+            .array(
+              z.object({
+                path: z.enum([
+                  'name',
+                  'city',
+                  'full_name',
+                  'unit_id',
+                  'department_id',
+                  'corporate_email',
+                ]),
+              }),
+            )
+            .safeParse(fields)
+            .data?.map((field) => field.path)
+        : undefined
+    throw new PlatformError(
+      code,
+      moduleIssueFields(code, fields),
+      options?.directory ? (directoryErrors[code] ?? errors[code]) : errors[code],
+      invalidFields,
+    )
   }
   return z
     .object({

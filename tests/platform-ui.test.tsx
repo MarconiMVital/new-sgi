@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { CompaniesScreen, type CompanyView } from '@/components/platform/shell'
 import { SetupStatus, UsageSummary, adminState } from '@/components/platform/tasks'
@@ -220,7 +220,7 @@ test.each([
   f.mockResolvedValueOnce(reply(item))
   show(view)
   await screen.findByRole('button', { name: cta })
-  expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveFocus()
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveFocus())
   f.mockResolvedValueOnce(reply(fixture))
   click(cta)
   await screen.findByRole('heading', { name: title })
