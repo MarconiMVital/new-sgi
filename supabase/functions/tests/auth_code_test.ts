@@ -10,6 +10,7 @@ interface Options {
   kind?: string
   known?: boolean
   allow?: boolean
+  syncFailed?: boolean
   claim?: boolean
   status?: number
   fail?: boolean
@@ -30,6 +31,9 @@ async function run(o: Options = {}) {
   const send: typeof fetch = async (url, init) => {
     const r = new Request(url, init), body = await r.json() as Record<string, unknown>
     requests.push({ url: r.url, body })
+    if (r.url.endsWith('sgi_sync_account_recipients') && o.syncFailed) {
+      return new Response(null, { status: 503 })
+    }
     if (r.url.endsWith('sgi_read_auth_jobs')) {
       return Response.json([{ job, message: 1, kind: o.kind ?? 'code' }])
     }
@@ -124,4 +128,18 @@ Deno.test('provisionamento concilia a identidade antes de criar e preserva a sen
   }
   const blocked = await run({ kind: 'provision', allow: false })
   check(!blocked.requests.some((r) => r.url.endsWith('/admin/users')))
+})
+
+Deno.test('o tick publica somente resumos dos destinatários e preserva o SMTP quando a projeção falha', async () => {
+  const { requests, status } = await run({ syncFailed: true })
+  check(status === 503)
+  const digest = requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
+    .recipient_digests
+  check(Array.isArray(digest) && digest.length === 1 && /^[a-f0-9]{64}$/.test(digest[0]))
+  check(requests.some((r) => r.url.endsWith('sgi_ack_auth_job')))
+  const empty = await run({ allow: false })
+  check(
+    empty.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
+      .recipient_digests === null,
+  )
 })

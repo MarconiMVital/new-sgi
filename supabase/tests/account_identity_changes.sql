@@ -45,7 +45,27 @@ begin
     perform sgi.request_identity_change(sid_a,old_id,account,body,command);
     raise exception 'Solicitação por não administrador permitida';
   exception when others then assert sqlerrm='ACTION_FORBIDDEN'; end;
-  response:=sgi.request_identity_change(admin_sid,admin,account,body,command);
+  assert not has_table_privilege('sgi_auth_broker','sgi.account_recipient_policy','select');
+  assert not has_function_privilege('sgi_auth_broker','public.sgi_sync_account_recipients(text[])','execute');
+  perform public.sgi_sync_account_recipients(array[]::text[]);
+  begin
+    perform sgi.account_delivery_command(admin_sid,admin,'change',account,body,command);
+    raise exception 'Destinatário não autorizado entrou na fila';
+  exception when others then assert sqlerrm='RECIPIENT_NOT_ALLOWED'; end;
+  assert not exists(select from sgi.account_identity_changes x where x.account_id=account);
+  perform public.sgi_sync_account_recipients(array[encode(sha256(convert_to(address,'UTF8')),'hex')]);
+  update sgi.account_recipient_policy set valid_until=now()-interval '1 second';
+  begin
+    perform sgi.account_delivery_command(admin_sid,admin,'change',account,body,command);
+    raise exception 'Política expirada permitida';
+  exception when others then assert sqlerrm='DEPENDENCY_UNAVAILABLE'; end;
+  perform public.sgi_sync_account_recipients(array[encode(sha256(convert_to(address,'UTF8')),'hex')]);
+  response:=sgi.account_delivery_command(admin_sid,admin,'change',account,body,command);
+  perform public.sgi_sync_account_recipients(null);
+  assert sgi.account_delivery_command(admin_sid,admin,'change',account,body,command)=response;
+  assert (sgi.account_detail_v2(admin_sid,admin,account)#>>'{identity_change,delivery}')='pending';
+  assert not has_function_privilege('authenticated','sgi.account_detail_v2(uuid,uuid,uuid)','execute');
+  assert not has_function_privilege('anon','sgi.account_delivery_command(uuid,uuid,text,uuid,jsonb,uuid)','execute');
   assert (response-'revision'-'state'-'target_masked')='{}'::jsonb;
   assert response->>'state'='pending_verification';
   assert sgi.request_identity_change(admin_sid,admin,account,body,command)=response;

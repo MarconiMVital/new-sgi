@@ -9,7 +9,9 @@ import {
   changeResult,
   createResult,
   provisionStatus,
-  type Account,
+  changeStatus,
+  openChange,
+  type ManagedAccount,
 } from '@/lib/accounts/contracts'
 import { employee } from '@/lib/directory/contracts'
 import { email } from '@/lib/auth/contracts'
@@ -34,6 +36,7 @@ export function LinkAccount({
   const [employeeId, setEmployeeId] = useState(preset ?? '')
   const [q, setQ] = useState('')
   const [cursor, setCursor] = useState('')
+  const [draft, setDraft] = useState({ email: '', group: '' })
   const [accepted, setAccepted] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const options = useRead(context, 'accounts/options', accountOptions, true)
@@ -78,6 +81,7 @@ export function LinkAccount({
       return
     }
     const group_id = data.get('group_id')
+    setDraft({ email: parsed.data, group: String(group_id ?? '') })
     const r = await command.send('accounts', {
       employee_id: employeeId,
       email: parsed.data,
@@ -208,6 +212,7 @@ export function LinkAccount({
           {unavailable && progress.error && <Loading error={progress.error} retry={retry} />}
           <TextField
             name="email"
+            initial={draft.email}
             label="E-mail de acesso"
             type="email"
             autoComplete="off"
@@ -216,7 +221,7 @@ export function LinkAccount({
           />
           <label className="auth-field">
             Grupo inicial
-            <select name="group_id" defaultValue="">
+            <select name="group_id" defaultValue={draft.group}>
               <option value="">Sem grupo inicial</option>
               {options.data?.groups.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -228,7 +233,9 @@ export function LinkAccount({
           {options.error && <Loading error={options.error} retry={options.retry} />}
           {failed && (
             <p role="alert" className="auth-error">
-              Não foi possível concluir o vínculo. Confira os dados antes de tentar novamente.
+              {progress.data?.state === 'cancelled'
+                ? 'Vínculo cancelado. Confira o colaborador e o destinatário antes de iniciar outra solicitação.'
+                : 'Não foi possível concluir o vínculo. Confira os dados antes de tentar novamente.'}
             </p>
           )}
           <CommandFeedback issue={command.issue} />
@@ -259,22 +266,20 @@ export function LinkAccount({
 export function ChangeLogin({
   context,
   item,
+  reload,
   onTitle,
 }: {
   context: string
-  item: Account
+  item: ManagedAccount
+  reload: () => void
   onTitle: (s: string) => void
 }) {
   const [error, setError] = useState('')
-  const [sent, setSent] = useState('')
+  const [draft, setDraft] = useState('')
   const cmd = usePlatformCommand(context, changeResult, true)
   const current = item.identity_change
-  const masked =
-    sent ||
-    (current && ['pending_password', 'pending_verification'].includes(current.state)
-      ? current.target_masked
-      : '')
-  useEffect(() => onTitle(masked ? 'Verificação solicitada' : ''), [masked, onTitle])
+  const waiting = openChange(current)
+  useEffect(() => onTitle(waiting ? 'Verificação solicitada' : ''), [waiting, onTitle])
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
@@ -285,25 +290,29 @@ export function ChangeLogin({
       return
     }
     setError('')
-    const r = await cmd.send('accounts/' + item.id + '/identity-changes', {
+    setDraft(address.data)
+    await cmd.send('accounts/' + item.id + '/identity-changes', {
       revision: item.revision,
       email: address.data,
     })
-    if (r) setSent(r.target_masked)
+    // Uma resposta perdida pode corresponder a um pedido já gravado. Consultar antes de repetir.
+    reload()
   }
   return (
     <div className="platform-grid">
       <section className="platform-card">
-        {masked ? (
+        {waiting && current ? (
           <>
             <h2>Novo endereço em verificação</h2>
             <p>
-              <span className="platform-badge">Aguardando confirmação</span>
+              <span className="platform-badge" role="status">
+                {changeStatus(current)}
+              </span>
             </p>
             <dl className="platform-fields">
               <div>
                 <dt>Destino</dt>
-                <dd>{masked}</dd>
+                <dd>{current.target_masked}</dd>
               </div>
               <div>
                 <dt>Vínculo atual</dt>
@@ -320,6 +329,16 @@ export function ChangeLogin({
         ) : (
           <>
             <h2>Solicitar alteração</h2>
+            {current && (
+              <div className="platform-notice" role="status">
+                <strong>{changeStatus(current)}</strong>
+                <p>
+                  {current.state === 'confirmed'
+                    ? 'O titular pode entrar com o novo login.'
+                    : 'O login anterior permanece válido. Confira o endereço antes de iniciar outra solicitação.'}
+                </p>
+              </div>
+            )}
             <form onSubmit={submit} className="platform-form" noValidate aria-busy={cmd.busy}>
               <TextField
                 name="account"
@@ -330,6 +349,7 @@ export function ChangeLogin({
               <TextField
                 name="email"
                 label="Novo e-mail de acesso"
+                initial={draft}
                 type="email"
                 autoComplete="off"
                 required
@@ -354,9 +374,9 @@ export function ChangeLogin({
         )}
       </section>
       <aside className="platform-card">
-        <h2>{masked ? 'Ativação' : 'O que permanece'}</h2>
+        <h2>{waiting ? 'Ativação' : 'O que permanece'}</h2>
         <p>
-          {masked
+          {waiting
             ? 'Quando a alteração for concluída, as sessões dessa conta na empresa serão encerradas e o histórico será mantido.'
             : 'O cadastro, os grupos, a autoria, o histórico e o e-mail corporativo não mudam. Os acessos em outras empresas também não são alterados.'}
         </p>

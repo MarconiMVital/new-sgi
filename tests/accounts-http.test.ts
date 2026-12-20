@@ -117,7 +117,7 @@ test('preserva o POST existente e encaminha atualização e solicitação de tro
   })
   expect(changed.status).toBe(202)
   expect((await changed.json()).data).toEqual(result)
-  expect(rows.mock.lastCall?.[0]).toContain('request_identity_change')
+  expect(rows.mock.lastCall?.[0]).toContain('account_delivery_command')
   result = { ...(result as object), challenge_id: 'privado' }
   expect(
     (
@@ -147,4 +147,31 @@ test('recusa origem, tenant de entrada, papel e referência fora do escopo', asy
   expect((await request('/' + id + '/wrong')).status).toBe(404)
   expect((await request('', 'DELETE')).status).toBe(405)
   expect((await request('', 'OPTIONS')).status).toBe(204)
+})
+
+test.each([
+  ['RECIPIENT_NOT_ALLOWED', 422],
+  ['DEPENDENCY_UNAVAILABLE', 503],
+] as const)('a recusa de entrega %s preserva a resposta administrativa', async (code, status) => {
+  rows.mockImplementation(async (sql: string) => {
+    if (sql.includes('sgi.auth_limits')) return [{ count: 1, wait: 1 }]
+    throw Error(code)
+  })
+  const r = await request('', 'POST', { employee_id: id, email: 'a+alias@sgi.example' })
+  expect(r.status).toBe(status)
+  expect((await r.json()).code).toBe(code)
+})
+test('detalhe de gestão inclui estado de verificação, entrega e impacto da vacância', async () => {
+  result = {
+    ...item,
+    is_verified: true,
+    lead_impact: false,
+    identity_change: {
+      state: 'pending_verification',
+      target_masked: 'n•••@sgi.example',
+      delivery: 'uncertain',
+    },
+  }
+  expect((await (await request('/' + id + '?view=management')).json()).data).toEqual(result)
+  expect(rows.mock.lastCall?.[0]).toContain('account_detail_v2')
 })

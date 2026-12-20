@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { reconcileChange, sendChange } from './change_login.ts'
 
@@ -68,6 +68,14 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
         if (!r.ok) throw new Error('Banco de autenticação indisponível')
         return r
       }
+      const addresses = z.array(z.email()).nonempty().safeParse([...list])
+      const digests = addresses.success
+        ? addresses.data.map((email) => createHash('sha256').update(email).digest('hex'))
+        : null
+      // Uma indisponibilidade da projeção administrativa não interrompe os códigos
+      // de autenticação já reservados, cujo destino é sempre conferido abaixo.
+      const synchronized = await rpc('sgi_sync_account_recipients', { recipient_digests: digests })
+        .then(() => true, () => false)
       const batch = jobs.parse(await (await rpc('sgi_read_auth_jobs', {})).json())
       const admin = (path: string, body: Record<string, unknown>) =>
         send(base + '/auth/v1/admin/' + path, {
@@ -145,7 +153,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
         }
         await rpc('sgi_ack_auth_job', { message })
       }))
-      return response(204)
+      return response(synchronized ? 204 : 503)
     } catch {
       return response(503)
     }

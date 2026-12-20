@@ -1,12 +1,12 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Workspace } from '@/components/auth/workspace'
 import { Frame } from '@/components/platform/frame'
 import { Loading, useRead } from '@/components/platform/data'
 import { directoryLinks } from '@/components/directory/navigation'
-import { account } from '@/lib/accounts/contracts'
+import { accountDetail, openChange } from '@/lib/accounts/contracts'
 import type { Scope } from '@/lib/auth/contracts'
 import { AccountList, AccountDetail } from './list'
 import { LinkAccount, ChangeLogin } from './forms'
@@ -42,10 +42,17 @@ export function AccountsScreen({
   const context = initial.context
   const detail = useRead(
     context,
-    admin && 'id' in page ? 'accounts/' + page.id : null,
-    account,
+    admin && 'id' in page ? 'accounts/' + page.id + '?view=management' : null,
+    accountDetail,
     true,
   )
+  const reload = detail.retry
+  const tracking = openChange(detail.data?.identity_change ?? null)
+  useEffect(() => {
+    if (!tracking) return
+    const timer = setInterval(reload, 3000)
+    return () => clearInterval(timer)
+  }, [tracking, reload])
   const [result, setResult] = useState('')
   const labels = {
     list: 'Usuários da empresa',
@@ -113,7 +120,13 @@ export function AccountsScreen({
           reload={detail.retry}
         />
       ) : (
-        <ChangeLogin context={context} item={detail.data} onTitle={setResult} />
+        <ChangeLogin
+          key={detail.data.id}
+          reload={reload}
+          context={context}
+          item={detail.data}
+          onTitle={setResult}
+        />
       )}
     </Frame>
   )

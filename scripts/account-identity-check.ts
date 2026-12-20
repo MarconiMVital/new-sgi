@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { chromium, type Browser as Chromium } from '@playwright/test'
 import { localStack } from './auth-local.ts'
 
 const preview = process.argv.includes('--preview')
@@ -184,39 +185,89 @@ async function fixtures(): Promise<Fixture> {
   return fixture
 }
 
+let chromiumApp: Chromium | undefined
 function browser() {
-  const cookies = new Map<string, string>()
+  if (!chromiumApp) throw new Error('O Chromium não foi iniciado.')
+  const context = chromiumApp.newContext({ serviceWorkers: 'block' })
+  const accessHeaders: Record<string, string> = {}
+  if (preview && process.env.VERCEL_AUTOMATION_BYPASS_SECRET)
+    accessHeaders['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
   async function call(
     path: string,
     status: number,
     data?: object,
     headers: Record<string, string> = {},
   ) {
-    const response = await fetch(origin + '/api/v1/' + path, {
+    const response = await (
+      await context
+    ).request.fetch(origin + '/api/v1/' + path, {
       method: data ? 'POST' : 'GET',
-      headers: {
-        Origin: origin,
-        'Content-Type': 'application/json',
-        Cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; '),
-        ...(preview && process.env.VERCEL_AUTOMATION_BYPASS_SECRET
-          ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET }
-          : {}),
-        ...headers,
-      },
-      redirect: 'manual',
-      body: data ? JSON.stringify(data) : undefined,
-      signal: AbortSignal.timeout(20000),
+      headers: { Origin: origin, ...accessHeaders, ...headers },
+      data,
+      maxRedirects: 0,
+      timeout: 20000,
     })
-    assert.equal(response.status, status, `HTTP ${response.status}, esperado ${status} em ${phase}`)
-    assert.match(response.headers.get('cache-control') ?? '', /no-store/)
-    for (const line of response.headers.getSetCookie()) {
-      const pair = line.split(';')[0]!,
-        split = pair.indexOf('=')
-      cookies.set(pair.slice(0, split), pair.slice(split + 1))
+    try {
+      assert.equal(
+        response.status(),
+        status,
+        `HTTP ${response.status()}, esperado ${status} em ${phase}`,
+      )
+      assert.match(response.headers()['cache-control'] ?? '', /no-store/)
+      return z.record(z.string(), z.unknown()).parse(await response.json())
+    } finally {
+      await response.dispose()
     }
-    return z.record(z.string(), z.unknown()).parse(await response.json())
   }
-  return { call }
+  async function pageFor(path: string) {
+    const page = await (await context).newPage()
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === origin
+        ? route.continue({ headers: { ...route.request().headers(), ...accessHeaders } })
+        : route.abort(),
+    )
+    await page.goto(origin + path)
+    return page
+  }
+  async function workspace(path: '/workspace' | '/login') {
+    const page = await pageFor('/workspace')
+    try {
+      await page.waitForURL(origin + path)
+    } finally {
+      await page.close()
+    }
+  }
+  async function inspectChange(account: string, waiting: boolean) {
+    const page = await pageFor('/workspace/accounts/' + account + '/change-email')
+    const stage = waiting ? 'solicitacao' : 'alteracao'
+    const folder = 'artifacts/accounts/' + (preview ? 'preview' : 'local')
+    mkdirSync(folder, { recursive: true })
+    try {
+      const action = waiting
+        ? page.getByRole('link', { name: 'Voltar às contas' })
+        : page.getByRole('button', { name: 'Enviar verificação' })
+      await action.waitFor()
+      for (const width of [1360, 1200, 1199, 1024, 768, 767, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+        await action.scrollIntoViewIfNeeded()
+        const size = await action.boundingBox()
+        assert.ok(size && size.width >= 44 && size.height >= 44, 'Alvo de ação insuficiente')
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          'Página excede a viewport',
+        )
+        if (width === 390 || width === 1360)
+          await page.screenshot({
+            path: folder + '/' + stage + '-' + width + '.png',
+            mask: [page.locator('input')],
+            fullPage: true,
+          })
+      }
+    } finally {
+      await page.close()
+    }
+  }
+  return { call, workspace, inspectChange }
 }
 type Browser = ReturnType<typeof browser>
 const startedAt = Date.now()
@@ -292,6 +343,7 @@ async function login(
 }
 async function run() {
   const f = await fixtures()
+  chromiumApp = await chromium.launch()
   const manager = browser(),
     a = browser(),
     secondA = browser(),
@@ -309,6 +361,23 @@ async function run() {
     detailSchema.parse(
       (await manager.call('accounts/' + f.account, 200, undefined, adminHeaders)).data,
     )
+  async function confirmProviderAcceptance() {
+    const deadline = Date.now() + 15000
+    while (Date.now() < deadline) {
+      const response = await manager.call(
+        'accounts/' + f.account + '?view=management',
+        200,
+        undefined,
+        adminHeaders,
+      )
+      const { identity_change } = z
+        .object({ identity_change: z.object({ delivery: z.string().nullable() }) })
+        .parse(response.data)
+      if (identity_change.delivery === 'accepted') return
+      await wait(1000)
+    }
+    throw new Error('O aceite com referência não foi confirmado.')
+  }
   const original = await detail()
   const employee = async () =>
     z
@@ -347,6 +416,8 @@ async function run() {
         'target_masked',
       ])
   }
+  stage('Tela de alteração em desktop e celular')
+  await manager.inspectChange(f.account, false)
   stage('Conflito de vínculo na própria empresa')
   await start(f.admin.email, original.revision, 409)
   done('Conflito na própria empresa preservou a conta.')
@@ -355,7 +426,13 @@ async function run() {
   await a.call('me', 200)
   await b.call('me', 200)
   assert.ok((await detail()).email === f.shared.email)
+  await Promise.all([a.workspace('/workspace'), b.workspace('/workspace')])
   const first = await proof(f.fresh.email, 'new', true)
+  await confirmProviderAcceptance()
+  await manager.inspectChange(f.account, true)
+  done(
+    'Alteração e acompanhamento em sete larguras, com capturas sanitizadas em desktop e celular.',
+  )
   const verifyPath = 'auth/change-login/verify'
   const firstHeaders = { 'x-sgi-attempt': first.handle! }
   await holder.call(
@@ -389,6 +466,7 @@ async function run() {
   stage('Troca para identidade já vinculada à empresa B')
   await start(f.existing.email, changed.revision)
   const next = await proof(f.existing.email, 'existing', true)
+  await confirmProviderAcceptance()
   const nextHeaders = { 'x-sgi-attempt': next.handle! }
   assert.equal(
     (await holder.call(verifyPath, 200, { code: next.code }, nextHeaders)).kind,
@@ -400,6 +478,7 @@ async function run() {
   await existingB.call('me', 200)
   await login(browser(), f.companyA, f.existing)
   await login(browser(), f.companyB, f.existing)
+  await Promise.all([a.workspace('/login'), b.workspace('/workspace')])
   const final = await detail()
   assert.ok(
     final.email === f.existing.email &&
@@ -409,7 +488,7 @@ async function run() {
   assert.deepEqual(final.groups, original.groups)
   assert.equal(final.missing_report_read, original.missing_report_read)
   assert.deepEqual(await employee(), before)
-  assert.equal(JSON.stringify(await snapshot()), history)
+  if (stack) assert.equal(JSON.stringify(await snapshot()), history)
   done(
     'A identidade existente conservou a senha e a sessão em B. A conta, o colaborador, os grupos e o destino corporativo permaneceram estáveis.',
   )
@@ -426,21 +505,44 @@ async function run() {
     { 'x-sgi-context': bScope.context, 'idempotency-key': randomUUID() },
   )
   done('A sessão original de B concluiu um cadastro autorizado após as duas trocas em A.')
+  stage(
+    preview
+      ? 'Expiração natural antes da confirmação'
+      : 'Expiração no emulador antes da confirmação',
+  )
+  await start(f.shared.email, final.revision)
+  const expired = await proof(f.shared.email, 'expired', true)
   if (stack) {
-    stage('Expiração no emulador antes da confirmação')
-    await start(f.shared.email, final.revision)
-    const expired = await proof(f.shared.email, 'expired', true)
     await stack.sql`update sgi.account_identity_changes set expires_at=now()-interval '1 second'
       where account_id=${f.account} and state='pending_verification'`
-    await holder.call(verifyPath, 422, { code: expired.code }, { 'x-sgi-attempt': expired.handle! })
-    assert.ok((await detail()).email === f.existing.email)
-    done(
-      'Expiração de troca simulada no emulador preservou o login confirmado anterior. Autorias e grants conferidos no banco local.',
-    )
+  } else {
+    const deadline = Date.now() + 660000
+    for (;;) {
+      const result = await manager.call(
+        'accounts/' + f.account + '?view=management',
+        200,
+        undefined,
+        adminHeaders,
+      )
+      const { identity_change } = z
+        .object({ identity_change: z.object({ state: z.string() }) })
+        .parse(result.data)
+      if (identity_change.state === 'expired') break
+      assert.equal(identity_change.state, 'pending_verification')
+      if (Date.now() >= deadline) throw new Error('Expiração não observada no prazo.')
+      await wait(15000)
+    }
   }
+  await holder.call(verifyPath, 422, { code: expired.code }, { 'x-sgi-attempt': expired.handle! })
+  assert.ok((await detail()).email === f.existing.email)
   done(
     preview
-      ? 'Mensagens recebidas em caixas controladas do sgi-dev.'
+      ? 'Expiração natural preservou a conta anterior.'
+      : 'Expiração simulada no emulador preservou o login confirmado anterior. Autorias e grants conferidos no banco local.',
+  )
+  done(
+    preview
+      ? 'Aceites com referência registrados e mensagens recebidas em caixas controladas do sgi-dev.'
       : 'Mensagens capturadas no Mailpit local.',
   )
   mkdirSync('artifacts/accounts', { recursive: true })
@@ -466,5 +568,6 @@ try {
   console.error('Falha na etapa ' + phase + '. ' + status)
   process.exitCode = 1
 } finally {
+  await chromiumApp?.close()
   await stack?.sql.end()
 }

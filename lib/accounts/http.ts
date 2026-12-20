@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { AccessError, handle } from '@/lib/auth/contracts'
-import { db } from '@/lib/auth/database'
+import { db, type Parameter } from '@/lib/auth/database'
 import { sessions, readJsonBody } from '@/lib/auth/http'
 import { limit } from '@/lib/auth/records'
 import { verifier, matches } from '@/lib/auth/vault'
 import {
   account,
   accountOptions,
+  accountDetail,
   changeResult,
   createAccount,
   createResult,
@@ -34,6 +35,11 @@ const errors = {
   NOT_FOUND: [404, 'Conta ou colaborador indisponível.'],
   ACTION_FORBIDDEN: [403, 'Esta ação está disponível apenas para o Admin da empresa.'],
   ACCOUNT_LINKED: [409, 'Já existe um vínculo para este colaborador ou endereço nesta empresa.'],
+  LEAD_CONFLICT: [409, 'A titularidade mudou. Atualize os dados antes de confirmar.'],
+  RECIPIENT_NOT_ALLOWED: [
+    422,
+    'Este ambiente não permite entrega para esse endereço. Confira a caixa autorizada.',
+  ],
   LAST_ADMIN: [409, 'Mantenha pelo menos um administrador ativo na empresa.'],
   STALE_REVISION: [409, 'A conta foi alterada. Atualize os dados antes de continuar.'],
   IDEMPOTENCY_CONFLICT: [409, 'Esta tentativa já foi usada com outros dados.'],
@@ -128,7 +134,9 @@ export async function accountsRoute(req: NextRequest, parts: string[]) {
     const raw = Object.fromEntries(params)
     const page = op === 'list' ? pagination(raw, session.view.context) : null
     const byEmployee = op === 'provision_status' ? provisionQuery.parse(raw) : null
-    if (!page && !byEmployee) empty.parse(raw)
+    const management = op === 'get' && raw.view === 'management'
+    if (management) z.strictObject({ view: z.literal('management') }).parse(raw)
+    else if (!page && !byEmployee) empty.parse(raw)
     const target =
       byEmployee?.employee_id ?? (['get', 'update', 'change'].includes(op) ? parts[0]! : null)
     const payload = write ? writes[op].input.parse(await readJsonBody(req)) : (page?.payload ?? {})
@@ -138,22 +146,23 @@ export async function accountsRoute(req: NextRequest, parts: string[]) {
         ? randomUUID()
         : z.uuid().parse(keyHeader)
       : null
-    const args = [session.sid, session.subject, target, JSON.stringify(payload), key]
-    const [row] =
-      op === 'change'
-        ? await db.rows<{ result: unknown }>(
-            'select sgi.request_identity_change($1,$2,$3,$4::text::jsonb,$5) as result',
-            args,
-          )
-        : await db.rows<{ result: unknown }>(
-            'select sgi.account_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-            [session.sid, session.subject, op, target, JSON.stringify(payload), key],
-          )
+    const args = [session.sid, session.subject, op, target, JSON.stringify(payload), key]
+    let query = 'select sgi.account_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+    let parameters: Parameter[] = args
+    if (management) {
+      query = 'select sgi.account_detail_v2($1,$2,$3) as result'
+      parameters = [session.sid, session.subject, target]
+    } else if (op === 'create' || op === 'change') {
+      query = 'select sgi.account_delivery_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+    }
+    const [row] = await db.rows<{ result: unknown }>(query, parameters)
     let data: unknown
     let next: string | null = null
     if (op === 'list' && page) ({ data, next } = page.result(row?.result))
     else if (op !== 'list') {
-      const result = (write ? writes[op].output : reads[op]).safeParse(row?.result)
+      const result = (management ? accountDetail : write ? writes[op].output : reads[op]).safeParse(
+        row?.result,
+      )
       if (
         !result.success ||
         ((op === 'get' || op === 'update') && (!('id' in result.data) || result.data.id !== target))

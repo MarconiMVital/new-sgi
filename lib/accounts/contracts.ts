@@ -30,7 +30,58 @@ export const account = z.strictObject({
   missing_report_read: z.boolean(),
   identity_change: changeSummary.nullable(),
 })
+export const accountDetail = account.extend({
+  is_verified: z.boolean(),
+  lead_impact: z.boolean(),
+  identity_change: changeSummary
+    .extend({
+      delivery: z
+        .enum(['pending', 'sending', 'accepted', 'uncertain', 'failed', 'cancelled', 'unverified'])
+        .nullable(),
+    })
+    .nullable(),
+})
 export type Account = z.infer<typeof account>
+export type ManagedAccount = z.infer<typeof accountDetail>
+export type AccountChange = NonNullable<ManagedAccount['identity_change']>
+export function openChange(change: ManagedAccount['identity_change']) {
+  return change?.state === 'pending_verification' || change?.state === 'pending_password'
+}
+export function changeStatus(change: AccountChange) {
+  switch (change.state) {
+    case 'confirmed':
+      return 'E-mail verificado'
+    case 'expired':
+      return 'Verificação expirada'
+    case 'conflict':
+      return 'Conflito no vínculo'
+    case 'invalidated':
+      return 'Verificação cancelada'
+    case 'failed':
+      return 'Falha no envio'
+    case 'pending_password':
+      return 'Aguardando definição de senha'
+    case 'pending_verification':
+      switch (change.delivery) {
+        case 'accepted':
+          return 'Aguardando confirmação'
+        case 'unverified':
+          return 'Referência do provedor indisponível'
+        case 'uncertain':
+          return 'Aceite do provedor em conciliação'
+        case 'failed':
+          return 'Falha no envio'
+        case 'cancelled':
+          return 'Envio cancelado'
+        case 'sending':
+          return 'Envio em andamento'
+        case 'pending':
+          return 'Envio em fila'
+        case null:
+          return 'Situação da entrega indisponível'
+      }
+  }
+}
 export const accountOptions = z.strictObject({
   groups: z.array(unitOption),
   units: z.array(unitOption),
@@ -52,8 +103,16 @@ export const createAccount = z.strictObject({
     .refine((ids) => new Set(ids).size === ids.length)
     .optional(),
 })
-export const updateAccount = revisionInput.extend({ login_enabled: z.boolean() })
+export const updateAccount = revisionInput.extend({
+  login_enabled: z.boolean(),
+  expected_lead: z.boolean().optional(),
+})
 export const startChange = revisionInput.extend({ email })
 export const createResult = z.strictObject({ kind: z.literal('pending') })
-export const updateResult = updateAccount.extend({ id: z.uuid(), state })
+export const updateResult = revisionInput.extend({
+  id: z.uuid(),
+  state,
+  login_enabled: z.boolean(),
+  lead_vacated: z.boolean().optional(),
+})
 export const changeResult = changeSummary.extend(revisionInput.shape)

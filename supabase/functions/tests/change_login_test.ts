@@ -16,6 +16,7 @@ function fixture(
     known?: boolean
     prepared?: boolean
     wrongSubject?: boolean
+    withoutReference?: boolean
     outcome?: number
     uncertain?: boolean
   } = {},
@@ -77,7 +78,9 @@ function fixture(
           }],
         })
       }
-      return respond({ messageId: 'aceito' }, { status: options.outcome ?? 201 })
+      return respond(options.withoutReference ? {} : { messageId: 'aceito' }, {
+        status: options.outcome ?? 201,
+      })
     }) as typeof fetch,
   }
   return { calls, worker }
@@ -147,4 +150,11 @@ Deno.test('a função hospedada envia sempre a URL da develop mesmo se o front l
     ),
   )
   check(!String(mail?.body.textContent).includes('localhost'))
+})
+
+Deno.test('sucesso HTTP sem referência é conciliado antes de qualquer repetição', async () => {
+  const { worker, calls } = fixture({ withoutReference: true })
+  await sendChange(worker, job)
+  check(calls.at(-1)?.body.outcome === 'uncertain')
+  check(calls.at(-1)?.body.reference === null)
 })

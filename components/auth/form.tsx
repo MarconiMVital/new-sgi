@@ -408,9 +408,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
               </p>
             </div>
           )}
-          <span className="sr-only" id="code-help">
-            {intro}
-          </span>
+          {isLogin && (
+            <span className="sr-only" id="code-help">
+              {intro}
+            </span>
+          )}
           <CodeInput value={digits} onChange={setDigits} error={errors.code} />
           {isLogin && (
             <p>
@@ -530,7 +532,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         <h1 ref={headingRef} tabIndex={-1}>
           {title}
         </h1>
-        <p>{intro}</p>
+        <p id={step === 'code' ? 'code-help' : undefined}>{intro}</p>
       </div>
       {form}
     </AuthLayout>

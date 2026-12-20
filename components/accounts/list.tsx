@@ -5,8 +5,14 @@ import { Button } from '@/components/ui/button'
 import { Loading, useRead, usePlatformCommand } from '@/components/platform/data'
 import { TaskLink } from '@/components/platform/form'
 import { TextField, CommandFeedback } from '@/components/directory/fields'
-import { accountLabels } from '@/components/directory/forms'
-import { account, accountOptions, updateResult, type Account } from '@/lib/accounts/contracts'
+import {
+  account,
+  accountOptions,
+  updateResult,
+  openChange,
+  changeStatus,
+  type ManagedAccount,
+} from '@/lib/accounts/contracts'
 const rowsSchema = account.array()
 const root = '/workspace/accounts'
 
@@ -150,33 +156,23 @@ export function AccountList({ context }: { context: string }) {
     </>
   )
 }
-const states: Record<string, string> = {
-  pending_verification: 'Aguardando confirmação',
-  pending_password: 'Aguardando definição de senha',
-  confirmed: 'E-mail verificado',
-  expired: 'Verificação expirada',
-  conflict: 'Conflito no vínculo',
-  invalidated: 'Verificação invalidada',
-  failed: 'Verificação encerrada',
-  cancelled: 'Verificação cancelada',
-}
 export function AccountDetail({
   item,
   company,
   context,
   reload,
 }: {
-  item: Account
+  item: ManagedAccount
   company: string
   context: string
   reload: () => void
 }) {
   const command = usePlatformCommand(context, updateResult, true)
   const [confirming, setConfirming] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState('')
   const active = item.login_enabled
   const change = item.identity_change
-  const open = change && ['pending_verification', 'pending_password'].includes(change.state)
+  const open = openChange(change)
   return (
     <section className="platform-card">
       <h2>Conta</h2>
@@ -187,10 +183,11 @@ export function AccountDetail({
           ['Unidade', item.unit_name],
           ['Grupos', item.groups.map((g) => g.name).join(' + ') || 'Sem grupo'],
           ['E-mail de acesso', item.email],
-          ['Situação', accountLabels[item.state]],
+          ['Verificação', item.is_verified ? 'Verificada' : 'Pendente de primeiro acesso'],
+          ['Acesso à empresa', active ? 'Habilitado' : 'Desabilitado'],
         ].map(([name, value], index) => (
           <TextField
-            key={name}
+            key={name + '-' + String(value)}
             name={'account-field-' + index}
             label={name!}
             initial={value}
@@ -206,12 +203,30 @@ export function AccountDetail({
       )}
       {change && (
         <div className="platform-notice" role="status">
-          <strong>{states[change.state] ?? 'Situação da troca de e-mail'}</strong>
+          <strong>{changeStatus(change)}</strong>
           <p>{change.target_masked}</p>
+          {change.state !== 'confirmed' && (
+            <p>
+              O login anterior permanece válido.
+              {!open && ' Confira o endereço antes de solicitar uma nova troca.'}
+            </p>
+          )}
         </div>
       )}
-      {saved && <p role="status">Situação da conta atualizada.</p>}
+      {saved && <p role="status">{saved}</p>}
       <CommandFeedback issue={command.issue} />
+      {command.issue?.code === 'LEAD_CONFLICT' && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setConfirming(false)
+            command.reset()
+            reload()
+          }}
+        >
+          Atualizar titularidade
+        </Button>
+      )}
       {confirming ? (
         <div className="platform-notice warning">
           <strong>
@@ -222,21 +237,32 @@ export function AccountDetail({
               ? 'As sessões desta conta na empresa serão encerradas.'
               : 'Um novo login será necessário. Vínculos pendentes ainda exigem primeiro acesso.'}
           </p>
+          {active && item.lead_impact && (
+            <p>A função de Gestor Geral ficará sem titular nesta empresa.</p>
+          )}
           <div className="platform-actions">
             <Button variant="outline" disabled={command.busy} onClick={() => setConfirming(false)}>
               Cancelar
             </Button>
             <Button
-              disabled={command.busy}
+              disabled={command.busy || command.issue?.code === 'LEAD_CONFLICT'}
               onClick={async () => {
                 const r = await command.send(
                   'accounts/' + item.id,
-                  { revision: item.revision, login_enabled: !active },
+                  {
+                    revision: item.revision,
+                    login_enabled: !active,
+                    expected_lead: item.lead_impact,
+                  },
                   'PATCH',
                 )
                 if (r) {
                   setConfirming(false)
-                  setSaved(true)
+                  setSaved(
+                    r.lead_vacated
+                      ? 'Acesso desativado. A função de Gestor Geral ficou sem titular.'
+                      : 'Situação da conta atualizada.',
+                  )
                   reload()
                 }
               }}
@@ -255,7 +281,7 @@ export function AccountDetail({
           <Button
             variant="outline"
             onClick={() => {
-              setSaved(false)
+              setSaved('')
               setConfirming(true)
             }}
           >
