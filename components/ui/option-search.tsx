@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 interface SearchProps<T extends { id: string }> {
   id: string
@@ -41,11 +41,27 @@ export function OptionSearch<T extends { id: string }>({
   const input = useRef<HTMLInputElement>(null)
   const active = options.findIndex((item) => item.id === activeId)
   const list = useActiveOptionScroll(active)
+  useLayoutEffect(() => {
+    const popup = list.current
+    if (
+      !popup?.closest('dialog[open]') ||
+      !popup.showPopover ||
+      !globalThis.CSS?.supports('anchor-scope: --sgi-search') ||
+      !CSS.supports('top: anchor(bottom)')
+    )
+      return
+    popup.setAttribute('popover', 'manual')
+    popup.showPopover()
+    return () => {
+      popup.hidePopover()
+      popup.removeAttribute('popover')
+    }
+  }, [list])
   useEffect(() => {
     input.current?.focus()
   }, [])
   return (
-    <div className="auth-field platform-city">
+    <div className="auth-field platform-city directory-search-options">
       <label htmlFor={id}>{label}</label>
       <input
         type="search"

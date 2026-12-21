@@ -144,6 +144,30 @@
   display: none;
 }
 
-.directory-dialog .platform-options {
+.directory-dialog .directory-search-options {
+  position: relative;
+  anchor-scope: --sgi-search;
+}
+.directory-dialog .directory-search-options > input {
+  anchor-name: --sgi-search;
+}
+.directory-dialog .directory-search-options > .platform-options {
+  position: absolute;
+  inset: 100% 0 auto;
   z-index: var(--sgi-camada-popover);
+  max-height: min(200px, 40dvh);
+}
+.directory-dialog .directory-search-options > [popover] {
+  position: fixed;
+  position-anchor: --sgi-search;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  width: anchor-size(width);
+  margin: 0;
+  padding: 0;
+  position-try-fallbacks: flip-block;
+}
+.directory-dialog .directory-search-options > [popover]:empty {
+  display: none;
 }
