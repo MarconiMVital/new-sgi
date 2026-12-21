@@ -18,12 +18,25 @@ import {
   resubmitRequest,
 } from './contracts'
 
-const writes = { create: createRequest, resubmit: resubmitRequest, decide: decideRequest }
+import { transportWrites, tripDetail, tripOption, tripOptionsQuery } from './transport'
+
+const writes = {
+  create: createRequest,
+  resubmit: resubmitRequest,
+  decide: decideRequest,
+  ...transportWrites,
+}
 const routes = {
   '': { GET: 'list', POST: 'create' },
   ':id': { GET: 'get' },
+  'transport-options': { GET: 'tripOptions' },
   ':id/resubmissions': { POST: 'resubmit' },
   ':id/decisions': { POST: 'decide' },
+  ':id/transport': { GET: 'transport' },
+  ':id/transport-replacements': { POST: 'replace' },
+  ':id/usage/:day/:vehicle': { PUT: 'usage' },
+  ':id/extension': { PUT: 'extend' },
+  ':id/final-date': { PUT: 'finish' },
 } as const
 const errors = {
   NOT_FOUND: [404, 'Solicitação ou referência indisponível.'],
@@ -37,14 +50,28 @@ const errors = {
   IDEMPOTENCY_CONFLICT: [409, 'Esta tentativa já foi usada com outros dados.'],
   DEPENDENCY_UNAVAILABLE: [503, 'Não foi possível concluir agora. Tente novamente.'],
 } as const
-const fieldNames = new Set([...Object.keys(createRequest.shape), 'revision', 'decision', 'reason'])
+const fieldNames = new Set([
+  ...Object.keys(createRequest.shape),
+  'revision',
+  'decision',
+  'reason',
+  'day',
+  'entries',
+  'effective_at',
+  'vehicle_id',
+  'assignment_id',
+  'extended_until',
+  'final_date',
+])
 function has<T extends object>(obj: T, key: PropertyKey): key is keyof T {
   return Object.hasOwn(obj, key)
 }
 
-function readList(query: Record<string, string>, context: string) {
-  const { cursor, ...filters } = requestQuery.parse(query)
-  const sign = (id: string) => verifier('request-list', JSON.stringify([context, filters, id]))
+function readList(query: Record<string, string>, context: string, tripOptions: boolean) {
+  const { cursor, ...filters } = (tripOptions ? tripOptionsQuery : requestQuery).parse(query)
+  const sign = (id: string) =>
+    verifier(tripOptions ? 'trip-options' : 'request-list', JSON.stringify([context, filters, id]))
+  const items = tripOptions ? z.array(tripOption) : requestList
   let after: string | undefined
   if (cursor) {
     const [id, signature, ...extra] = cursor.split('.')
@@ -62,7 +89,7 @@ function readList(query: Record<string, string>, context: string) {
     input: { ...filters, after, limit: filters.limit + 1 },
     read(value: unknown) {
       const result = z
-        .strictObject({ items: requestList.max(filters.limit + 1), total: z.int().nonnegative() })
+        .strictObject({ items: items.max(filters.limit + 1), total: z.int().nonnegative() })
         .safeParse(value)
       if (!result.success || result.data.items.length > result.data.total)
         throw new Error('DEPENDENCY_UNAVAILABLE')
@@ -118,10 +145,20 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
   const requestId = randomUUID()
   try {
     const target = parts.length ? z.uuid().safeParse(parts[0]).data?.toLowerCase() : null
-    if (parts.length && !target) throw new Error('NOT_FOUND')
-    const path = target ? [':id', ...parts.slice(1)].join('/') : ''
+    const options = parts.length === 1 && parts[0] === 'transport-options'
+    if (parts.length && !target && !options) throw new Error('NOT_FOUND')
+    const usagePath = parts.length === 4 && parts[1] === 'usage'
+    const path = options
+      ? 'transport-options'
+      : usagePath
+        ? ':id/usage/:day/:vehicle'
+        : target
+          ? [':id', ...parts.slice(1)].join('/')
+          : ''
     if (!has(routes, path)) throw new Error('NOT_FOUND')
-    const methods: Partial<Record<string, 'list' | 'get' | keyof typeof writes>> = routes[path]
+    const methods: Partial<
+      Record<string, 'list' | 'get' | 'transport' | 'tripOptions' | keyof typeof writes>
+    > = routes[path]
     const operation = has(methods, req.method) ? methods[req.method] : undefined
     if (!operation)
       return new NextResponse(null, {
@@ -158,21 +195,42 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
     const params = req.nextUrl.searchParams
     if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
     const list =
-      operation === 'list' ? readList(Object.fromEntries(params), session.view.context) : null
+      operation === 'list' || options
+        ? readList(Object.fromEntries(params), session.view.context, options)
+        : null
     if (!list && params.size) throw new AccessError('INVALID_INPUT')
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
     const input = write ? writes[operation].parse(await readJsonBody(req)) : (list?.input ?? {})
-    const [row] = await db.rows<{ result: unknown }>(
-      'select sgi.request_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-      [
-        session.sid,
-        session.subject,
-        'requests.' + operation,
-        target ?? null,
-        JSON.stringify(input),
-        key,
-      ],
-    )
+    const payload =
+      operation === 'usage'
+        ? {
+            ...input,
+            day: z.iso.date().parse(parts[2]),
+            vehicle_id: z.uuid().parse(parts[3]).toLowerCase(),
+          }
+        : input
+    let sql = 'select sgi.request_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+    let operationName = 'requests.' + operation
+    if (operation === 'transport' || has(transportWrites, operation)) {
+      sql = 'select sgi.trip_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+      operationName = operation === 'transport' ? 'trips.get' : 'trips.' + operation
+    }
+    const caller = [session.sid, session.subject]
+    let args: (string | null)[] = [
+      ...caller,
+      operationName,
+      target ?? null,
+      JSON.stringify(payload),
+      key,
+    ]
+    if (operation === 'get') {
+      sql = 'select sgi.request_detail_v2($1,$2,$3) as result'
+      args = [...caller, target ?? null]
+    } else if (options) {
+      sql = 'select sgi.trip_options($1,$2,$3::text::jsonb) as result'
+      args = [...caller, JSON.stringify(payload)]
+    }
+    const [row] = await db.rows<{ result: unknown }>(sql, args)
     if (list) {
       const { data, meta } = list.read(row?.result)
       return NextResponse.json(
@@ -180,7 +238,8 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
         { headers: privateHeaders },
       )
     }
-    const result = (write ? requestResult : requestDetail).safeParse(row?.result)
+    const schema = operation === 'transport' ? tripDetail : write ? requestResult : requestDetail
+    const result = schema.safeParse(row?.result)
     if (!result.success || (target && result.data.id !== target))
       throw new Error('DEPENDENCY_UNAVAILABLE')
     return NextResponse.json(

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { transportKind, transportStage as stage } from './transport'
 import { projectOption } from '@/lib/catalogs/contracts'
 import { directoryQuery, passengerOption } from '@/lib/directory/contracts'
 import { city, revisionInput } from '@/lib/platform/contracts'
@@ -10,7 +11,7 @@ const date = z.iso.date()
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const typeCode = z.string().trim().min(1).max(80)
 const lodging = z.enum(['hotel', 'other'])
-const stage = z.enum(['common', 'transfer', 'execution'])
+
 const state = z.enum(['pending', 'returned', 'approved', 'rejected'])
 const finance = z.enum(['none', 'not_submitted', 'awaiting_finance'])
 // A representação decimal conserva todos os centavos aceitos por bigint no PostgreSQL.
@@ -22,11 +23,16 @@ const uniqueIds = z
   .array(id)
   .min(1)
   .refine((values) => new Set(values.map((v) => v.toLowerCase())).size === values.length)
-const assignment = z.strictObject({
+const companyAssignment = z.strictObject({
   stage,
   transport: z.literal('company_vehicle'),
   vehicle_id: id,
 })
+const externalAssignment = z.strictObject({
+  stage,
+  transport: transportKind.exclude(['company_vehicle']),
+})
+const assignment = z.discriminatedUnion('transport', [companyAssignment, externalAssignment])
 const assignments = z
   .array(assignment)
   .min(1)
@@ -168,7 +174,15 @@ const requestSnapshot = requestSummary.extend({
     }),
   ),
   assignments: z.array(
-    assignment.extend({ plate: name, make: name.nullable(), model: name.nullable() }),
+    z.discriminatedUnion('transport', [
+      companyAssignment.extend({ plate: name, make: name.nullable(), model: name.nullable() }),
+      externalAssignment.extend({
+        vehicle_id: z.null().optional(),
+        plate: z.null().optional(),
+        make: z.null().optional(),
+        model: z.null().optional(),
+      }),
+    ]),
   ),
 })
 export const requestDetail = requestSnapshot.extend({
