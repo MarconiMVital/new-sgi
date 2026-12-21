@@ -219,8 +219,6 @@ create table sgi.module_work_fixture(
 );
 create view sgi.module_open_receipts as select org_id from sgi.module_work_fixture
   where category='receipt' and state='awaiting_receipt';
-create view sgi.module_open_decisions as select org_id from sgi.module_work_fixture
-  where category='decision' and state='awaiting_finance';
 create view sgi.module_open_settlements as select org_id from sgi.module_work_fixture
   where category='settlement' and state='pending' and used_cents is null;
 create view sgi.module_open_revisions as select org_id from sgi.module_work_fixture
@@ -229,9 +227,9 @@ create view sgi.module_open_revisions as select org_id from sgi.module_work_fixt
 do $$
 declare
   x module_test_context;
-  categories text[] := array['receipt','decision','settlement','revision'];
-  states text[] := array['awaiting_receipt','awaiting_finance','pending','required'];
-  capabilities text[] := array['logistics','logistics_expenses','logistics_expenses','allocation'];
+  categories text[] := array['receipt','settlement','revision'];
+  states text[] := array['awaiting_receipt','pending','required'];
+  capabilities text[] := array['logistics','logistics_expenses','allocation'];
   position int;
   result jsonb; snapshot jsonb; key uuid; old_revision integer;
   removed text[]; category text;

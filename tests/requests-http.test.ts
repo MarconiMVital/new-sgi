@@ -6,6 +6,7 @@ import {
   createRequest,
   decideRequest,
   positiveCents,
+  legacyRequestDetail,
   resubmitRequest,
 } from '@/lib/requests/contracts'
 import { AccessError } from '@/lib/auth/contracts'
@@ -97,6 +98,7 @@ function call(
       Cookie: 'sgi_session=' + 'x'.repeat(43),
       'Content-Type': 'application/json',
       'X-SGI-Context': context,
+      'X-SGI-Request-View': '3',
       'Idempotency-Key': key,
       ...overrides,
     },
@@ -236,7 +238,7 @@ test('consulta valida resposta, escopo e cursor vinculado aos filtros e sessão'
   expect(page.meta.total).toBe(3)
   returned = { items: [], total: 3 }
   expect((await call('?limit=1&scope=self&cursor=' + page.meta.next_cursor)).status).toBe(200)
-  expect(JSON.parse(rows.mock.lastCall?.[1][4])).toMatchObject({ after: id, scope: 'self' })
+  expect(JSON.parse(rows.mock.lastCall?.[1][2])).toMatchObject({ after: id, scope: 'self' })
   expect((await call('?limit=1&scope=org&cursor=' + page.meta.next_cursor)).status).toBe(400)
   for (const suffix of [
     '?cursor=bad',
@@ -399,6 +401,29 @@ test('gateway da viagem valida escopo do recurso e preserva revisão, instante e
     400,
   )
 })
+test('aba anterior recebe a fotografia estrita e pagina somente os pedidos compatíveis', async () => {
+  const legacy = { 'X-SGI-Request-View': '' }
+  const line = {
+    id,
+    employee_id: emp,
+    requested_cents: '12000',
+    reviewed_cents: '10000',
+    finance_state: 'awaiting_finance',
+  }
+  returned = { ...detail, allowances: [line] }
+  const old = await call('/' + id, 'GET', undefined, legacy)
+  expect(old.status).toBe(200)
+  const photo = legacyRequestDetail.parse((await old.json()).data)
+  expect(photo.allowances[0]).not.toHaveProperty('final_cents')
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_detail_v2')
+  returned = { ...detail, allowances: [{ ...line, final_cents: null }] }
+  expect((await call('/' + id, 'GET', undefined, legacy)).status).toBe(503)
+  expect((await call('/' + id)).status).toBe(200)
+  returned = { items: [summary], total: 1 }
+  expect((await call('?scope=self', 'GET', undefined, legacy)).status).toBe(200)
+  expect(rows.mock.lastCall?.[1][2]).toBe('requests.list')
+  expect(JSON.parse(rows.mock.lastCall?.[1][4])).toMatchObject({ scope: 'self' })
+})
 test('leitor versionado e detalhe operacional validam a representação antes da resposta', async () => {
   returned = {
     ...detail,
@@ -414,7 +439,7 @@ test('leitor versionado e detalhe operacional validam a representação antes da
     ],
   }
   expect((await call('/' + id)).status).toBe(200)
-  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_detail_v2')
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_detail_v3')
   expect(rows.mock.lastCall?.[1]).toEqual([actor.sid, actor.subject, id])
   returned = {
     id,
