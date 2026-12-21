@@ -69,6 +69,7 @@ beforeAll(async () => {
         !x.endsWith('_sgi_jobs.sql') &&
         !x.includes('_private_file_') &&
         !x.includes('_fleet_') &&
+        !x.includes('_trip_') &&
         !x.includes('_logistics_requests') &&
         (!x.includes('_request_') || x.endsWith('_request_session_unit.sql')),
     ))
