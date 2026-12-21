@@ -239,8 +239,10 @@ export async function verifySettlements(input: Journey) {
   await record('11000')
   await supplement('4000')
   await record('12000', '1000')
+  const partialReturn = await history(second.id)
+  assert.equal(partialReturn.returned_cents, '1000')
   await record('12000')
-  assert.equal((await history(second.id)).returned_cents, '1000')
+  assert.deepEqual(await history(second.id), partialReturn)
   await visit(writer, '/workspace/settlements/new/' + second.id, async (page, capture) => {
     await page
       .getByRole('button', { name: 'Registrar devolução', exact: true })
@@ -251,6 +253,7 @@ export async function verifySettlements(input: Journey) {
     await capture('devolucao-acumulada')
   })
   const prior = await history(second.id)
+  assert.equal(prior.history.length, 4)
   errorCode('VALIDATION_FAILED').parse(
     await send(
       writer,

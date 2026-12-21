@@ -396,6 +396,8 @@ export async function runRequestSmoke(
     const selections = [{ stage: 'common', transport: 'company_vehicle', vehicle_id: car.id }]
     if (settlementJourney) {
       stage = 'A34 com responsáveis distintos por decisão, registro e consulta'
+      const actors = [...Object.values(fleet), files.writer, files.other]
+      assert.equal(new Set(actors.map((actor) => actor.email.toLowerCase())).size, 6)
       const reader = await login(fleet.manager_b)
       const writer = await login(files.writer)
       assert.ok([reader, writer].every((a) => a.session.org_id === requester.session.org_id))
@@ -434,7 +436,7 @@ export async function runRequestSmoke(
                 await page.screenshot({
                   path: resolve(folder, file),
                   animations: 'disabled',
-                  mask: [page.locator('.directory-person')],
+                  mask: [page.locator('.directory-person, main .access-heading > p:last-of-type')],
                 })
                 captures.push(file)
               }
