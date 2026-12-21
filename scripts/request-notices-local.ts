@@ -9,7 +9,7 @@ import { localStack } from './auth-local.ts'
 const stack = localStack()
 const sql = stack.sql
 const secret = randomBytes(32).toString('hex')
-const fixture = await readFile('supabase/tests/requests_fixture.sql.inc', 'utf8')
+const fixture = await readFile('supabase/tests/fixtures/requests.sql', 'utf8')
 const response = z.object({ id: z.uuid(), revision: z.int().positive() })
 const mailpit = 'http://127.0.0.1:55424/api/v1/search'
 let fixtureCreated = false
@@ -81,6 +81,7 @@ try {
     {
       cwd: 'supabase/functions',
       env: {
+        NODE_ENV: 'test',
         HOME: process.env.HOME,
         PATH: process.env.PATH,
         SGI_ENV: 'local',

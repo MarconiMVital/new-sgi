@@ -114,4 +114,55 @@ begin
     and exclusive_lead and revoked_at is null;
   perform pg_temp.deny_request('lead','requests.decide',request_key,rejection,key,'ACTION_FORBIDDEN');
 end $$;
+-- O rótulo do cabeçalho e as revisões dos projetos seguem o subject e a sessão do provedor.
+do $$
+declare author request_users; outsider request_users; financer request_users; tenant request_tenants; options jsonb;
+  selection integer; id uuid; returned_snapshot jsonb; resubmission jsonb; observed jsonb;
+begin
+  select * into strict author from request_users where n='X' and label='requester';
+  select * into strict outsider from request_users where n='Y' and label='requester';
+  select * into strict financer from request_users where n='X' and label='finance';
+  select * into strict tenant from request_tenants where n='X';
+  update sgi.units u set name='Filial da outra empresa' where (u.org_id,u.id)=(outsider.org,outsider.unit);
+  assert sgi.session_unit_name(author.sid,author.subject)='Filial';
+  assert sgi.session_unit_name(outsider.sid,outsider.subject)='Filial da outra empresa';
+  assert sgi.session_unit_name(author.sid,outsider.subject) is null;
+  assert not has_function_privilege('authenticated','sgi.session_unit_name(uuid,uuid)','EXECUTE');
+  assert not has_function_privilege('anon','sgi.request_project_options(uuid,uuid,jsonb)','EXECUTE');
+  options:=sgi.request_project_options(author.sid,author.subject,'{"q":"REQ-1","limit":10}');
+  assert jsonb_array_length(options)=1 and (options->0->>'id')::uuid=tenant.project;
+  selection:=(options->0->>'revision')::int;
+  assert selection=(select revision from sgi.projects where projects.id=tenant.project);
+  begin
+    perform sgi.request_project_options(financer.sid,financer.subject,'{}');
+    raise exception 'Financeiro obteve seletor de pedido sem concessão';
+  exception when raise_exception then if sqlerrm<>'ACTION_FORBIDDEN' then raise; end if; end;
+  update sgi.projects set label='Projeto renomeado' where projects.id=tenant.project;
+  perform pg_temp.deny_request('requester','requests.create',null,pg_temp.people_form()||
+    jsonb_build_object('project_revisions',jsonb_build_object(tenant.project,selection)),gen_random_uuid(),'STALE_REVISION');
+
+  -- Restauração sintética de uma revisão legada sem projeto, com metadados e autoria originais.
+  insert into sgi.requests(org_id,requester_id,created_by,unit_id,kind,creation_mode,state,origin,destination,
+    departure_date,departure_time,legacy_without_project,notes)
+    values(author.org,author.account,author.account,author.unit,'people','submitted','returned','3550308','3509502',
+      '2025-07-01','09:00',true,'Texto do legado') returning requests.id into id;
+  insert into sgi.request_needs(org_id,request_id,same_vehicle,mobilized,common_type,needs_lodging,needs_allowance)
+    values(author.org,id,true,false,'car',false,false);
+  insert into sgi.participants values(author.org,id,tenant.traveler);
+  returned_snapshot:=sgi.request_snapshot(author.org,id);
+  insert into sgi.request_events(org_id,request_id,revision,event,actor_id,actor_name,at,reason,snapshot)
+    select author.org,id,1,'returned',u.account,'Autoria preservada','2025-06-30T10:00:00Z','Faltou projeto',returned_snapshot
+    from request_users u where n='X' and label='lead';
+  resubmission:=pg_temp.people_form()||'{"revision":1,"project_ids":[]}';
+  perform pg_temp.deny_request('requester','requests.resubmit',id,resubmission,gen_random_uuid(),'VALIDATION_FAILED');
+  resubmission:=resubmission||jsonb_build_object('project_ids',array[tenant.project]);
+  perform pg_temp.request_as('requester','requests.resubmit',id,resubmission,gen_random_uuid());
+  observed:=pg_temp.request_as('requester','requests.get',id,'{}');
+  assert observed->'events'->0->'snapshot'=returned_snapshot and returned_snapshot->'projects'='[]' and
+    observed#>>'{events,0,actor_name}'='Autoria preservada' and observed#>>'{events,0,reason}'='Faltou projeto';
+  assert observed->>'state'='pending' and observed->>'revision'='2' and observed->>'legacy_without_project'='true'
+    and (observed#>>'{projects,0,id}')::uuid=tenant.project and observed#>>'{events,1,event}'='resubmitted';
+  update sgi.sessions set revoked_at=clock_timestamp() where provider_session_id=author.sid;
+  assert sgi.session_unit_name(author.sid,author.subject) is null;
+end $$;
 rollback;

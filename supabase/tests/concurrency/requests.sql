@@ -37,3 +37,52 @@ do $$begin
   assert (select count(*)=2 from sgi.deliveries d join sgi.request_events e on e.id=d.request_event_id where e.request_id=(select target from race.request_decisions));
 end$$;
 \echo 'A revisão concorrente do pedido gerou uma decisão e os dois canais de devolução.'
+-- Uma retirada de titularidade já em curso arbitra também a tentativa de replay de decisão concluída.
+create function race.repeat_review() returns jsonb language sql as $$
+  select sgi.request_command(d.sid,d.subject,'requests.decide',d.target,'{"decision":"return","revision":1,"reason":"Reavaliar data"}',r.command_key)
+  from race.request_decisions d join sgi.command_receipts r on r.actor_id=d.account and r.org_id=d.org and r.operation='requests.decide'
+$$;
+-- A conexão de Admin antiga passou por outras suítes de revogação. Abrir sessão nova e elegível.
+create table race.request_admin as select c.company org,gen_random_uuid() subject,gen_random_uuid() sid,
+ gen_random_uuid() employee,gen_random_uuid() account from race.context c;
+insert into auth.users(id,email,email_confirmed_at) select subject,subject::text||'@sgi.example',now() from race.request_admin;
+insert into auth.sessions(id,user_id,created_at,updated_at) select sid,subject,now(),now() from race.request_admin;
+insert into sgi.identities(subject) select subject from race.request_admin;
+insert into sgi.employees(id,org_id,unit_id,name)
+ select a.employee,a.org,u.id,'Admin do ensaio' from race.request_admin a join sgi.units u on u.org_id=a.org and u.kind='headquarters';
+insert into sgi.accounts(id,org_id,employee_id,subject,state,verified_at) select account,org,employee,subject,'active',now() from race.request_admin;
+insert into sgi.authority_assignments select org,account,'company_admin' from race.request_admin;
+insert into sgi.sessions(handle_digest,provider_session_id,subject,role,credential_version,org_id,account_id,generation,otp_verified_at)
+ select sid::text,sid,subject,'admin',1,org,account,1,now() from race.request_admin;
+begin;
+select sgi.permissions_command(c.sid,c.subject,'lead.set',g.id,null,jsonb_build_object(
+  'revision',g.revision,'expected_member_id',d.account,'next_member_id',null),gen_random_uuid())
+ from race.request_admin c join race.request_decisions d on d.org=c.org join sgi.groups g on g.org_id=d.org and g.exclusive_lead;
+select pg_temp.start_waiter('select race.repeat_review()');
+commit;
+select pg_temp.expect_error('ACTION_FORBIDDEN');
+-- Reatribuir pelo gateway real e provar as duas ordens entre replay e revogação da sessão.
+select sgi.permissions_command(c.sid,c.subject,'lead.set',g.id,null,jsonb_build_object(
+  'revision',g.revision,'expected_member_id',null,'next_member_id',d.account),gen_random_uuid())
+ from race.request_admin c join race.request_decisions d on d.org=c.org join sgi.groups g on g.org_id=d.org and g.exclusive_lead;
+create function race.revoke_review_session() returns uuid language sql as $$
+  update sgi.sessions s set revoked_at=clock_timestamp() from race.request_decisions d
+    where s.provider_session_id=d.sid returning s.id
+$$;
+begin;
+select race.repeat_review();
+select pg_temp.start_waiter('select race.revoke_review_session()');
+commit;
+select value from dblink_get_result('waiter') as r(value uuid);
+select dblink_disconnect('waiter');
+-- Usar uma nova sessão após logout, sem reabrir a revogada.
+update race.request_decisions set sid=gen_random_uuid();
+insert into auth.sessions(id,user_id,created_at,updated_at) select sid,subject,now(),now() from race.request_decisions;
+insert into sgi.sessions(handle_digest,provider_session_id,subject,role,credential_version,org_id,account_id,generation)
+ select sid::text,sid,subject,'member',1,org,account,1 from race.request_decisions;
+begin;
+select race.revoke_review_session();
+select pg_temp.start_waiter('select race.repeat_review()');
+commit;
+select pg_temp.expect_error('ACTION_FORBIDDEN');
+\echo 'Retirada da titularidade e logout serializam com o replay da decisão.'
