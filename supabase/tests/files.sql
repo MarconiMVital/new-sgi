@@ -48,7 +48,7 @@ end$$;
 do $$
 declare
   writer file_actors; reader file_actors; fid uuid; historic uuid; parent uuid; saved jsonb; job jsonb;
-  key uuid:=gen_random_uuid(); hash text:=repeat('c',64); staging_key text; sealed_key text; content jsonb; image_id uuid; derived jsonb;
+  operation_name text; key uuid:=gen_random_uuid(); hash text:=repeat('c',64); staging_key text; sealed_key text; content jsonb; image_id uuid; derived jsonb;
   body jsonb:=jsonb_build_object('purpose','vehicle_document','name','Licença.PDF','media_type','application/pdf','size_bytes',10000000,
     'ticket_digest',repeat('a',64),'draft_handle_digest',repeat('b',64));
 begin
@@ -121,11 +121,20 @@ begin
   content:=pg_temp.file_cmd('reader','content',fid,'{"variant":"original"}',null);
   assert content->>'object_key'=sealed_key and length(content->>'read_ticket')=64;
   perform set_config('request.jwt.claims',jsonb_build_object('session_id',reader.sid,'sub',reader.person)::text,true);
-  perform set_config('request.headers',jsonb_build_object('x-sgi-file-read',content->>'read_ticket')::text,true);
-  perform set_config('storage.operation','object.list',true);
-  assert not sgi.file_storage_allowed('sgi-documents',sealed_key,false);
-  perform set_config('storage.operation','object.get_authenticated',true);
-  assert sgi.file_storage_allowed('sgi-documents',sealed_key,false);
+  assert has_function_privilege('authenticated','sgi.file_storage_allowed(text,text,boolean)','execute');
+  assert not has_function_privilege('anon','sgi.file_storage_allowed(text,text,boolean)','execute');
+  foreach operation_name in array array['object.get_authenticated','object.get_authenticated_info'] loop
+    perform set_config('storage.operation',operation_name,true);
+    perform set_config('request.headers','{}',true);
+    assert not sgi.file_storage_allowed('sgi-documents',sealed_key,false);
+    perform set_config('request.headers',jsonb_build_object('x-sgi-file-read',content->>'read_ticket')::text,true);
+    assert sgi.file_storage_allowed('sgi-documents',sealed_key,false);
+    assert not sgi.file_storage_allowed('sgi-documents',staging_key,false);
+  end loop;
+  foreach operation_name in array array['object.list','object.sign'] loop
+    perform set_config('storage.operation',operation_name,true);
+    assert not sgi.file_storage_allowed('sgi-documents',sealed_key,false);
+  end loop;
   perform pg_temp.deny_file('reader','content',fid,'{"variant":"original"}',null,'NOT_FOUND','FILEB');
   insert into sgi.files(org_id,purpose,reserved_by,reserved_subject,provider_session,name,media_type,size_bytes,
     ticket_digest,draft_handle_digest,expires_at,state,inspected_at,parent_id,digest)
@@ -150,6 +159,7 @@ begin
   assert (select digest=hash and size_bytes=71 from sgi.files where id=image_id);
   derived:=pg_temp.file_cmd('reader','content',image_id,'{"variant":"preview"}',null);
   assert derived->>'object_key'=job->>'preview_key' and (derived->>'size_bytes')::integer=62;
+  perform set_config('storage.operation','object.get_authenticated',true);
   perform set_config('request.headers',jsonb_build_object('x-sgi-file-read',derived->>'read_ticket')::text,true);
   assert sgi.file_storage_allowed('sgi-documents',derived->>'object_key',false);
   update sgi.sessions set revoked_at=clock_timestamp() where provider_session_id=reader.sid;
