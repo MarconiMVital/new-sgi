@@ -75,6 +75,7 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 - [ ] [08](./SPEC_08_Cadastros.md) · Carregar sete setores, nove tipos, sete modalidades e municípios do IBGE. Garantir identidade estável e vigência em `clients`, `projects`, `municipalities` e `vehicle_catalog_entries`.
   - A implementação da 08 entrega clientes, projetos, marca de primeiro uso, publicação do lote nacional e catálogos independentes por empresa. SQL local em duas conexões e navegação autenticada A/B comprovaram os contratos de A38/A39. Vínculos reais de Frota, Logística e Rateio serão validados nos respectivos módulos. [Contratos e verificação](./docs/cadastros.md)
 - [ ] [09](./SPEC_09_Arquivos.md) · Proteger `files`, `storage_usage` e objetos privados. Validar conteúdo e assinatura, quarentena, antivírus, limite de 10 MB, autorização a cada abertura e alerta de capacidade sem revelar conteúdo.
+  - A reserva, a quarentena, o transporte TUS de 10.000.000 bytes e a promoção com scanner simulado têm prova no emulador. A aprovação hospedada do scanner e a integração do pai veicular permanecem abertas. [Contratos e evidências](./docs/arquivos.md)
 - [ ] Criar contratos Zod por operação, migrations versionadas, projeções e funções SQL de privilégio mínimo. Persistir `audit_events` e `command_receipts`. Verificar RLS, FKs compostas e concorrência em banco real isolado.
 
 **Saída** — executar A05–A08, A24–A39, A54 e A60 nas partes aplicáveis, inclusive negativas de permissão, ID de outra empresa, suspensão e repetição de comandos.

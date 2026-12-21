@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { sessionPermissions, type SessionPermissions } from '@/lib/permissions/contracts'
-import { notifySessionChange, sessionChannel } from '@/lib/auth/browser'
+import { notifySessionChange, privateAccessCheck, sessionChannel } from '@/lib/auth/browser'
 import { Button } from '@/components/ui/button'
 import { type Scope, scope } from '@/lib/auth/contracts'
 import { AccessLayout } from './layout'
@@ -52,6 +52,7 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
       reconnecting = false,
       events: EventSource | undefined
     const hide = () => {
+      window.dispatchEvent(new CustomEvent(privateAccessCheck, { detail: initial.context }))
       revision++
       setAccess('checking')
       events?.close()
@@ -192,6 +193,7 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
     }
   }, [base, initial.context, platform, attempt, leaving])
   async function logout() {
+    window.dispatchEvent(new CustomEvent(privateAccessCheck, { detail: initial.context }))
     setLogoutState('pending')
     setAccess('checking')
     try {
