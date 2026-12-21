@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { catalogRoute } from '@/lib/catalogs/http'
 import { directoryRoute } from '@/lib/directory/http'
 
 import { permissionRoute } from '@/lib/permissions/http'
@@ -8,6 +9,12 @@ async function handle(req: NextRequest, context: { params: Promise<{ path?: stri
   const path = (await context.params).path ?? []
   if (path.length === 1 && path[0] === 'accounts' && req.nextUrl.searchParams.has('purpose'))
     return permissionRoute(req, 'selectors', path)
+  if (
+    path.length === 1 &&
+    (['clients', 'projects', 'vehicle-catalogs'].includes(path[0] ?? '') ||
+      (path[0] === 'municipalities' && req.nextUrl.searchParams.has('purpose')))
+  )
+    return catalogRoute(req, 'selectors', path)
   return directoryRoute(req, 'selectors', path)
 }
 export {
