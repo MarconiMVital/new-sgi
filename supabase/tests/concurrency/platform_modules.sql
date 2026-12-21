@@ -29,10 +29,13 @@ select platform_session::text,platform_session,platform_actor,'platform',1,now()
 insert into sgi.sessions(handle_digest,provider_session_id,subject,role,credential_version,org_id,account_id,generation)
 select member_session::text,member_session,member_actor,'member',1,company,account_id,1 from race.context;
 
-create table race.requests(org_id uuid not null);
-create view sgi.module_open_requests as select org_id from race.requests;
-create view sgi.module_open_trips as select org_id from race.requests where false;
-create view sgi.module_open_receipts as select org_id from race.requests where false;
+create view sgi.module_open_trips as select org_id from sgi.requests where false;
+create view sgi.module_open_receipts as select org_id from sgi.requests where false;
+insert into sgi.municipalities(ibge_code,name,uf,source_version) values('1100015','Alta Floresta','RO','Ensaio');
+select sgi.seed_company_catalogs(company) from race.context;
+insert into sgi.memberships(org_id,account_id,group_id)
+ select company,account_id,g.id from race.context join sgi.groups g on g.org_id=company and g.template_code='requester';
+insert into sgi.projects(org_id,code,label,is_internal) select company,'P12','Viagem',true from race.context;
 
 create function race.configure(revision int, enable_logistics boolean) returns jsonb
 language sql as $$
@@ -44,9 +47,11 @@ language sql as $$
   from race.context
 $$;
 create function race.open_request() returns uuid language sql as $$
-  insert into race.requests(org_id)
-  select sgi.require_session_capability(member_session,member_actor,'logistics') from race.context
-  returning org_id
+  select (sgi.request_command(member_session,member_actor,'requests.create',null,jsonb_build_object(
+    'kind','people','origin','1100015','destination','1100015','departure_date','2026-12-20','departure_time','08:00',
+    'project_ids',array[p.id],'employee_ids',array[employee_id],'same_vehicle',true,'common_type','car',
+    'mobilized',false,'needs_lodging',false,'needs_allowance',false,'allowances','[]'::jsonb
+  ),gen_random_uuid())->>'id')::uuid from race.context join sgi.projects p on p.org_id=company and p.code='P12'
 $$;
 
 -- Confirmar a contenção real pela árvore de locks antes de liberar a primeira
@@ -97,20 +102,21 @@ select pg_temp.start_waiter('select race.configure(2,false)');
 commit;
 select pg_temp.expect_error('WORK_PENDING');
 do $$begin
-  assert (select count(*)=1 from race.requests);
+  assert (select count(*)=1 from sgi.module_open_requests);
   assert (select revision=2 from sgi.companies);
 end$$;
 
 -- Com a pendência resolvida, a desativação confirma primeiro. O produtor
 -- que estava aguardando não pode mais criar trabalho para a função retirada.
-delete from race.requests;
+-- Encerrar a obrigação da fixture para testar a ordem inversa dos locks.
+update sgi.requests set state='rejected' where org_id=(select company from race.context);
 begin;
 select race.configure(2,false);
 select pg_temp.start_waiter('select race.open_request()');
 commit;
 select pg_temp.expect_error('FEATURE_DISABLED');
 do $$begin
-  assert not exists(select from race.requests);
+  assert not exists(select from sgi.module_open_requests);
   assert (select revision=3 from sgi.companies);
   assert (select count(*)=2 from sgi.platform_receipts);
   assert (select count(*)=2 from sgi.platform_audit);
