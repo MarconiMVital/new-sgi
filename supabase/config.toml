@@ -122,3 +122,13 @@ import_map = "./functions/deno.json"
 [functions.platform-notifications]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# Ingresso TUS com ticket da reserva e autorização por sessão no servidor.
+[functions.file-transfer]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Inspeção e descarte iniciados exclusivamente pelo scheduler autenticado.
+[functions.file-worker]
+verify_jwt = false
+import_map = "./functions/deno.json"
