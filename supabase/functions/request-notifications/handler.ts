@@ -3,6 +3,12 @@ import type { FileEnvironment } from '../_shared/files.ts'
 import { mailConfig, noticeClaim, noticeHandler, submit } from '../_shared/business-notice.ts'
 
 const events = z.enum(['approved', 'returned', 'rejected'])
+const projectTemplate = z.strictObject({
+  event_kind: events,
+  template_id: z.int().positive(),
+  template_version: z.string(),
+})
+const prefix = (kind: z.infer<typeof events>) => 'SGI_REQUEST_' + kind.toUpperCase()
 const claim = noticeClaim.extend({ event_kind: events })
 const messages = {
   approved: {
@@ -25,11 +31,27 @@ const messages = {
 
 export function requestNotifications(env: FileEnvironment, send: typeof fetch = fetch) {
   return noticeHandler(env, send, async (local, rpc) => {
+    const useProject = !local &&
+      events.options.some((kind) =>
+        env.get(prefix(kind) + '_TEMPLATE_ID') === undefined &&
+        env.get(prefix(kind) + '_TEMPLATE_VERSION') === undefined
+      )
+    const templates = useProject
+      ? z.array(projectTemplate).max(3).parse(
+        await (await rpc('sgi_request_notice_templates', {})).json(),
+      )
+      : []
     const configs = new Map(
       events.options.map(
         (kind) => [
           kind,
-          mailConfig(env, local, 'SGI_REQUEST_' + kind.toUpperCase(), messages[kind].model),
+          mailConfig(
+            env,
+            local,
+            prefix(kind),
+            messages[kind].model,
+            templates.find((row) => row.event_kind === kind),
+          ),
         ],
       ),
     )

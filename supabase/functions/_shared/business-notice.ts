@@ -24,7 +24,12 @@ export function mailConfig(
   local: boolean,
   envPrefix: string,
   logicalName: string,
+  projectTemplate?: { template_id: number; template_version: string },
 ) {
+  const configuredId = env.get(envPrefix + '_TEMPLATE_ID')
+  const configuredVersion = env.get(envPrefix + '_TEMPLATE_VERSION')
+  // ID e versão pertencem à mesma fonte. Uma configuração parcial aguarda correção.
+  const useProject = configuredId === undefined && configuredVersion === undefined
   const parsed = z.object({
     template: z.coerce.number().int().positive(),
     version: z.string().refine((value) =>
@@ -35,8 +40,12 @@ export function mailConfig(
     recipients: z.array(z.email()).min(1),
     apiKey: z.string().min(1),
   }).safeParse({
-    template: local ? 1 : env.get(envPrefix + '_TEMPLATE_ID'),
-    version: local ? logicalName + '.v1' : env.get(envPrefix + '_TEMPLATE_VERSION'),
+    template: local ? 1 : useProject ? projectTemplate?.template_id : configuredId,
+    version: local
+      ? logicalName + '.v1'
+      : useProject
+      ? projectTemplate?.template_version
+      : configuredVersion,
     from: local ? 'avisos@sgi.example' : env.get('BREVO_NOTIFICATIONS_FROM'),
     recipients: [...recipientPolicy(env, local).permitted],
     apiKey: local ? 'local' : env.get('BREVO_API_KEY'),

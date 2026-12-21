@@ -11,6 +11,9 @@ async function run(
   kind: keyof typeof events,
   overrides: Record<string, string> = {},
   unknown = false,
+  templates: { event_kind: keyof typeof events; template_id: number; template_version: string }[] =
+    [],
+  missingPair = false,
 ) {
   const secret = 's'.repeat(32)
   const env = new Map(Object.entries({
@@ -26,7 +29,12 @@ async function run(
     ['SGI_REQUEST_' + kind.toUpperCase() + '_TEMPLATE_VERSION']: events[kind][0],
     ...overrides,
   }))
+  if (missingPair) {
+    env.delete('SGI_REQUEST_' + kind.toUpperCase() + '_TEMPLATE_ID')
+    env.delete('SGI_REQUEST_' + kind.toUpperCase() + '_TEMPLATE_VERSION')
+  }
   const calls: Record<string, unknown>[] = []
+  let templateQueries = 0
   const claimed = {
     attempt_id: crypto.randomUUID(),
     delivery_id: crypto.randomUUID(),
@@ -36,6 +44,11 @@ async function run(
   const handler = requestNotifications(env, async (url, options) => {
     const req = new Request(url, options)
     const args = await req.json()
+    if (req.url.endsWith('sgi_request_notice_templates')) {
+      templateQueries++
+      assert.deepEqual(args, {})
+      return Response.json(templates)
+    }
     calls.push(args)
     if (req.url.endsWith('sgi_claim_request_notice')) {
       return Response.json(args.mail_versions[kind] ? [claimed] : [])
@@ -50,7 +63,7 @@ async function run(
     new Request('https://sgi.example', { method: 'POST', headers: { 'x-sgi-job-secret': secret } }),
   )
   assert.equal(result.status, 204)
-  return { calls, claimed }
+  return { calls, claimed, templateQueries }
 }
 
 Deno.test('cada decisão reserva sua versão e envia o modelo do evento ao destino controlado', async () => {
@@ -80,4 +93,66 @@ Deno.test('modelo ausente preserva obrigação; endereço inelegível e aceite i
     'recipient_denied',
   )
   assert.equal((await run('rejected', {}, true)).calls.at(-1)?.outcome, 'uncertain')
+})
+
+Deno.test('na ausência do par na Edge, a reserva usa o modelo da decisão configurado no projeto', async () => {
+  const project = [{
+    event_kind: 'returned' as const,
+    template_id: 45,
+    template_version: 'aviso.corrigir.v4',
+  }]
+  const { calls, templateQueries } = await run('returned', {}, false, project, true)
+  assert.equal(templateQueries, 1)
+  assert.equal((calls[0]?.mail_versions as Record<string, string>).returned, 'aviso.corrigir.v4')
+  assert.equal(calls[1]?.templateId, 45)
+  assert.equal(calls[2]?.outcome, 'accepted')
+  const blocked = await run(
+    'returned',
+    { SGI_ALLOWED_RECIPIENTS: '*@sgi.example' },
+    false,
+    project,
+    true,
+  )
+  assert.equal(blocked.calls.length, 1)
+  const denied = await run(
+    'returned',
+    { SGI_ALLOWED_RECIPIENTS: 'outra@sgi.example' },
+    false,
+    project,
+    true,
+  )
+  assert.equal(denied.calls.at(-1)?.reason_code, 'recipient_denied')
+  const wrong = await run('returned', {}, false, [{
+    ...project[0]!,
+    template_version: 'aviso.reprovar.v1',
+  }], true)
+  assert.equal(wrong.calls.length, 1)
+})
+Deno.test('pares existentes na Edge prevalecem e configuração parcial não mistura ID e versão', async () => {
+  const project = [{
+    event_kind: 'returned' as const,
+    template_id: 45,
+    template_version: 'aviso.corrigir.v4',
+  }]
+  const full = await run(
+    'returned',
+    {
+      SGI_REQUEST_APPROVED_TEMPLATE_ID: '35',
+      SGI_REQUEST_APPROVED_TEMPLATE_VERSION: 'aviso.aprovar.v1',
+      SGI_REQUEST_REJECTED_TEMPLATE_ID: '36',
+      SGI_REQUEST_REJECTED_TEMPLATE_VERSION: 'aviso.reprovar.v1',
+    },
+    false,
+    project,
+  )
+  assert.equal(full.templateQueries, 0)
+  assert.equal(full.calls[1]?.templateId, 32)
+  const partial = await run(
+    'returned',
+    { SGI_REQUEST_RETURNED_TEMPLATE_VERSION: '' },
+    false,
+    project,
+  )
+  assert.equal(partial.calls.length, 1)
+  assert.equal((partial.calls[0]?.mail_versions as Record<string, string | null>).returned, null)
 })
