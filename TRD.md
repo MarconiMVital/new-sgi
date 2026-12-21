@@ -1188,13 +1188,13 @@ Na API de verbas, valores em centavos são strings decimais inteiras para conser
 
 #### Prestação de contas da mesma verba
 
-Em `POST /api/v1/allowances/{id}/settlements`, o Financeiro registra uso de R$ 95,00 sobre R$ 120,00 autorizados. A devolução de R$ 25,00 ocorre fora do sistema. O Rateio considera 9.500 centavos uma única vez.
+Em `POST /api/v1/allowances/{id}/settlements`, o Financeiro registra uso de R$ 95,00 sobre R$ 120,00 autorizados. A devolução de R$ 25,00 ocorre fora do sistema. Os valores monetários trafegam como strings decimais de centavos para preservar a precisão de `bigint`. O Rateio considera 9.500 centavos uma única vez.
 
 ```json
 {
   "revision": 3,
-  "used_cents": 9500,
-  "returned_cents": 2500,
+  "used_cents": "9500",
+  "returned_cents": "2500",
   "return_note": "Devolução conferida pelo Financeiro"
 }
 ```

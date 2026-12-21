@@ -46,7 +46,9 @@ export function AllowanceScreen({
   permissions?: SessionPermissions
 }) {
   const access = workspaceAccess(permissions ?? { admin: false, lead: false, actions: [] })
-  const allowed = access.allowance_decide
+  const dashboard = page.mode === 'dashboard'
+  const allowed =
+    access.allowance_decide || (dashboard && (access.settlement_read || access.settlement_write))
   const heading = useRef<HTMLHeadingElement>(null)
   const [mode, setMode] = useState<DecisionMode>('view')
   const [written, setWritten] = useState<AllowanceDetail>()
@@ -63,7 +65,6 @@ export function AllowanceScreen({
     flushSync(() => setMode(next))
     heading.current?.focus()
   }
-  const dashboard = page.mode === 'dashboard'
   const title = !allowed
     ? 'Acesso indisponível'
     : dashboard
@@ -85,7 +86,9 @@ export function AllowanceScreen({
         !allowed
           ? undefined
           : dashboard
-            ? 'Revise as verbas individuais da empresa.'
+            ? access.allowance_decide
+              ? 'Revise as verbas individuais da empresa.'
+              : 'Consulte suas ações financeiras.'
             : page.mode === 'queue'
               ? 'A decisão financeira é registrada por colaborador.'
               : data &&
@@ -98,7 +101,7 @@ export function AllowanceScreen({
       }
       headingAction={
         dashboard &&
-        allowed && (
+        access.allowance_decide && (
           <Button variant="outline" asChild>
             <Link href={allowancesRoot}>Revisar verbas</Link>
           </Button>
@@ -113,7 +116,7 @@ export function AllowanceScreen({
       tenant={{
         company: initial.company_name ?? 'Empresa',
         person: initial.employee_name ?? '',
-        role: 'Avaliador de verbas',
+        role: access.allowance_decide ? 'Avaliador de verbas' : 'Financeiro',
         breadcrumb: [initial.company_name, initial.unit_name].filter(Boolean).join(' / '),
         section: 'Financeiro',
         notifications: access.notifications,
@@ -125,9 +128,26 @@ export function AllowanceScreen({
         ),
       }}
     >
+      {dashboard && (access.settlement_read || access.settlement_write) && (
+        <section className="platform-card">
+          <h2>Prestações de contas</h2>
+          <div className="platform-actions">
+            {access.settlement_read && (
+              <Button variant="outline" asChild>
+                <Link href="/workspace/settlements">Consultar prestações</Link>
+              </Button>
+            )}
+            {access.settlement_write && (
+              <Button asChild>
+                <Link href="/workspace/settlements/new">Registrar prestação</Link>
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
       {!allowed ? (
         <p role="alert">Você não tem acesso às verbas individuais.</p>
-      ) : page.mode !== 'detail' ? (
+      ) : !access.allowance_decide ? null : page.mode !== 'detail' ? (
         <AllowanceQueue context={initial.context} dashboard={dashboard} />
       ) : data ? (
         <AllowanceDecision

@@ -490,3 +490,30 @@ test('seletor de viagens usa projeção mínima, paginação própria e o total 
   returned = { total: 1, items: [{ ...option, finance_state: 'awaiting_finance' }] }
   expect((await call('/transport-options')).status).toBe(503)
 })
+test('a versão 4 distingue prestação registrada por beneficiário e mantém a fotografia das outras versões', async () => {
+  const current = { 'X-SGI-Request-View': '4' }
+  const query = '?finance_state=recorded_settlement'
+  returned = { items: [{ ...summary, finance_state: 'recorded_settlement' }], total: 1 }
+  expect((await call(query, 'GET', undefined, current)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_list_v4')
+  expect((await call(query)).status).toBe(400)
+  expect((await call('')).status).toBe(503)
+  const line = {
+    id,
+    employee_id: emp,
+    requested_cents: '12000',
+    reviewed_cents: '10000',
+    final_cents: '10000',
+    finance_state: 'approved',
+    settlement_state: 'recorded',
+  }
+  returned = { ...detail, finance_state: 'recorded_settlement', allowances: [line] }
+  expect((await call('/' + id, 'GET', undefined, current)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_detail_v4')
+  expect((await call('/' + id)).status).toBe(503)
+  const previousLine = { ...line }
+  Reflect.deleteProperty(previousLine, 'settlement_state')
+  returned = { ...detail, allowances: [previousLine] }
+  expect((await call('/' + id, 'GET', undefined, current)).status).toBe(503)
+  expect((await call('/' + id)).status).toBe(200)
+})

@@ -1,0 +1,51 @@
+.settlement-task,
+.settlement-history,
+.settlement-history li {
+  display: grid;
+  gap: var(--sgi-espaco-16);
+  min-width: 0;
+}
+.settlement-history li + li {
+  padding-top: var(--sgi-espaco-16);
+  border-top: 1px solid var(--sgi-cor-line);
+}
+.settlement-task .allowance-values dt,
+.settlement-history dt {
+  font-size: 12px;
+  line-height: 18px;
+}
+.settlement-task .auth-field textarea,
+.settlement-filters select,
+.settlement-filters input {
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  padding: var(--sgi-espaco-8) var(--sgi-espaco-12);
+  min-height: 44px;
+  max-width: 100%;
+  width: 100%;
+}
+.settlement-history li,
+.settlement-task dd {
+  overflow-wrap: anywhere;
+}
+.settlement-picker .platform-options {
+  position: relative;
+  margin-block-start: var(--sgi-espaco-4);
+  inset: auto;
+}
+@media (min-width: 768px) {
+  .settlement-task {
+    grid-template-columns: minmax(0, 664fr) minmax(0, 376fr);
+    gap: var(--sgi-espaco-24);
+  }
+  .settlement-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.settlement-task .platform-notice + .platform-actions {
+  margin-top: 0;
+}
+.settlement-ref {
+  display: block;
+  color: var(--sgi-cor-muted);
+}

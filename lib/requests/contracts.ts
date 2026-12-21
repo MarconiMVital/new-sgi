@@ -18,6 +18,7 @@ const finance = z.enum([
   'not_submitted',
   'awaiting_finance',
   'pending_settlement',
+  'recorded_settlement',
   'rejected',
   'mixed',
 ])
@@ -151,8 +152,10 @@ export const requestSummary = requestResult.extend({
   creation_mode: z.enum(['submitted', 'direct']),
   finance_state: finance,
 })
+const v3Finance = finance.exclude(['recorded_settlement'])
 const legacyFinance = finance.extract(['none', 'not_submitted', 'awaiting_finance'])
 export const requestList = z.array(requestSummary)
+export const v3RequestList = z.array(requestSummary.extend({ finance_state: v3Finance }))
 export const legacyRequestList = z.array(requestSummary.extend({ finance_state: legacyFinance }))
 export const requestProjectOption = projectOption.safeExtend({ revision })
 const requestSnapshot = requestSummary.extend({
@@ -195,7 +198,11 @@ const requestSnapshot = requestSummary.extend({
     ]),
   ),
 })
+const settledLine = requestSnapshot.shape.allowances.element.extend({
+  settlement_state: z.enum(['not_required', 'pending', 'recorded']),
+})
 export const requestDetail = requestSnapshot.extend({
+  allowances: z.array(settledLine.partial({ settlement_state: true })),
   can_review: z.boolean(),
   can_correct: z.boolean(),
   events: z.array(
@@ -216,6 +223,12 @@ export const requestDetail = requestSnapshot.extend({
       snapshot: requestSnapshot,
     }),
   ),
+})
+export const v4RequestDetail = requestDetail.extend({ allowances: z.array(settledLine) })
+const v3Snapshot = requestSnapshot.extend({ finance_state: v3Finance })
+export const v3RequestDetail = requestDetail.extend({
+  ...v3Snapshot.shape,
+  events: z.array(requestDetail.shape.events.element.extend({ snapshot: v3Snapshot })),
 })
 const legacySnapshot = requestSnapshot.extend({
   finance_state: legacyFinance,

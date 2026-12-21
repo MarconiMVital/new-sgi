@@ -18,6 +18,7 @@ import { allowancesRoot } from './routes'
 const categories: Record<AllowanceCategory, string> = {
   awaiting_finance: 'Aguardando avaliação',
   pending_settlement: 'Prestação pendente',
+  recorded_settlement: 'Prestação registrada',
   rejected: 'Verbas reprovadas',
   none: 'Pedidos sem verba',
 }

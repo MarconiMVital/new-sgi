@@ -3,22 +3,22 @@ import { positiveCents } from '@/lib/requests/contracts'
 import { directoryQuery } from '@/lib/directory/contracts'
 import { revisionInput } from '@/lib/platform/contracts'
 
-export const allowanceCategory = z.enum([
-  'awaiting_finance',
-  'pending_settlement',
-  'rejected',
-  'none',
-])
+const legacyCategory = z.enum(['awaiting_finance', 'pending_settlement', 'rejected', 'none'])
+export const allowanceCategory = z.enum([...legacyCategory.options, 'recorded_settlement'])
 export const allowanceQuery = directoryQuery.pick({ limit: true, cursor: true }).extend({
   category: allowanceCategory.default('awaiting_finance'),
 })
+export const legacyAllowanceQuery = allowanceQuery.extend({
+  category: legacyCategory.default('awaiting_finance'),
+})
 const count = z.int().nonnegative()
-export const allowanceCounts = z.strictObject({
+const legacyCounts = z.strictObject({
   awaiting_finance: count,
   pending_settlement: count,
   rejected: count,
   none: count,
 })
+export const allowanceCounts = legacyCounts.extend({ recorded_settlement: count })
 const name = z.string().min(1)
 const instant = z.iso.datetime({ offset: true })
 export const allowanceItem = z.strictObject({
@@ -37,6 +37,7 @@ export const allowancePage = z.strictObject({
   // O indicador agrega várias autorizações bigint e pode exceder o limite de uma verba.
   pending_cents: z.string().regex(/^(0|[1-9]\d*)$/),
 })
+export const legacyAllowancePage = allowancePage.extend({ counts: legacyCounts })
 export const allowanceDetail = allowanceItem
   .extend({
     employee_name: name,
@@ -46,7 +47,7 @@ export const allowanceDetail = allowanceItem
     reviewed_cents: positiveCents,
     final_cents: positiveCents.nullable(),
     finance_state: z.enum(['awaiting_finance', 'approved', 'adjusted', 'rejected']),
-    settlement_state: z.enum(['not_required', 'pending']),
+    settlement_state: z.enum(['not_required', 'pending', 'recorded']),
     total_cents: positiveCents.nullable(),
     reason: z.string().nullable(),
     supplements: z.array(
@@ -69,7 +70,7 @@ export const allowanceDetail = allowanceItem
         (decided ? Boolean(value.reason?.trim()) : value.reason === null)
       )
     }
-    if (!value.final_cents || !value.total_cents || value.settlement_state !== 'pending')
+    if (!value.final_cents || !value.total_cents || value.settlement_state === 'not_required')
       return false
     if (
       value.finance_state === 'approved'
@@ -83,6 +84,9 @@ export const allowanceDetail = allowanceItem
     )
     return total === BigInt(value.total_cents)
   }, 'Combinação de valores e situação financeira inválida.')
+export const legacyAllowanceDetail = allowanceDetail.refine(
+  (value) => value.settlement_state !== 'recorded',
+)
 const reason = z.string().trim().min(1)
 export const allowanceDecision = z.discriminatedUnion('decision', [
   revisionInput.extend({ decision: z.literal('approve'), reason: reason.optional() }),

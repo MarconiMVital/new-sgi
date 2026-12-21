@@ -14,6 +14,7 @@ export const logisticsLabels = {
 export const financeLabels = {
   none: 'Sem verba',
   pending_settlement: 'Prestação pendente',
+  recorded_settlement: 'Prestação registrada',
   rejected: 'Verba reprovada',
   mixed: 'Situações por beneficiário',
   not_submitted: 'Não encaminhada',
@@ -65,11 +66,15 @@ export interface Draft {
   amounts: Amounts
   notes: string
 }
-export function signedCents(input: string = ''): string | null {
+export function nonnegativeCentsInput(input: string): string | null {
   const match = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(input.trim())
   if (!match?.[1] || match[1].length > 17) return null
   const cents = BigInt(match[1] + (match[2] ?? '').padEnd(2, '0'))
-  return cents > 0n && cents <= 9223372036854775807n ? cents.toString() : null
+  return cents <= 9223372036854775807n ? cents.toString() : null
+}
+export function signedCents(input: string = ''): string | null {
+  const cents = nonnegativeCentsInput(input)
+  return cents === '0' ? null : cents
 }
 export function brlInput(cents: string) {
   const amount = BigInt(cents)
