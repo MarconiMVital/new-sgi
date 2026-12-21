@@ -156,6 +156,19 @@ test('escritas usam identidade autenticada, chave da intenção e revisão', asy
 })
 test('formulário valida condições, projetos e valores exatos nos dois níveis da jornada', () => {
   expect(createRequest.parse(trip)).toEqual(trip)
+  const selected = 'abcd0123-4567-4abc-8def-0123456789ab'
+  const selectedTrip = { ...trip, project_ids: [selected] }
+  const upper = selected.toUpperCase()
+  expect(
+    createRequest.parse({ ...selectedTrip, project_revisions: { [upper]: 2 } }).project_revisions,
+  ).toEqual({ [selected]: 2 })
+  expect(
+    resubmitRequest.safeParse({
+      ...selectedTrip,
+      revision: 2,
+      project_revisions: { [selected]: 1, [upper]: 2 },
+    }).success,
+  ).toBe(false)
   const split = {
     ...trip,
     same_vehicle: false,

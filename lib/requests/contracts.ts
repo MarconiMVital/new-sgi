@@ -48,7 +48,16 @@ const requestInput = z.strictObject({
   departure_time: time,
   return_date: date.nullish(),
   project_ids: uniqueIds,
-  project_revisions: z.record(id, revision).optional(),
+  project_revisions: z
+    .record(id, revision)
+    .refine((values) => {
+      const keys = Object.keys(values)
+      return new Set(keys.map((k) => k.toLowerCase())).size === keys.length
+    }, 'Cada projeto deve ter uma única revisão.')
+    .transform((values) =>
+      Object.fromEntries(Object.entries(values).map(([key, value]) => [key.toLowerCase(), value])),
+    )
+    .optional(),
   employee_ids: uniqueIds,
   same_vehicle: z.boolean(),
   mobilized: z.boolean(),

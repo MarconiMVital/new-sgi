@@ -284,7 +284,11 @@ async function smoke(mode: string, preflight: boolean) {
     compareRequestTenants(requester.session, lead.session, manager.session, other.session)
     stage = 'referências e seletores autorizados'
     const office = envelope(
-      await protectedApi(requester.ctx, 'selectors/projects?purpose=request&limit=1', 200),
+      await protectedApi(
+        requester.ctx,
+        'selectors/projects?purpose=request&with_revision=true&limit=1',
+        200,
+      ),
       z.array(project).min(1),
     )[0]!
     const car = envelope(
@@ -517,7 +521,11 @@ async function smoke(mode: string, preflight: boolean) {
       error instanceof Error && /^HTTP \d{3} \(esperado [0-9/]+\)$/.test(error.message)
         ? ' ' + error.message
         : ''
-    console.error('SPEC 12 · Interrompido em ' + stage + safe)
+    const source =
+      error instanceof Error ? /requests-dev-check\.ts:(\d+):\d+/.exec(error.stack ?? '') : null
+    console.error(
+      'SPEC 12 · Interrompido em ' + stage + safe + (source ? ' · linha ' + source[1] : ''),
+    )
   } finally {
     try {
       await pin?.verify()
