@@ -63,9 +63,11 @@ beforeAll(async () => {
  create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;`)
   for (const name of readdirSync('supabase/migrations')
     .sort()
-    // O emulador de Auth não contém o serviço de Storage. As migrations de arquivos
-    // são exercitadas no PostgreSQL com Storage e Cron reais em test:db.
-    .filter((x) => !x.endsWith('_sgi_jobs.sql') && !x.includes('_private_file_')))
+    // Storage, frota, filas e constraints GiST são exercitados no PostgreSQL do Supabase local.
+    .filter(
+      (x) =>
+        !x.endsWith('_sgi_jobs.sql') && !x.includes('_private_file_') && !x.includes('_fleet_'),
+    ))
     await pg.exec(readFileSync('supabase/migrations/' + name, 'utf8'))
 }, 30000)
 beforeEach(async () => {
