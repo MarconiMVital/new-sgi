@@ -1,5 +1,5 @@
 import Image from 'next/image'
-import { ClipboardList, Truck } from 'lucide-react'
+import { ClipboardList, Truck, Wallet } from 'lucide-react'
 import Link from 'next/link'
 import type { directoryLinks } from './navigation'
 
@@ -28,6 +28,8 @@ export function NavigationLinks({
         <ClipboardList size={22} aria-hidden="true" />
       ) : link.path.startsWith('/workspace/vehicles') ? (
         <Truck size={22} aria-hidden="true" />
+      ) : link.path === '/workspace/allowances' ? (
+        <Wallet size={22} aria-hidden="true" />
       ) : (
         <Image alt="" src={link.icon} width={22} height={22} />
       )}

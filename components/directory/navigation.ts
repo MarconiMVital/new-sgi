@@ -12,6 +12,7 @@ export function workspaceAccess(permissions: SessionPermissions) {
   const direct = permissions.lead && requestGrant('request.create', 'own_direct')
   const review = permissions.lead && requestGrant('request.review', 'lead')
   return {
+    allowance_decide: granted('allowance.decide'),
     request_read: readRequests,
     request_org: granted('request.read'),
     request_create: requestGrant('request.create', 'self') || direct,
@@ -35,6 +36,9 @@ export function canOpenWorkspace(path: string[], access: ReturnType<typeof works
   switch (area) {
     case undefined:
       return true
+    case 'finance':
+    case 'allowances':
+      return access.allowance_decide
     case 'vehicles':
       return target === 'new' || action === 'edit' ? access.fleet_write : access.fleet_read
     case 'requests':
@@ -64,6 +68,7 @@ export function directoryLinks(
     Partial<
       Pick<
         ReturnType<typeof workspaceAccess>,
+        | 'allowance_decide'
         | 'fleet_read'
         | 'fleet_write'
         | 'lead'
@@ -137,6 +142,11 @@ export function directoryLinks(
       label: 'Transporte e uso',
       icon: '/auth/layers.svg',
     })
+  if (a.allowance_decide)
+    result.push(
+      { path: '/workspace/finance', label: 'Painel financeiro', icon: '/directory/overview.svg' },
+      { path: '/workspace/allowances', label: 'Verbas individuais', icon: '/auth/layers.svg' },
+    )
   if (a.notifications || a.lead)
     result.push({
       path: '/workspace/notifications',

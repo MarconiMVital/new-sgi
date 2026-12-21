@@ -1,0 +1,86 @@
+.allowance-dashboard,
+.allowance-values,
+.allowance-metrics,
+.allowance-task,
+.allowance-history {
+  display: grid;
+  gap: var(--sgi-espaco-16);
+  min-width: 0;
+}
+.platform-main:has(> .allowance-dashboard) > .access-heading {
+  padding: var(--sgi-espaco-24);
+  background: var(--sgi-cor-deep);
+  border-radius: var(--sgi-raio-12);
+  color: var(--sgi-cor-white);
+}
+.platform-main:has(> .allowance-dashboard) > .access-heading > p,
+.platform-main:has(> .allowance-dashboard) > .access-heading > h1 {
+  color: inherit;
+}
+.platform-main:has(> .allowance-dashboard) > .access-heading > a {
+  justify-self: start;
+  margin-top: var(--sgi-espaco-4);
+}
+.allowance-values dt,
+.allowance-metrics dt,
+.allowance-history span {
+  color: var(--sgi-cor-muted);
+  font-size: 14px;
+}
+.allowance-values dd {
+  border: 1px solid var(--sgi-cor-soft);
+  background: var(--sgi-cor-tint);
+  padding: var(--sgi-espaco-8) var(--sgi-espaco-12);
+  border-radius: var(--sgi-raio-8);
+  margin-top: var(--sgi-espaco-4);
+}
+.allowance-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.allowance-metrics dd {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: clamp(18px, 3vw, 30px);
+  color: var(--sgi-cor-petrol);
+}
+.allowance-metrics small {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--sgi-cor-muted);
+}
+.allowance-history li {
+  display: grid;
+  gap: var(--sgi-espaco-4);
+}
+.allowance-task .auth-field textarea {
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  padding: var(--sgi-espaco-12);
+  resize: vertical;
+}
+@media (min-width: 768px) {
+  .allowance-task {
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  }
+  .allowance-values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .allowance-list .platform-table td > span {
+    display: none;
+  }
+}
+
+.allowance-static dd {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-weight: 600;
+}
+.platform-form > .allowance-actions {
+  margin-top: 0;
+}
+@media (max-width: 767px) {
+  .allowance-actions [data-slot='button'] {
+    width: auto;
+  }
+}
