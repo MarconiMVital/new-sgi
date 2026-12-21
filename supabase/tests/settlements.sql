@@ -139,6 +139,8 @@ begin
   assert (select relrowsecurity from pg_class where oid='sgi.allowance_settlements'::regclass);
 end $$;
 -- A34 integrado: a mesma solicitação percorre as duas frentes com o Rateio desativado.
+-- Fixar o relógio de registro em fevereiro só nesta transação de teste da A16.
+alter table sgi.allowance_settlements alter column recorded_at set default timestamptz '2026-02-02 12:00:00-03';
 do $$
 declare company request_tenants:=(select t from request_tenants t where n='X');
   evaluator request_users:=(select u from request_users u where (n,label)=('X','finance'));
@@ -162,6 +164,8 @@ begin
   select count(*) into notice_count from sgi.deliveries where org_id=company.org;
   settlement:=pg_temp.settle('local','record',line,'{"revision":2,"used_cents":"8500"}',gen_random_uuid());
   assert settlement->>'authorized_cents'='10000' and settlement->>'used_cents'='8500' and settlement->>'returned_cents' is null;
+  assert (select (recorded_at at time zone 'America/Sao_Paulo')::date=date '2026-02-02' from sgi.allowance_settlements where allowance_id=line);
+  assert (select count(*)=1 and min(used_cents)=8500 and min(departure_date)=date '2026-01-30' from sgi.settlement_cost_sources where allowance_id=line);
   perform sgi.trip_command(lead_user.sid,lead_user.subject,'trips.finish',trip,'{"revision":2,"final_date":"2026-02-02"}',gen_random_uuid());
   assert (select final_date=date '2026-02-02' from sgi.requests where id=trip);
   assert not exists(select from sgi.pending_allowance_months where org_id=company.org);
