@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRead, Loading, usePlatformCommand } from '@/components/platform/data'
 import { CommandFeedback } from '@/components/directory/fields'
 import { Button } from '@/components/ui/button'
-import { fleetNotificationList, fleetNotification } from '@/lib/fleet/notifications'
+import { z } from 'zod'
+import { fleetNotification, workspaceNotification } from '@/lib/fleet/notifications'
 import { formatInstant } from '@/lib/format'
 import { fleetRoot } from './routes'
 
@@ -18,15 +19,34 @@ const states = {
   ineligible: 'Destinatário inelegível',
 }
 
-export function FleetNotifications({ context, read }: { context: string; read: boolean }) {
+const legacyNotification = fleetNotification.transform((n) => ({ ...n, source: 'fleet' as const }))
+const noticeList = z.array(workspaceNotification)
+const legacyList = z.array(legacyNotification)
+
+export function FleetNotifications({
+  context,
+  read,
+  combined = false,
+}: {
+  context: string
+  read: boolean
+  combined?: boolean
+}) {
   const [cursor, setCursor] = useState('')
-  const feed = useRead(
+  const params = new URLSearchParams()
+  if (combined) params.set('view', 'workspace')
+  if (cursor) params.set('cursor', cursor)
+  const feed = useRead<z.infer<typeof workspaceNotification>[]>(
     context,
-    'notifications' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
-    fleetNotificationList,
+    'notifications' + (params.size ? '?' + params.toString() : ''),
+    combined ? noticeList : legacyList,
     true,
   )
-  const command = usePlatformCommand(context, fleetNotification, true)
+  const command = usePlatformCommand<z.infer<typeof workspaceNotification>>(
+    context,
+    combined ? workspaceNotification : legacyNotification,
+    true,
+  )
   const refresh = feed.retry
   useEffect(() => {
     const revalidate = () => {
@@ -50,14 +70,21 @@ export function FleetNotifications({ context, read }: { context: string; read: b
       {feed.data.map((n) => (
         <section key={n.id} className="fleet-notice">
           <div className="platform-card">
-            <h2>Alteração na filial</h2>
+            <h2>{n.source === 'fleet' ? 'Alteração na filial' : 'Solicitação devolvida'}</h2>
             <p>
               {formatInstant(n.occurred_at)} · {n.read_at ? 'Lida' : 'Não lida'}
             </p>
             <div className="platform-actions">
-              {read && (
+              {n.source === 'fleet' && read && (
                 <Button asChild>
                   <Link href={fleetRoot + '/' + n.vehicle_id}>Ver veículo</Link>
+                </Button>
+              )}
+              {n.source === 'request' && n.can_correct && (
+                <Button asChild>
+                  <Link href={'/workspace/requests/' + n.request_id + '/correct'}>
+                    Corrigir solicitação
+                  </Link>
                 </Button>
               )}
               {!n.read_at && (
@@ -65,7 +92,14 @@ export function FleetNotifications({ context, read }: { context: string; read: b
                   variant="outline"
                   busy={command.busy}
                   onClick={async () => {
-                    if (await command.send('notifications/' + n.id + '/read', {}, 'PUT')) refresh()
+                    if (
+                      await command.send(
+                        'notifications/' + n.id + '/read' + (combined ? '?view=workspace' : ''),
+                        {},
+                        'PUT',
+                      )
+                    )
+                      refresh()
                   }}
                 >
                   Marcar como lida

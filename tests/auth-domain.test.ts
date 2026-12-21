@@ -63,10 +63,14 @@ beforeAll(async () => {
  create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;`)
   for (const name of readdirSync('supabase/migrations')
     .sort()
-    // Storage, frota, filas e constraints GiST são exercitados no PostgreSQL do Supabase local.
+    // Storage, frota e logística operacional usam extensões verificadas no PostgreSQL do Supabase local.
     .filter(
       (x) =>
-        !x.endsWith('_sgi_jobs.sql') && !x.includes('_private_file_') && !x.includes('_fleet_'),
+        !x.endsWith('_sgi_jobs.sql') &&
+        !x.includes('_private_file_') &&
+        !x.includes('_fleet_') &&
+        !x.includes('_logistics_requests') &&
+        (!x.includes('_request_') || x.endsWith('_request_session_unit.sql')),
     ))
     await pg.exec(readFileSync('supabase/migrations/' + name, 'utf8'))
 }, 30000)

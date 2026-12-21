@@ -111,7 +111,8 @@ export function makeSessions(db: Database, connect = provider) {
   }
   async function rights(sid: string, subject: string) {
     const [row] = await db.rows<{ view: unknown; permissions: unknown; revision: unknown }>(
-      `select to_jsonb(sc) as view,sgi.session_permissions($1,$2) as permissions,
+      `select to_jsonb(sc) || jsonb_build_object('unit_name',sgi.session_unit_name($1,$2)) as view,
+         sgi.session_permissions($1,$2) as permissions,
          sgi.session_permissions_revision($1,$2) as revision from sgi.session_scope($1,$2) sc
        where sc.role in ('admin','member')`,
       [sid, subject],

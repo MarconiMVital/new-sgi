@@ -212,13 +212,11 @@ begin
   assert not pg_temp.a34_allowed(reviewer.provider,reviewer.subject,'request.review');
 end $$;
 
--- Contratos dos seis produtores ausentes: os dados e projeções existem apenas neste ensaio.
+-- As obrigações dos produtores futuros são simuladas. A suíte requests.sql cobre a projeção real da 12.
 create table sgi.module_work_fixture(
   org_id uuid not null, category text not null, state text, used_cents bigint, authorized_cents bigint,
   returned_cents bigint, effective_end date, resolved_version_id uuid
 );
-create view sgi.module_open_requests as select org_id from sgi.module_work_fixture
-  where category='request' and state in ('pending','returned');
 create view sgi.module_open_trips as select org_id from sgi.module_work_fixture
   where category='trip' and state='approved' and
     (effective_end is null or effective_end >= (now() at time zone 'America/Sao_Paulo')::date);
@@ -234,9 +232,9 @@ create view sgi.module_open_revisions as select org_id from sgi.module_work_fixt
 do $$
 declare
   x module_test_context;
-  categories text[] := array['request','trip','receipt','decision','settlement','revision'];
-  states text[] := array['returned','approved','awaiting_receipt','awaiting_finance','pending','required'];
-  capabilities text[] := array['logistics','logistics','logistics','logistics_expenses','logistics_expenses','allocation'];
+  categories text[] := array['trip','receipt','decision','settlement','revision'];
+  states text[] := array['approved','awaiting_receipt','awaiting_finance','pending','required'];
+  capabilities text[] := array['logistics','logistics','logistics_expenses','logistics_expenses','allocation'];
   position int;
   result jsonb; snapshot jsonb; key uuid; old_revision integer;
   removed text[]; category text;
@@ -261,7 +259,7 @@ begin
 
   insert into sgi.module_work_fixture(org_id,category,state,used_cents,authorized_cents,returned_cents) values
     (x.a,'settlement','recorded',8500,10000,0),(x.a,'settlement','recorded',0,10000,0),
-    (x.a,'decision','rejected',null,null,null),(x.b,'request','returned',null,null,null);
+    (x.a,'decision','rejected',null,null,null);
   insert into sgi.module_work_fixture(org_id,category,state,resolved_version_id)
     values (x.a,'revision','required',gen_random_uuid()),(x.a,'revision','optional',null);
   insert into sgi.module_work_fixture(org_id,category,state,effective_end)

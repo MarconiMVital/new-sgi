@@ -309,3 +309,21 @@ test('a fronteira HTTP recusa origem, sessão e resposta divergentes sem divulga
   read.mockRejectedValueOnce(new AccessError('RATE_LIMITED', 20))
   expect((await request('projects')).headers.get('Retry-After')).toBe('20')
 })
+
+test('seletor de pedido versionado conserva a projeção original para os clientes existentes', async () => {
+  const opt = {
+    id,
+    client_id: other,
+    client_name: project.client_name,
+    label: project.label,
+    code: project.code,
+    is_internal: false,
+  }
+  result = [{ ...opt, revision: 3 }]
+  const versioned = await request('selectors/projects?purpose=request&with_revision=true')
+  expect((await versioned.json()).data).toEqual(result)
+  expect(rows.mock.lastCall?.[0]).toContain('request_project_options')
+  result = [opt]
+  expect((await request('selectors/projects?purpose=request&with_revision=true')).status).toBe(503)
+  expect((await request('selectors/projects?purpose=request')).status).toBe(200)
+})

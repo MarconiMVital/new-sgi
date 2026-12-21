@@ -137,3 +137,8 @@ import_map = "./functions/deno.json"
 [functions.fleet-notifications]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# O agendador usa o segredo dedicado do Vault nos avisos de decisão.
+[functions.request-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"

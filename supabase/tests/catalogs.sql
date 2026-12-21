@@ -191,4 +191,24 @@ begin
   perform pg_temp.deny('admin','clients.list',null,'{}',null,'ACTION_FORBIDDEN');
   assert jsonb_array_length(pg_temp.cmd('admin','clients.list',null,'{}',null,'B'))=1;
 end $$;
+-- Chaves JSON com representações distintas do mesmo UUID compartilham a mesma revisão.
+do $$
+declare
+  org uuid := (select t.org from tenants t where org_name='A');
+  project uuid := 'ac9ec033-56e7-46f3-8b2c-6462ccef4bb5';
+begin
+  insert into sgi.projects(id,org_id,code,label,is_internal,revision)
+    values(project,org,'CASE-1','Revisão por UUID',true,2);
+  begin
+    perform sgi.bind_catalog_projects(org,array[project],jsonb_build_object(upper(project::text),1));
+    raise exception 'Revisão obsoleta em chave maiúscula passou';
+  exception when raise_exception then if sqlerrm<>'STALE_REVISION' then raise; end if; end;
+  begin
+    perform sgi.bind_catalog_projects(org,array[project],jsonb_build_object(project,2,upper(project::text),2));
+    raise exception 'Duas chaves para o mesmo projeto passaram';
+  exception when raise_exception then if sqlerrm<>'VALIDATION_FAILED' then raise; end if; end;
+  assert (select first_used_at is null from sgi.projects where id=project);
+  perform sgi.bind_catalog_projects(org,array[project],jsonb_build_object(upper(project::text),2));
+  assert (select first_used_at is not null from sgi.projects where id=project);
+end $$;
 rollback;

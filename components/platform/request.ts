@@ -101,7 +101,24 @@ export async function request<T>(
             .safeParse(fields)
             .data?.map((f) => f.path)
         : undefined
+    const requestFields =
+      options?.directory &&
+      (path === 'requests' || path.startsWith('requests/')) &&
+      (code === 'VALIDATION_FAILED' || code === 'PROJECT_CHANGED')
+        ? z
+            .array(
+              z.object({
+                path: z
+                  .string()
+                  .max(160)
+                  .regex(/^[a-z_]+(?:\.[a-z_0-9-]+)*$/),
+              }),
+            )
+            .safeParse(fields)
+            .data?.map((field) => field.path)
+        : undefined
     const invalidFields =
+      requestFields ??
       staleProjects ??
       (code === 'PLATE_TAKEN'
         ? ['plate']

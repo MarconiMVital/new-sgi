@@ -1,0 +1,193 @@
+import 'server-only'
+import { randomUUID } from 'node:crypto'
+import { NextResponse, type NextRequest } from 'next/server'
+import { z } from 'zod'
+import { AccessError, cookieName, handle } from '@/lib/auth/contracts'
+import { db } from '@/lib/auth/database'
+import { readJsonBody, sessions } from '@/lib/auth/http'
+import { limit } from '@/lib/auth/records'
+import { matches, verifier } from '@/lib/auth/vault'
+import { privateHeaders } from '@/lib/files/content'
+import {
+  createRequest,
+  decideRequest,
+  requestDetail,
+  requestList,
+  requestQuery,
+  requestResult,
+  resubmitRequest,
+} from './contracts'
+
+const writes = { create: createRequest, resubmit: resubmitRequest, decide: decideRequest }
+const routes = {
+  '': { GET: 'list', POST: 'create' },
+  ':id': { GET: 'get' },
+  ':id/resubmissions': { POST: 'resubmit' },
+  ':id/decisions': { POST: 'decide' },
+} as const
+const errors = {
+  NOT_FOUND: [404, 'Solicitação ou referência indisponível.'],
+  INVALID_INPUT: [400, 'Confira os campos informados.'],
+  VALIDATION_FAILED: [422, 'Confira os campos indicados.'],
+  ACTION_FORBIDDEN: [403, 'Esta ação não está disponível.'],
+  FEATURE_DISABLED: [403, 'A seção necessária está desativada.'],
+  PROJECT_CHANGED: [409, 'Os dados do projeto mudaram. Selecione o projeto novamente.'],
+  STALE_REVISION: [409, 'A revisão mudou. Confira o pedido antes de confirmar.'],
+  STATE_CONFLICT: [409, 'A situação atual do pedido impede esta alteração.'],
+  IDEMPOTENCY_CONFLICT: [409, 'Esta tentativa já foi usada com outros dados.'],
+  DEPENDENCY_UNAVAILABLE: [503, 'Não foi possível concluir agora. Tente novamente.'],
+} as const
+const fieldNames = new Set([...Object.keys(createRequest.shape), 'revision', 'decision', 'reason'])
+function has<T extends object>(obj: T, key: PropertyKey): key is keyof T {
+  return Object.hasOwn(obj, key)
+}
+
+function readList(query: Record<string, string>, context: string) {
+  const { cursor, ...filters } = requestQuery.parse(query)
+  const sign = (id: string) => verifier('request-list', JSON.stringify([context, filters, id]))
+  let after: string | undefined
+  if (cursor) {
+    const [id, signature, ...extra] = cursor.split('.')
+    if (
+      !id ||
+      !z.uuid().safeParse(id).success ||
+      !signature ||
+      extra.length ||
+      !matches(signature, sign(id))
+    )
+      throw new AccessError('INVALID_INPUT')
+    after = id
+  }
+  return {
+    input: { ...filters, after, limit: filters.limit + 1 },
+    read(value: unknown) {
+      const result = z
+        .strictObject({ items: requestList.max(filters.limit + 1), total: z.int().nonnegative() })
+        .safeParse(value)
+      if (!result.success || result.data.items.length > result.data.total)
+        throw new Error('DEPENDENCY_UNAVAILABLE')
+      const data = result.data.items.slice(0, filters.limit)
+      const last = data.at(-1)
+      return {
+        data,
+        meta: {
+          total: result.data.total,
+          next_cursor:
+            last && result.data.items.length > data.length ? last.id + '.' + sign(last.id) : null,
+        },
+      }
+    },
+  }
+}
+function failure(req: NextRequest, error: unknown, requestId: string) {
+  let code: string, status: number, message: string
+  let fields: { path: string; code: string }[] | undefined
+  if (error instanceof AccessError) ({ code, status, message } = error)
+  else {
+    let key: keyof typeof errors = 'DEPENDENCY_UNAVAILABLE'
+    if (error instanceof z.ZodError) {
+      key = error.issues.some((i) => i.code === 'unrecognized_keys')
+        ? 'INVALID_INPUT'
+        : 'VALIDATION_FAILED'
+      fields = error.issues.map((i) => ({ path: i.path.join('.'), code: i.code }))
+    } else if (error instanceof Error && has(errors, error.message)) {
+      key = error.message
+      if (
+        key === 'VALIDATION_FAILED' &&
+        'detail' in error &&
+        typeof error.detail === 'string' &&
+        fieldNames.has(error.detail)
+      )
+        fields = [{ path: error.detail, code: 'invalid_value' }]
+      if (key === 'PROJECT_CHANGED') fields = [{ path: 'project_ids', code: 'stale_revision' }]
+    }
+    code = key
+    ;[status, message] = errors[key]
+  }
+  const headers = new Headers(privateHeaders)
+  if (error instanceof AccessError && error.retryAfter)
+    headers.set('Retry-After', String(error.retryAfter))
+  return req.method === 'HEAD'
+    ? new NextResponse(null, { status, headers })
+    : NextResponse.json(
+        { data: null, meta: { request_id: requestId }, error: { code, message, fields } },
+        { status, headers },
+      )
+}
+export async function requestRoute(req: NextRequest, parts: string[]) {
+  const requestId = randomUUID()
+  try {
+    const target = parts.length ? z.uuid().safeParse(parts[0]).data?.toLowerCase() : null
+    if (parts.length && !target) throw new Error('NOT_FOUND')
+    const path = target ? [':id', ...parts.slice(1)].join('/') : ''
+    if (!has(routes, path)) throw new Error('NOT_FOUND')
+    const methods: Partial<Record<string, 'list' | 'get' | keyof typeof writes>> = routes[path]
+    const operation = has(methods, req.method) ? methods[req.method] : undefined
+    if (!operation)
+      return new NextResponse(null, {
+        status: req.method === 'OPTIONS' ? 204 : 405,
+        headers: { ...privateHeaders, Allow: [...Object.keys(methods), 'OPTIONS'].join(', ') },
+      })
+    const write = has(writes, operation)
+    const origin = process.env.SGI_APP_ORIGIN
+    if (
+      write &&
+      (!origin ||
+        req.headers.get('origin') !== origin ||
+        (req.headers.get('host') ?? req.nextUrl.host) !== new URL(origin).host)
+    )
+      throw new AccessError('ACTION_FORBIDDEN')
+    const token = handle.safeParse(req.cookies.get(cookieName(false))?.value)
+    if (!token.success) throw new AccessError('AUTH_REQUIRED')
+    const context = req.headers.get('x-sgi-context')
+    const session = await sessions.read(
+      token.data,
+      false,
+      write,
+      write || context !== null ? z.uuid().parse(context) : undefined,
+    )
+    if (!session.view.org_id || session.view.role === 'platform')
+      throw new AccessError('ACTION_FORBIDDEN')
+    await limit(
+      db,
+      write ? 'request-write' : 'request-read',
+      session.view.org_id + ':' + session.subject,
+      write ? 30 : 120,
+      60,
+    )
+    const params = req.nextUrl.searchParams
+    if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
+    const list =
+      operation === 'list' ? readList(Object.fromEntries(params), session.view.context) : null
+    if (!list && params.size) throw new AccessError('INVALID_INPUT')
+    const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
+    const input = write ? writes[operation].parse(await readJsonBody(req)) : (list?.input ?? {})
+    const [row] = await db.rows<{ result: unknown }>(
+      'select sgi.request_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+      [
+        session.sid,
+        session.subject,
+        'requests.' + operation,
+        target ?? null,
+        JSON.stringify(input),
+        key,
+      ],
+    )
+    if (list) {
+      const { data, meta } = list.read(row?.result)
+      return NextResponse.json(
+        { data, meta: { request_id: requestId, ...meta }, error: null },
+        { headers: privateHeaders },
+      )
+    }
+    const result = (write ? requestResult : requestDetail).safeParse(row?.result)
+    if (!result.success || (target && result.data.id !== target))
+      throw new Error('DEPENDENCY_UNAVAILABLE')
+    return NextResponse.json(
+      { data: result.data, meta: { request_id: requestId }, error: null },
+      { headers: privateHeaders, status: operation === 'create' ? 201 : 200 },
+    )
+  } catch (error) {
+    return failure(req, error, requestId)
+  }
+}

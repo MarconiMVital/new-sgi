@@ -270,3 +270,25 @@ test('preserva códigos de domínio e mensagens seguras', async () => {
   expect((await call('vehicles')).headers.get('Retry-After')).toBe('5')
   expect(await (await call('vehicles/missing', 'HEAD')).text()).toBe('')
 })
+
+test('caixa combinada restringe a variante e separa o cursor da frota', async () => {
+  const item = {
+    id,
+    source: 'request',
+    request_id: unit,
+    can_correct: true,
+    occurred_at: notice.occurred_at,
+    read_at: null,
+    email_state: 'pending',
+  }
+  result = [item, { ...notice, source: 'fleet' }]
+  const feed = await (await call('notifications?view=workspace&limit=1')).json()
+  expect(feed.data).toEqual([item])
+  expect(rows.mock.lastCall?.[0]).toContain('workspace_notifications')
+  expect((await call('notifications?limit=1&cursor=' + feed.meta.next_cursor)).status).toBe(400)
+  result = { ...item, read_at: notice.occurred_at }
+  expect((await call('notifications/' + id + '/read?view=workspace', 'PUT', {})).status).toBe(200)
+  expect(rows.mock.lastCall?.[1]).toEqual([auth.sid, auth.subject, 'read', id, 1])
+  result = [{ ...item, can_correct: 'true' }]
+  expect((await call('notifications?view=workspace')).status).toBe(503)
+})
