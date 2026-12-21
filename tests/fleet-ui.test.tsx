@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, vi, test, expect } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FleetScreen } from '@/components/fleet/workspace'
 import { fleetPage, type FleetPage } from '@/components/fleet/routes'
@@ -9,6 +9,7 @@ import { workspaceAccess, canOpenWorkspace } from '@/components/directory/naviga
 import type { SessionPermissions } from '@/lib/permissions/contracts'
 import { vehicle as vehicleSchema, type VehicleDetail } from '@/lib/fleet/contracts'
 import * as files from '@/components/files/upload'
+import * as content from '@/components/files/content'
 
 const id = '2ad2bc57-1449-4005-9dfe-92e23e1035b3',
   second = '77065346-2e4d-45c1-a0d8-31070b0b263a'
@@ -137,6 +138,12 @@ function click(name: string) {
 }
 beforeEach(() => {
   window.history.replaceState(null, '', '/workspace/vehicles')
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute('open')
+  }
 })
 afterEach(() => {
   cleanup()
@@ -290,12 +297,6 @@ test.each([true, false])(
 )
 test('rascunho já inspecionado e vencido no vínculo pode ser descartado e substituído na ficha', async () => {
   const keyboard = userEvent.setup()
-  HTMLDialogElement.prototype.showModal = function () {
-    this.setAttribute('open', '')
-  }
-  HTMLDialogElement.prototype.close = function () {
-    this.removeAttribute('open')
-  }
   vi.spyOn(files, 'reserveFile')
     .mockResolvedValue({
       id,
@@ -397,6 +398,31 @@ test('histórico operacional e versões anteriores são consultáveis sem expor 
   expect(screen.getByText(/Responsável A/)).toBeInTheDocument()
   expect(screen.queryByText('Nova versão')).toBeNull()
   expect(screen.queryByText('Editar veículo')).toBeNull()
+  let revoke: (() => void) | undefined
+  const open = vi
+    .spyOn(content, 'openPrivateFile')
+    .mockImplementation(async (_context, _id, _variant, _signal, onInvalidate) => {
+      revoke = onInvalidate
+      return { url: 'blob:synthetic', release: () => {}, mediaType: 'application/pdf' }
+    })
+  fireEvent.click(screen.getByText('Versões anteriores (1)'))
+  const previousVersion = screen.getByRole('button', { name: 'Abrir versão 1' })
+  previousVersion.focus()
+  fireEvent.click(previousVersion)
+  const download = await screen.findByRole('link', { name: 'Baixar original' })
+  expect(download).toHaveAttribute('download', 'Registro.pdf')
+  expect(open).toHaveBeenCalledWith(
+    id,
+    doc.file_id,
+    'original',
+    expect.any(AbortSignal),
+    expect.any(Function),
+  )
+  act(() => revoke?.())
+  expect(screen.queryByRole('link', { name: 'Baixar original' })).toBeNull()
+  expect(screen.getByText(/visualização foi encerrada/)).toBeInTheDocument()
+  click('Fechar documento')
+  expect(previousVersion).toHaveFocus()
   view.unmount()
   show({ mode: 'history', id }, rights(['fleet.read']))
   await screen.findByText('Filial A · ABC-0007')

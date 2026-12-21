@@ -21,13 +21,14 @@ if (import.meta.main) {
       const url = new URL(request.url)
       if (url.origin !== fixtureOrigin) return fetch(request)
       const hash = sha256(new Uint8Array(await request.arrayBuffer()))
-      if (hash !== Deno.env.get('SGI_FILE_LOCAL_FIXTURE_DIGEST')) {
+      const refused = hash === Deno.env.get('SGI_FILE_LOCAL_REFUSAL_DIGEST')
+      if (!refused && !Deno.env.get('SGI_FILE_LOCAL_FIXTURE_DIGEST')?.split(',').includes(hash)) {
         return new Response(null, { status: 422 })
       }
       return Response.json({
         digest: hash,
         request_id: request.headers.get('Idempotency-Key'),
-        verdict: 'clean',
+        verdict: refused ? 'unsafe' : 'clean',
       })
     },
   )
