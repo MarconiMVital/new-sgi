@@ -77,6 +77,7 @@
   min-height: var(--sgi-controle-toque);
 }
 .request-dialog {
+  height: fit-content;
   width: min(336px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   overflow: auto;
@@ -85,6 +86,13 @@
 .request-dialog textarea,
 .request-form textarea {
   min-height: 76px;
+  width: 100%;
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  padding: var(--sgi-espaco-8) var(--sgi-espaco-12);
+  color: var(--sgi-cor-ink);
+  background: var(--sgi-cor-white);
+  resize: vertical;
 }
 .request-details dd,
 .request-choices li span {
@@ -117,5 +125,15 @@
   .request-dialog .platform-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    .request-dialog textarea,
+    .request-form textarea,
+    .request-form select {
+      font-size: 16px;
+    }
   }
 }

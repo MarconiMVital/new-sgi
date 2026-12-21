@@ -179,6 +179,7 @@ test('recupera pedido legado e reenvia o mesmo id', async () => {
   next()
   fireEvent.click(screen.getByRole('button', { name: 'Reenviar à matriz' }))
   await screen.findByRole('heading', { name: 'Pedido reenviado' })
+  expect(screen.getByText('LG–2AD2BC57 retornou à fila da matriz.')).toBeVisible()
   expect(writes[0]?.path).toBe('/api/v1/requests/' + id + '/resubmissions')
   expect(writes[0]?.body.revision).toBe(1)
 })

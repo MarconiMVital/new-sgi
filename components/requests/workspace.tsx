@@ -96,6 +96,10 @@ export function RequestScreen({
             : page.mode === 'correct'
               ? 'Pedido reenviado'
               : 'Solicitação enviada'
+    description =
+      page.mode === 'correct'
+        ? reference(saved.id) + ' retornou à fila da matriz.'
+        : 'Solicitação ' + reference(saved.id)
     const message = direct
       ? 'Criado pelo Gestor Geral · ' + initial.employee_name
       : saved.state === 'returned'
