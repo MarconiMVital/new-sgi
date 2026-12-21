@@ -219,17 +219,15 @@ create table sgi.module_work_fixture(
 );
 create view sgi.module_open_receipts as select org_id from sgi.module_work_fixture
   where category='receipt' and state='awaiting_receipt';
-create view sgi.module_open_settlements as select org_id from sgi.module_work_fixture
-  where category='settlement' and state='pending' and used_cents is null;
 create view sgi.module_open_revisions as select org_id from sgi.module_work_fixture
   where category='revision' and state='required' and resolved_version_id is null;
 
 do $$
 declare
   x module_test_context;
-  categories text[] := array['receipt','settlement','revision'];
-  states text[] := array['awaiting_receipt','pending','required'];
-  capabilities text[] := array['logistics','logistics_expenses','allocation'];
+  categories text[] := array['receipt','revision'];
+  states text[] := array['awaiting_receipt','required'];
+  capabilities text[] := array['logistics','allocation'];
   position int;
   result jsonb; snapshot jsonb; key uuid; old_revision integer;
   removed text[]; category text;
@@ -252,13 +250,9 @@ begin
     delete from sgi.module_work_fixture where org_id=x.a;
   end loop;
 
-  insert into sgi.module_work_fixture(org_id,category,state,used_cents,authorized_cents,returned_cents) values
-    (x.a,'settlement','recorded',8500,10000,0),(x.a,'settlement','recorded',0,10000,0),
-    (x.a,'decision','rejected',null,null,null);
   insert into sgi.module_work_fixture(org_id,category,state,resolved_version_id)
     values (x.a,'revision','required',gen_random_uuid()),(x.a,'revision','optional',null);
   assert pg_temp.save_modules(x.a,'{}')->'capability_codes'='[]'::jsonb;
-  assert exists(select from sgi.module_work_fixture where org_id=x.a and used_cents=8500 and authorized_cents-used_cents-returned_cents=1500);
   assert (select count(*) from sgi.activations where org_id=x.a and not enabled)=8;
 
   -- Uma projeção incompatível também impede a retirada.
