@@ -34,6 +34,7 @@ type Outcome =
   | 'purged'
   | 'staging_purged'
   | 'preview_ready'
+  | 'preview_unavailable'
 const headers = { 'Cache-Control': 'private, no-store' }
 const response = (status: number) => new Response(null, { status, headers })
 async function inspect(
@@ -160,15 +161,19 @@ export function fileWorker(env: FileEnvironment, send: Fetch = fetch) {
             throw new Error('Integridade do original divergente')
           }
           const image = renderPreview(bytes, job.media_type)
-          if (!await authorized()) throw new Error('Prévia perdeu a autorização')
-          await persist(
-            '/storage/v1/object/sgi-documents/' + job.preview_key,
-            image,
-            'image/png',
-            sha256(image),
-          )
-          size = image.length
-          outcome = 'preview_ready'
+          if (image === null) {
+            outcome = 'preview_unavailable'
+          } else {
+            if (!await authorized()) throw new Error('Prévia perdeu a autorização')
+            await persist(
+              '/storage/v1/object/sgi-documents/' + job.preview_key,
+              image,
+              'image/png',
+              sha256(image),
+            )
+            size = image.length
+            outcome = 'preview_ready'
+          }
         } else if (job.operation === 'purge_staging') {
           await discard('sgi-staging', job.object_key)
           outcome = 'staging_purged'

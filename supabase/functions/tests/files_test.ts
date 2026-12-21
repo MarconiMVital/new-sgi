@@ -103,7 +103,7 @@ interface ScanTest {
   scanner?: 'clean' | 'unsafe' | 'pending' | 'other_bytes' | 'offline'
   digest?: string
   corruptCopy?: boolean
-  operation?: 'inspect' | 'purge' | 'purge_staging'
+  operation?: 'inspect' | 'purge' | 'purge_staging' | 'preview'
   interrupted?: boolean
   name?: string
   finish?: boolean
@@ -135,6 +135,7 @@ async function work(opts: ScanTest) {
         operation: opts.operation ?? 'inspect',
         object_key: 'upload/123',
         approved_key: 'file/456',
+        preview_key: opts.operation === 'preview' ? 'derived' : undefined,
         name: opts.name ?? (opts.png ? 'foto.png' : 'doc.pdf'),
         media_type: opts.png ? 'image/png' : 'application/pdf',
         size_bytes: bytes.length,
@@ -364,7 +365,7 @@ Deno.test('prévia opcional de imagem reduz dimensões, preserva o original e re
   assert.equal(data, undefined)
 })
 
-Deno.test('PNG acima do orçamento de memória da Edge exige decodificação adicional pelo provedor', async () => {
+function largePng() {
   const chunk = (tag: string, data: Buffer) => {
     const block = Buffer.alloc(12 + data.length)
     block.writeUInt32BE(data.length)
@@ -377,12 +378,16 @@ Deno.test('PNG acima do orçamento de memória da Edge exige decodificação adi
   ihdr.writeUInt32BE(3000)
   ihdr.writeUInt32BE(3000, 4)
   ihdr[8] = 1
-  const png = Buffer.concat([
+  return Buffer.concat([
     Buffer.from('89504e470d0a1a0a', 'hex'),
     chunk('IHDR', ihdr),
     chunk('IDAT', deflateSync(Buffer.alloc((375 + 1) * 3000))),
     chunk('IEND', Buffer.alloc(0)),
   ])
+}
+
+Deno.test('PNG acima do orçamento de memória da Edge exige decodificação adicional pelo provedor', async () => {
+  const png = largePng()
   assert.equal(await verifyContent(png, 'foto.png', 'image/png', png.length), 'provider_decode')
   assert.equal((await work({ png, scanner: 'clean' })).outcome.outcome, 'retry')
   assert.equal(
@@ -393,4 +398,19 @@ Deno.test('PNG acima do orçamento de memória da Edge exige decodificação adi
     (await work({ png, scanner: 'clean', decoded_type: 'image/png' })).outcome.outcome,
     'clean',
   )
+})
+
+Deno.test('prévia excedente termina sem escrita e falha ao ler o original permite nova tentativa', async () => {
+  const png = largePng(), digest = sha256(png)
+  const done = await work({ png, operation: 'preview', digest })
+  assert.equal(done.status, 204)
+  assert.equal(done.outcome.outcome, 'preview_unavailable')
+  assert.equal(done.outcome.measured_digest, digest)
+  assert.equal(done.outcome.measured_size, null)
+  assert.deepEqual(done.calls.filter((c) => c.includes('/storage/')), [
+    'GET /storage/v1/object/sgi-documents/file/456',
+  ])
+  const transient = await work({ png, operation: 'preview', digest, corruptCopy: true })
+  assert.equal(transient.status, 202)
+  assert.equal(transient.outcome.outcome, 'retry')
 })

@@ -20,6 +20,12 @@ export class ContentError extends Error {
 }
 export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 class DecoderCapacity extends Error {}
+function exceedsDecoderCapacity(error: unknown) {
+  return error instanceof DecoderCapacity ||
+    (error instanceof Error &&
+      (/maxMemoryUsageInMB limit exceeded|maxResolutionInMP limit exceeded/.test(error.message) ||
+        ('code' in error && error.code === 'ERR_BUFFER_TOO_LARGE')))
+}
 
 function readPng(bytes: Uint8Array) {
   const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -70,7 +76,13 @@ function readImage(bytes: Uint8Array, mime: 'image/png' | 'image/jpeg') {
 
 // A prévia é um novo PNG sem os metadados do original, limitado a 320 px no lado maior.
 export function renderPreview(bytes: Uint8Array, mime: 'image/png' | 'image/jpeg') {
-  const image = readImage(bytes, mime)
+  let image: ReturnType<typeof readImage>
+  try {
+    image = readImage(bytes, mime)
+  } catch (error) {
+    if (exceedsDecoderCapacity(error)) return null
+    throw error
+  }
   const ratio = Math.min(1, 320 / Math.max(image.width, image.height))
   const width = Math.max(1, Math.round(image.width * ratio)),
     height = Math.max(1, Math.round(image.height * ratio))
@@ -114,9 +126,8 @@ export async function verifyContent(bytes: Uint8Array, name: string, mime: Mime,
   } catch (error) {
     // Recursos acima do orçamento do runtime aguardam inspeção; não liberar por timeout.
     if (
-      error instanceof DecoderCapacity ||
-      (error instanceof Error &&
-        /maxMemoryUsage|maxResolutionInMP|larger than|allocation failed/i.test(error.message))
+      exceedsDecoderCapacity(error) ||
+      (error instanceof Error && /larger than|allocation failed/i.test(error.message))
     ) return 'provider_decode' as const
     throw new ContentError('FILE_TYPE_REJECTED')
   }

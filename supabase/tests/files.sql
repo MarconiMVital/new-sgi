@@ -224,4 +224,53 @@ begin
     end loop;
   end loop;
 end $$;
+-- A prévia é opcional: incapacidade definitiva, esgotamento de tentativas e
+-- perda do processo na última tentativa continuam permitindo a leitura do original.
+do $$
+declare
+  writer file_actors; reader file_actors; parent uuid; target uuid; original_key text;
+  hash text:=repeat('c',64); scenario text; job jsonb; receipt uuid;
+begin
+  update sgi.file_jobs set available_at='infinity';
+  select * into writer from file_actors where code='FILEB' and role_name='writer';
+  select * into reader from file_actors where code='FILEB' and role_name='reader';
+  select p.id into parent from file_parents p where p.org=writer.org and p.kind='vehicle_document';
+  foreach scenario in array array['permanent','exhausted','lost_lease'] loop
+    receipt:=gen_random_uuid();
+    insert into sgi.files(org_id,purpose,reserved_by,reserved_subject,provider_session,name,media_type,size_bytes,
+      ticket_digest,draft_handle_digest,expires_at,state,inspected_at,parent_id,digest)
+      values(writer.org,'vehicle_document',writer.account,writer.person,writer.sid,'Imagem.png','image/png',71,
+        encode(sha256(convert_to(receipt::text,'UTF8')),'hex'),repeat('b',64),statement_timestamp()+interval '24 hours','linked',now(),parent,hash)
+      returning id,approved_key into target,original_key;
+    assert sgi.request_file_preview(reader.sid,reader.person,target)='pending';
+    job:=public.sgi_claim_file_job();
+    assert (job->>'id')::uuid=target and job->>'operation'='preview';
+    if scenario='permanent' then
+      assert not public.sgi_finish_file_job(target,gen_random_uuid(),'preview_unavailable',hash,null,null);
+      assert not public.sgi_finish_file_job(target,(job->>'lease')::uuid,'preview_unavailable',repeat('d',64),null,null);
+      assert public.sgi_finish_file_job(target,(job->>'lease')::uuid,'preview_unavailable',hash,null,null);
+    elsif scenario='exhausted' then
+      assert public.sgi_finish_file_job(target,(job->>'lease')::uuid,'retry',null,null,null);
+      assert sgi.request_file_preview(reader.sid,reader.person,target)='pending';
+      update sgi.file_jobs set attempts=11,available_at=clock_timestamp() where file_id=target;
+      job:=public.sgi_claim_file_job();
+      assert public.sgi_finish_file_job(target,(job->>'lease')::uuid,'retry',null,null,null);
+    else
+      update sgi.file_jobs set attempts=12,available_at=clock_timestamp()-interval '1 second' where file_id=target;
+      assert public.sgi_claim_file_job() is null;
+    end if;
+    assert sgi.request_file_preview(reader.sid,reader.person,target)='unavailable';
+    assert sgi.request_file_preview(reader.sid,reader.person,target)='unavailable';
+    begin
+      perform sgi.request_file_preview(writer.sid,writer.person,target);
+      raise exception 'Estado da prévia visível sem consulta ao pai';
+    exception when raise_exception then if sqlerrm<>'NOT_FOUND' then raise; end if; end;
+    assert public.sgi_claim_file_job() is null;
+    assert (select count(*)=1 from sgi.file_jobs where file_id=target and lease is null and available_at='infinity');
+    assert (select digest=hash and size_bytes=71 and state='linked' and parent_id=parent
+      and preview_key is null and preview_size is null and preview_type is null from sgi.files where id=target);
+    assert pg_temp.file_cmd('reader','content',target,'{"variant":"original"}',null,'FILEB')->>'object_key'=original_key;
+    perform pg_temp.deny_file('reader','content',target,'{"variant":"preview"}',null,'NOT_FOUND','FILEB');
+  end loop;
+end $$;
 rollback;
