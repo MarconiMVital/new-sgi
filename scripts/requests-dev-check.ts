@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { z } from 'zod'
 import type { verifyAllowances } from './allowances-dev-check.ts'
+import type { verifySettlements } from './settlements-dev-check.ts'
 import { accountPreviewHeaders, pinAccountPreview } from './account-preview.ts'
 import { catalogSmokeOrigin } from './catalogs-dev-check.ts'
 import { authorizePreviewPage } from '../tests/e2e/preview-access.ts'
@@ -153,16 +154,18 @@ export async function runRequestSmoke(
   managerHasReadGrant: boolean,
   transportOnly: boolean,
   financeJourney?: typeof verifyAllowances,
+  settlementJourney?: typeof verifySettlements,
 ) {
   const origin = catalogSmokeOrigin(mode, process.env)
   const preview = mode === '--preview'
   const pin = preview ? await pinAccountPreview(process.env) : null
-  const spec = financeJourney ? '15' : transportOnly ? '13' : '12'
+  const spec = settlementJourney ? '16' : financeJourney ? '15' : transportOnly ? '13' : '12'
   const folder = 'artifacts/preview/spec' + spec + '-' + (pin?.receipt.sha ?? 'pre-merge')
   mkdirSync(folder, { recursive: true })
   const run = 'SPEC' + spec + '-' + randomUUID()
   const stages: string[] = []
-  let financeEvidence: Awaited<ReturnType<typeof verifyAllowances>> | undefined
+  let financeEvidence:
+    Awaited<ReturnType<typeof verifyAllowances | typeof verifySettlements>> | undefined
   const captures: string[] = []
   const sessions = new Map<BrowserContext, Member>()
   const browser = await chromium.launch({
@@ -188,7 +191,10 @@ export async function runRequestSmoke(
       headers: {
         Origin: origin,
         ...(method === 'GET' && /^requests(?:[/?]|$)/.test(path)
-          ? { 'X-SGI-Request-View': '3' }
+          ? { 'X-SGI-Request-View': settlementJourney ? '4' : '3' }
+          : {}),
+        ...(settlementJourney && path.startsWith('allowances')
+          ? { 'X-SGI-Allowance-View': '2' }
           : {}),
         ...(preview ? accountPreviewHeaders(url, process.env) : {}),
         ...(current ? { 'X-SGI-Context': current.context } : {}),
@@ -284,6 +290,7 @@ export async function runRequestSmoke(
       )
       await expect(page.locator('main')).toHaveAttribute('data-revision', pin.receipt.sha)
     }
+    if (settlementJourney) await protectedApi(guest, 'settlements', 401)
     await protectedApi(guest, 'requests', 401)
     await protectedApi(guest, 'notifications?view=workspace', 401)
     await guest.close()
@@ -387,6 +394,61 @@ export async function runRequestSmoke(
       notes: run,
     }
     const selections = [{ stage: 'common', transport: 'company_vehicle', vehicle_id: car.id }]
+    if (settlementJourney) {
+      stage = 'A34 com responsáveis distintos por decisão, registro e consulta'
+      const reader = await login(fleet.manager_b)
+      const writer = await login(files.writer)
+      assert.ok([reader, writer].every((a) => a.session.org_id === requester.session.org_id))
+      assert.equal(sessions.size, 6)
+      financeEvidence = await settlementJourney({
+        send: protectedApi,
+        requester: requester.ctx,
+        lead: lead.ctx,
+        evaluator: manager.ctx,
+        writer: writer.ctx,
+        reader: reader.ctx,
+        other: other.ctx,
+        form,
+        selections,
+        passengerId,
+        secondEmployee: authorEmployee,
+        run,
+        visit: async (ctx, route, work) => {
+          await pin?.verify()
+          const page = await ctx.newPage()
+          try {
+            if (preview) await authorizePreviewPage(page, new URL(origin))
+            await page.setViewportSize({ width: 1360, height: 900 })
+            await page.goto(origin + route, { waitUntil: 'domcontentloaded' })
+            await work(page, async (label) => {
+              for (const [width, height] of [
+                [1360, 900],
+                [390, 844],
+              ] as const) {
+                await page.setViewportSize({ width, height })
+                await page.evaluate(() => document.fonts.ready)
+                assert.ok(
+                  await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+                )
+                const file = label + '-' + width + '.png'
+                await page.screenshot({
+                  path: resolve(folder, file),
+                  animations: 'disabled',
+                  mask: [page.locator('.directory-person')],
+                })
+                captures.push(file)
+              }
+            })
+          } finally {
+            await page.close()
+          }
+        },
+      })
+      stages.push(
+        'Viagem aprovada com veículo da empresa e beneficiário selecionado; R$ 100 autorizados, R$ 85 usados, R$ 15 a devolver, término na Logística; complemento, devolução acumulada, histórico e negativas em sessões independentes. Confirmar ausência de conta e de Rateio no recibo SQL desta execução.',
+      )
+      return
+    }
     if (financeJourney) {
       stage = 'decisões, complemento e aviso financeiro'
       financeEvidence = await financeJourney({
@@ -702,14 +764,16 @@ export async function runRequestSmoke(
         ? ' ' + error.message
         : ''
     const source =
-      error instanceof Error ? /requests-dev-check\.ts:(\d+):\d+/.exec(error.stack ?? '') : null
+      error instanceof Error
+        ? /((?:requests|settlements)-dev-check)\.ts:(\d+):\d+/.exec(error.stack ?? '')
+        : null
     console.error(
       'SPEC ' +
         spec +
         ' · Interrompido em ' +
         stage +
         safe +
-        (source ? ' · linha ' + source[1] : ''),
+        (source ? ' · ' + source[1] + ' linha ' + source[2] : ''),
     )
   } finally {
     try {
