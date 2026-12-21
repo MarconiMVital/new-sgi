@@ -86,3 +86,27 @@ select pg_temp.start_waiter('select race.repeat_review()');
 commit;
 select pg_temp.expect_error('ACTION_FORBIDDEN');
 \echo 'Retirada da titularidade e logout serializam com o replay da decisão.'
+-- A reclassificação do catálogo ganha o lock antes da associação. O usuário pode escolher o projeto atualizado.
+insert into sgi.projects(org_id,code,label,is_internal)
+  select org,'RACE-12','Projeto antes da seleção',true from race.request_admin;
+insert into sgi.memberships(org_id,account_id,group_id)
+  select a.org,a.account,g.id from race.request_admin a join sgi.groups g on g.org_id=a.org and g.template_code='requester';
+create function race.submit_project(rev bigint) returns jsonb language sql as $$
+  select sgi.request_command(a.sid,a.subject,'requests.create',null,jsonb_build_object(
+    'kind','people','origin','1100015','destination','1100015','departure_date','2026-12-21','departure_time','09:00',
+    'project_ids',array[p.id],'project_revisions',jsonb_build_object(p.id,$1),'employee_ids',array[a.employee],
+    'same_vehicle',true,'common_type','car','mobilized',false,'needs_lodging',false,'needs_allowance',false,'allowances','[]'::jsonb
+  ),gen_random_uuid())
+  from race.request_admin a join sgi.projects p on p.org_id=a.org and p.code='RACE-12'
+$$;
+begin;
+update sgi.projects set label='Novo nome da seleção' where org_id=(select org from race.request_admin) and code='RACE-12';
+select pg_temp.start_waiter('select race.submit_project(1)');
+commit;
+select pg_temp.expect_error('PROJECT_CHANGED');
+do $$begin
+  assert not exists(select from sgi.request_projects l join sgi.projects p on (p.org_id,p.id)=(l.org_id,l.project_id)
+    where p.org_id=(select org from race.request_admin) and p.code='RACE-12');
+  assert race.submit_project(2)->>'state'='pending';
+end$$;
+\echo 'A revisão do projeto mudou antes da associação; selecionar a revisão atual permite reenviar.'

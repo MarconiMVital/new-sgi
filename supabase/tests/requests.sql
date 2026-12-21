@@ -89,6 +89,32 @@ begin
   assert (select reviewed_cents is null and final_cents is null and finance_state is null from sgi.allowances where request_id=record_id);
   assert not exists(select from sgi.transport_assignments where request_id=record_id);
 end $$;
+-- Datas invertidas em relação ao UUID, empate de data e mudança de estado entre páginas.
+do $$
+declare reqs uuid[]; generated uuid[]:='{}'; foreign_id uuid; response jsonb; i int;
+  form jsonb:=pg_temp.people_form()||'{"departure_date":"2044-06-14"}';
+  filters jsonb:='{"scope":"self","state":"pending","from":"2044-06-14","to":"2044-06-14","limit":1}';
+begin
+  for i in 1..3 loop
+    generated:=array_append(generated,(pg_temp.request_as('requester','requests.create',null,form,gen_random_uuid())->>'id')::uuid);
+  end loop;
+  select array_agg(item order by item) into reqs from unnest(generated) item;
+  update sgi.requests r set created_at=case when r.id=reqs[2] then '2026-06-10T13:00:00Z'::timestamptz else '2026-06-11T13:00:00Z'::timestamptz end
+    where r.id=any(reqs);
+  response:=pg_temp.request_as('requester','requests.list',null,filters);
+  assert response->>'total'='3' and (response#>>'{items,0,id}')::uuid=reqs[3] and jsonb_array_length(response->'items')=1;
+  -- Após sair do filtro, o UUID do último item segue resolvendo o ponto da paginação da conta.
+  perform pg_temp.request_as('lead','requests.decide',reqs[3],'{"revision":1,"decision":"reject","reason":"Alteração"}',gen_random_uuid());
+  response:=pg_temp.request_as('requester','requests.list',null,filters||jsonb_build_object('after',reqs[3]));
+  assert response->>'total'='2' and (response#>>'{items,0,id}')::uuid=reqs[1] and not (response->'items'->0 ? 'created_at');
+  response:=pg_temp.request_as('requester','requests.list',null,filters||jsonb_build_object('after',reqs[1]));
+  assert (response#>>'{items,0,id}')::uuid=reqs[2];
+  assert pg_temp.request_as('requester','requests.list',null,filters||jsonb_build_object('after',reqs[2]))->'items'='[]';
+  select r.id into strict foreign_id from sgi.requests r join request_tenants t on t.org=r.org_id and t.n='Y' limit 1;
+  perform pg_temp.deny_request('local','requests.list',null,jsonb_build_object('scope','org','after',foreign_id),null,'INVALID_INPUT');
+  perform pg_temp.deny_request('passenger','requests.list',null,filters||jsonb_build_object('after',reqs[1]),null,'INVALID_INPUT');
+end $$;
+
 -- Falha depois de persistir viagem, auditoria e outbox. A repetição pode usar a mesma intenção.
 create function pg_temp.abort_request_receipt() returns trigger language plpgsql as $$
 begin
@@ -139,7 +165,7 @@ begin
   exception when raise_exception then if sqlerrm<>'ACTION_FORBIDDEN' then raise; end if; end;
   update sgi.projects set label='Projeto renomeado' where projects.id=tenant.project;
   perform pg_temp.deny_request('requester','requests.create',null,pg_temp.people_form()||
-    jsonb_build_object('project_revisions',jsonb_build_object(tenant.project,selection)),gen_random_uuid(),'STALE_REVISION');
+    jsonb_build_object('project_revisions',jsonb_build_object(tenant.project,selection)),gen_random_uuid(),'PROJECT_CHANGED');
 
   -- Restauração sintética de uma revisão legada sem projeto, com metadados e autoria originais.
   insert into sgi.requests(org_id,requester_id,created_by,unit_id,kind,creation_mode,state,origin,destination,
