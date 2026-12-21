@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { z } from 'zod'
+import type { verifyAllowances } from './allowances-dev-check.ts'
 import { accountPreviewHeaders, pinAccountPreview } from './account-preview.ts'
 import { catalogSmokeOrigin } from './catalogs-dev-check.ts'
 import { authorizePreviewPage } from '../tests/e2e/preview-access.ts'
@@ -146,20 +147,22 @@ function privateFixture(path: string) {
 const envelope = <T>(value: unknown, schema: z.ZodType<T>) =>
   z.object({ data: schema }).parse(value).data as T
 
-async function smoke(
+export async function runRequestSmoke(
   mode: string,
   preflight: boolean,
   managerHasReadGrant: boolean,
   transportOnly: boolean,
+  financeJourney?: typeof verifyAllowances,
 ) {
   const origin = catalogSmokeOrigin(mode, process.env)
   const preview = mode === '--preview'
   const pin = preview ? await pinAccountPreview(process.env) : null
-  const spec = transportOnly ? '13' : '12'
+  const spec = financeJourney ? '15' : transportOnly ? '13' : '12'
   const folder = 'artifacts/preview/spec' + spec + '-' + (pin?.receipt.sha ?? 'pre-merge')
   mkdirSync(folder, { recursive: true })
   const run = 'SPEC' + spec + '-' + randomUUID()
   const stages: string[] = []
+  let financeEvidence: Awaited<ReturnType<typeof verifyAllowances>> | undefined
   const captures: string[] = []
   const sessions = new Map<BrowserContext, Member>()
   const browser = await chromium.launch({
@@ -184,6 +187,9 @@ async function smoke(
       timeout: 45000,
       headers: {
         Origin: origin,
+        ...(method === 'GET' && /^requests(?:[/?]|$)/.test(path)
+          ? { 'X-SGI-Request-View': '3' }
+          : {}),
         ...(preview ? accountPreviewHeaders(url, process.env) : {}),
         ...(current ? { 'X-SGI-Context': current.context } : {}),
         ...(key ? { 'Idempotency-Key': key } : {}),
@@ -381,6 +387,31 @@ async function smoke(
       notes: run,
     }
     const selections = [{ stage: 'common', transport: 'company_vehicle', vehicle_id: car.id }]
+    if (financeJourney) {
+      stage = 'decisões, complemento e aviso financeiro'
+      financeEvidence = await financeJourney({
+        send: protectedApi,
+        requester: requester.ctx,
+        lead: lead.ctx,
+        evaluator: manager.ctx,
+        other: other.ctx,
+        form,
+        selections,
+        secondEmployee: authorEmployee,
+        run,
+        screen: async (ctx, route, label, heading) => {
+          const session = sessions.get(ctx)
+          assert.ok(session)
+          await screen({ ctx, session }, route, label, (p) =>
+            p.getByRole('heading', { name: heading, exact: true }),
+          )
+        },
+      })
+      stages.push(
+        'Viagem comum e direta, decisão interfilial, aprovação, ajuste, reprovação com motivo na inbox, complemento repetido e negativas de acesso.',
+      )
+      return
+    }
     stage = 'envio, replay e isolamento'
     const key = randomUUID()
     const trip = await command(requester, 'requests', form, key)
@@ -706,6 +737,7 @@ async function smoke(
       resultado: failed ? 'falhou' : 'passou',
       etapas: stages,
       capturas: captures,
+      ...(financeEvidence ? { financas: financeEvidence } : {}),
       falha: failed ? stage : null,
     }
     writeFileSync(
@@ -717,7 +749,7 @@ async function smoke(
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  await smoke(
+  await runRequestSmoke(
     process.argv[2] ?? '',
     process.argv.includes('--preflight'),
     !process.argv.includes('--manager-without-request-grant'),

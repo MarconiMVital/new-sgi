@@ -10,7 +10,7 @@
 2. Preservar valor solicitado, revisão positiva da matriz, decisão individual e complementos separados. Encaminhar a avaliação ao Financeiro somente quando a viagem for aprovada, inclusive na criação direta.
 3. Registrar em `allowance_events` uma decisão final por avaliação. Aprovar pelo valor revisado sem motivo obrigatório, ajustar para valor positivo com motivo ou reprovar com motivo. Aprovação e ajuste exigem prestação. Reprovação não gera prestação ou custo.
 4. Somar autorizações adicionais positivas de `allowance_supplements` à decisão aprovada ou ajustada. Preservar a autorização original, o autor e o instante. Um complemento não é um lançamento de uso.
-5. Separar decisões pendentes, prestações pendentes, verbas reprovadas e pedidos sem verba. Informar cada decisão financeira ao solicitante pelos dois canais, sem alterar a aprovação da viagem.
+5. Separar decisões pendentes, prestações pendentes, verbas reprovadas e pedidos sem verba. Informar cada decisão financeira ao solicitante por e-mail e no aplicativo. Incluir o motivo da reprovação nos dois canais e preservar a aprovação da viagem.
 6. Após o mês civil da saída, avisar por e-mail às 08h de São Paulo todos os dias, inclusive fins de semana, somente avaliadores ativos e autorizados do Financeiro. Consolidar por empresa, competência, avaliador e dia e encerrar o lembrete ao resolver a última decisão pendente.
 
 ## 2. Permissions

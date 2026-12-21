@@ -1,0 +1,14 @@
+# Aceite da SPEC 15
+
+| Critério | Verificação local | Evidência |
+|---|---|---|
+| A34 | Beneficiário participante sem login, opção de verba, unicidade, valor positivo e entrada na fila somente após aprovação comum ou direta. | [Pedidos](../../../supabase/tests/requests.sql) · [Finanças](../../../supabase/tests/allowances.sql) |
+| A01 e A43 | Solicitação de R$ 120 e revisão de R$ 100, aprovação integral, ajuste para R$ 85 com motivo, reprovação individual e estados distintos no mesmo pedido. | [SQL](../../../supabase/tests/allowances.sql) · [API](../../../tests/allowance-http.test.ts) · [Interface](interface.md) |
+| A06 | Empresa A com gerente de outra filial, grant vigente, perda da última concessão e negação entre empresas. A edição de manutenção é verificada no fluxo responsável. | [SQL](../../../supabase/tests/allowances.sql) |
+| A44 | Dois comandos idênticos acrescentam R$ 10 uma única vez aos R$ 100 originais. Cobertura inclui limite de bigint, reprovação, revisão e vínculo da chave ao conteúdo. | [Duas conexões](../../../supabase/tests/concurrency/allowances.sql) |
+| A17 | O mês é determinado pela saída. A reprovação encerra a pendência individual e a aprovação exige prestação. O fechamento real pertence às SPECs 21/23. | [Projeções](../../../supabase/tests/allowances.sql) · [Competência](../../../supabase/tests/allowance_notices.sql) |
+| Avisos da 27 | Calendário civil das 08h, duas pendências por resumo, reexecução, resolução/revogação, canais individuais, rollback e recuperação de entrega. | [SQL](../../../supabase/tests/allowance_notices.sql) · [Deno](../../../supabase/functions/tests/allowance_notifications_test.ts) · [Mailpit](../../../scripts/allowance-notices-local.ts) |
+
+No Supabase local, as migrations foram aplicadas sobre a base da SPEC 13. Um contêiner separado instalou o schema desde zero e executou as suítes de verbas e avisos. As duas corridas usaram conexões PostgreSQL independentes. Na integração Deno com Mailpit, três referências de envio corresponderam às três mensagens recebidas, incluindo o motivo da reprovação e um resumo para duas decisões.
+
+O [roteiro autenticado](../../../scripts/allowances-dev-check.ts) aceita `--dev` e `--preview`. Ele aproveita as fixtures e a conferência de deployment da SPEC 12 e opera apenas verbas criadas na própria execução. Usar `SGI_TEST_PASSENGER_ID` de um colaborador sintético sem conta, manter o gerente da outra filial com concessão explícita e encerrar as sessões ao concluir. A correlação no Dev requer o evento, o ID da entrega, a tentativa da Edge, o Message-ID aceito e a mensagem na caixa controlada. Um ciclo real do cron das 08h requer evidência própria.
