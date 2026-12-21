@@ -8,6 +8,7 @@ import { type UnitOption } from '@/lib/directory/contracts'
 export function TextField({
   name,
   label,
+  id = name,
   initial,
   error,
   readOnly,
@@ -17,6 +18,7 @@ export function TextField({
   onBlur,
 }: {
   name: string
+  id?: string
   label: string
   initial?: string | null
   error?: string
@@ -28,9 +30,9 @@ export function TextField({
 }) {
   return (
     <div className="auth-field">
-      <label htmlFor={name}>{label}</label>
+      <label htmlFor={id}>{label}</label>
       <input
-        id={name}
+        id={id}
         name={name}
         type={type}
         autoComplete={autoComplete}
@@ -39,10 +41,10 @@ export function TextField({
         required={required}
         onBlur={(event) => onBlur?.(event.currentTarget.value)}
         aria-invalid={!!error}
-        aria-describedby={error ? name + '-error' : undefined}
+        aria-describedby={error ? id + '-error' : undefined}
       />
       {error && (
-        <p id={name + '-error'} className="auth-error">
+        <p id={id + '-error'} className="auth-error">
           {error}
         </p>
       )}
@@ -59,6 +61,7 @@ export function ReferenceField<T extends UnitOption>({
   label,
   name,
   description,
+  purpose,
   error,
 }: {
   context: string
@@ -69,6 +72,7 @@ export function ReferenceField<T extends UnitOption>({
   label: string
   name: string
   description?: string
+  purpose?: string
   error?: string
 }) {
   const [cursor, setCursor] = useState('')
@@ -92,6 +96,7 @@ export function ReferenceField<T extends UnitOption>({
     trigger.current?.focus()
   }
   const params = new URLSearchParams({ limit: '100' })
+  if (purpose) params.set('purpose', purpose)
   if (query) params.set('q', query)
   if (cursor) params.set('cursor', cursor)
   const rows = useRead(context, 'selectors/' + path + '?' + params, schema, true)
@@ -201,7 +206,9 @@ export function CommandFeedback({
   return (
     <div role="alert" className="platform-notice error">
       <p>{issue.message}</p>
-      {['STALE_REVISION', 'LEAD_CONFLICT', 'STATE_CONFLICT'].includes(issue.code ?? '') && (
+      {['STALE_REVISION', 'LEAD_CONFLICT', 'STATE_CONFLICT', 'PROJECT_IN_USE'].includes(
+        issue.code ?? '',
+      ) && (
         <Button variant="outline" onClick={onReopen ?? (() => window.location.reload())}>
           Reabrir cadastro
         </Button>

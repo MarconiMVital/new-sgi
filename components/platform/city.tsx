@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useId, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { city, type City } from '@/lib/platform/contracts'
 import { useRead, Loading } from './data'
 const choices = city.array()
@@ -10,17 +11,21 @@ export function CityField({
   error,
   initial,
   directory = false,
+  catalog = false,
 }: {
   context: string
   onSelect: (city: City | null) => void
   initial?: City | null
   directory?: boolean
+  catalog?: boolean
   error?: string
 }) {
   const [text, setText] = useState(initial ? initial.name + ' / ' + initial.uf : ''),
     [open, setOpen] = useState(false)
   const [query, setQuery] = useState(''),
     [active, setActive] = useState(-1)
+  const [uf, setUf] = useState(''),
+    [cursor, setCursor] = useState('')
   const previous = useRef(initial ?? null)
   const id = useId(),
     input = useRef<HTMLInputElement>(null)
@@ -28,16 +33,24 @@ export function CityField({
     const timer = setTimeout(() => setQuery(text.trim()), 180)
     return () => clearTimeout(timer)
   }, [text])
+  const hasFilter = !!text.trim() || (catalog && !!uf)
+  const searchOpen = open && hasFilter
+  const settled = query === text.trim()
   const found = useRead(
     context,
-    open && query
+    searchOpen && settled
       ? (directory ? 'selectors/municipalities?q=' : 'municipalities?q=') +
-          encodeURIComponent(query)
+          encodeURIComponent(query) +
+          (catalog
+            ? '&purpose=unit' +
+              (uf ? '&uf=' + encodeURIComponent(uf) : '') +
+              (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+            : '')
       : null,
     choices,
     directory,
   )
-  const items = query === text.trim() ? found.data : undefined
+  const items = found.data
   function choose(c: City) {
     previous.current = c
     setText(c.name + ' / ' + c.uf)
@@ -52,7 +65,33 @@ export function CityField({
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }}
     >
-      <label htmlFor={id}>{directory ? 'Catálogo de municípios' : 'Município / UF · IBGE'}</label>
+      {catalog && (
+        <details>
+          <summary>Filtrar por UF</summary>
+          <label htmlFor={id + '-uf'}>UF</label>
+          <select
+            id={id + '-uf'}
+            value={uf}
+            onChange={(e) => {
+              setUf(e.target.value)
+              setCursor('')
+              setOpen(true)
+              setActive(-1)
+              input.current?.focus()
+            }}
+          >
+            <option value="">Todas as UFs</option>
+            {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'
+              .split(' ')
+              .map((state) => (
+                <option key={state}>{state}</option>
+              ))}
+          </select>
+        </details>
+      )}
+      <label htmlFor={id}>
+        {catalog ? 'Município' : directory ? 'Catálogo de municípios' : 'Município / UF · IBGE'}
+      </label>
       <input
         id={id}
         name="city"
@@ -68,6 +107,7 @@ export function CityField({
         aria-describedby={error ? id + '-error' : undefined}
         onChange={(e) => {
           setText(e.target.value)
+          setCursor('')
           onSelect(null)
           setOpen(true)
           setActive(-1)
@@ -118,8 +158,36 @@ export function CityField({
             </div>
           ))}
       </div>
-      {open && !text.trim() && <p>Digite o nome do município.</p>}
-      {open && !!text.trim() && !items && <Loading error={found.error} retry={found.retry} />}
+      {catalog && open && (found.next || cursor) && (
+        <div className="platform-actions">
+          {cursor && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setCursor('')
+                setActive(-1)
+                input.current?.focus()
+              }}
+            >
+              Primeira página
+            </Button>
+          )}
+          {found.next && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setCursor(found.next!)
+                setActive(-1)
+                input.current?.focus()
+              }}
+            >
+              Mais municípios
+            </Button>
+          )}
+        </div>
+      )}
+      {open && !hasFilter && <p>Digite o nome do município.</p>}
+      {searchOpen && !items && <Loading error={found.error} retry={found.retry} />}
       {open && items?.length === 0 && <p role="status">Nenhum município encontrado.</p>}
     </div>
   )

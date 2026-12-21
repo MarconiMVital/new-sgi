@@ -29,6 +29,8 @@ export function DirectoryList<T extends { id: string }>({
   cells,
   rowAction,
   createLabel,
+  basePath,
+  searchLabel = 'Buscar por nome',
 }: {
   context: string
   area: string
@@ -38,8 +40,10 @@ export function DirectoryList<T extends { id: string }>({
   cells: (item: T) => ReactNode[]
   rowAction?: (item: T) => ReactNode
   createLabel?: string
+  basePath?: string
+  searchLabel?: string
 }) {
-  const root = '/workspace/' + area
+  const root = basePath ?? '/workspace/' + area
   const [params, setParams] = useState(listFilters)
   const [search, setSearch] = useState(params.get('q') ?? '')
   function update(next: URLSearchParams) {
@@ -63,7 +67,7 @@ export function DirectoryList<T extends { id: string }>({
           }}
         >
           <div className="auth-field">
-            <label htmlFor="directory-search">Buscar por nome</label>
+            <label htmlFor="directory-search">{searchLabel}</label>
             <input
               type="search"
               id="directory-search"
