@@ -58,6 +58,9 @@ test('o adaptador confirma subject e sessão no Auth e encerra somente a sessão
     token: '012345',
     type: 'magiclink',
   })
+  const verified = vi.fn()
+  await p.identity(verified)
+  expect(verified).toHaveBeenCalledWith(payload(subject))
   await p.password('a1234567')
   expect(auth.updateUser).toHaveBeenCalledWith({ password: 'a1234567' })
   await p.logout()

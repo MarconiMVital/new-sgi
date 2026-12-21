@@ -3,7 +3,7 @@ set -eu
 . ./scripts/local-docker.sh
 # As duas sessões precisam de commits reais. Isolar as projeções sintéticas em
 # um banco descartável no contêiner local, copiando apenas DDL e o catálogo global.
-cat supabase/tests/concurrency/platform_modules.sql supabase/tests/concurrency/employee_directory.sql supabase/tests/concurrency/account_management.sql supabase/tests/concurrency/account_identity_changes.sql supabase/tests/concurrency/permissions.sql supabase/tests/concurrency/catalogs.sql | docker exec -i supabase_db_new-sgi bash -ceu '
+cat supabase/tests/concurrency/platform_modules.sql supabase/tests/concurrency/employee_directory.sql supabase/tests/concurrency/account_management.sql supabase/tests/concurrency/account_identity_changes.sql supabase/tests/concurrency/permissions.sql supabase/tests/concurrency/catalogs.sql supabase/tests/concurrency/files.sql | docker exec -i supabase_db_new-sgi bash -ceu '
   set -o pipefail
   export PGUSER=supabase_admin
   scratch=$(psql -X -qtA -d postgres -c "select gen_random_uuid()")
