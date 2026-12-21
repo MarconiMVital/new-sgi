@@ -25,3 +25,13 @@ A 16 fornece os fatos financeiros. A confirmação real de R$ 85 em janeiro com 
 ## Validação local da candidata
 
 O upgrade da base da SPEC 15 e a instalação limpa com 68 migrations passaram no PostgreSQL do Supabase em Docker. O runner completo executou 24 suítes SQL e 12 roteiros de concorrência. A A34 usou os gateways reais de logística, verba e prestação. O lint SQL encontrou avisos preexistentes em sete funções externas à 16. O Vitest executou 443 testes com 88,89% dos ramos no total; os contratos e o handler do novo módulo de prestação cobriram todos os seus ramos instrumentados. Os 50 testes Deno e os 38 Playwright passaram. Formatação, ESLint, TypeScript e build do Next passaram. A suíte de autenticação em PGlite usa apenas as migrations do seu domínio; a integridade da prestação é exercitada no PostgreSQL.
+
+## Implantação em sgi-dev
+
+Em 21/12/2026, o conector pessoal do Supabase aplicou as três migrations incrementais sobre as 65 da SPEC 15. A CLI vinculada retornou HTTP 403 ao tentar o dry-run remoto. O ensaio de upgrade no emulador e a comparação das 65 versões com o catálogo hospedado precederam a aplicação. Após o deploy, os 68 nomes e versões coincidiram com o checkout e o conteúdo das três migrations coincidiu byte a byte. O dry-run local terminou sem pendências.
+
+O catálogo hospedado confirmou RLS nas tabelas de decisões, complementos, prestações, comandos de prestação e auditoria. Os papéis de aplicação não tinham privilégios de exclusão ou truncamento nessas tabelas. As chaves estrangeiras e agendas ativas examinadas preservavam esses fatos. O ensaio local removeu um recibo técnico e conferiu o histórico e a repetição do comando. A execução real de um expurgo de logs técnicos de 90 dias segue pendente.
+
+A segunda empresa controlada do Dev não tinha verbas elegíveis. O roteiro hospedado exige 403 da conta dessa empresa sem concessão. A suíte SQL local testa a tentativa por ID entre duas empresas com a permissão concedida e exige `NOT_FOUND`.
+
+O [PR de integração em `develop`](https://github.com/MarconiMVital/new-sgi/pull/18) reúne os resultados do ensaio autenticado da candidata e da repetição na Preview, identificados pelo ambiente e pelo SHA.
