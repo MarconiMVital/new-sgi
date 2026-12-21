@@ -1175,11 +1175,13 @@ Os identificadores e valores dos exemplos são fictícios. O servidor determina 
 
 #### Ajuste da verba de um colaborador
 
+Na API de verbas, valores em centavos são strings decimais inteiras para conservar toda a precisão do `bigint` do banco.
+
 ```json
 {
   "revision": 2,
   "decision": "adjust",
-  "final_cents": 12000,
+  "final_cents": "12000",
   "reason": "Ajuste ao período de viagem aprovado"
 }
 ```
@@ -2085,7 +2087,7 @@ Medir o RTO desde a indisponibilidade até a retomada validada e o RPO pela dist
 | Correção necessária | Solicitação devolvida | Solicitante | E-mail e notificação no aplicativo, com acesso à correção | Brevo API HTTPS e SGI | `aviso.corrigir` |
 | Reprovação operacional | Solicitação reprovada | Solicitante | E-mail | Brevo API HTTPS | `aviso.reprovar` |
 | Criação direta com materiais | Gestor Geral cria o envio já aprovado | Remetente e destinatário, exceto o próprio autor. Identificar quem criou a logística como Gestor Geral | E-mail e notificação no aplicativo | Brevo API HTTPS e SGI | `aviso.material` |
-| Decisão financeira individual | Aprovação, ajuste ou reprovação de uma verba | Solicitante | E-mail e notificação no aplicativo, separados do status da viagem | Brevo API HTTPS e SGI | `aviso.verba` |
+| Decisão financeira individual | Aprovação, ajuste ou reprovação de uma verba | Solicitante | E-mail e notificação no aplicativo, com o motivo da reprovação nos dois canais e estado separado da viagem | Brevo API HTTPS e SGI | `aviso.verba` |
 | Alteração local na frota | Toda alteração local concluída no registro, documentos, manutenção ou intervalo de serviço | Gestor Geral vigente | E-mail e notificação no aplicativo | Brevo API HTTPS e SGI | `aviso.frota` |
 | Exclusão de veículo ou manutenção | Exclusão lógica concluída na matriz ou em filial | Gestor Geral, salvo quando ele próprio excluiu. Registrar o log em ambos os casos | E-mail e notificação no aplicativo | Brevo API HTTPS e SGI | `aviso.excluir` |
 | Alerta de preventiva | A data ou a quilometragem atinge a antecedência configurada ou o vencimento | Somente o Gestor Geral | Somente no aplicativo | SGI | Somente SGI |

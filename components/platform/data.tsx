@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { z } from 'zod'
+import type { AllowanceCounts } from '@/lib/allowances/contracts'
 import { LoadingRecords } from '@/components/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { company, type ModuleIssueField } from '@/lib/platform/contracts'
@@ -13,6 +14,8 @@ interface Snapshot<T> {
   attempt: number
   data?: T
   total?: number
+  counts?: AllowanceCounts
+  pendingCents?: string
   next?: string | null
   error?: string
   errorCode?: string
@@ -43,6 +46,8 @@ export function useRead<T>(
             data: reply.data,
             next: reply.meta?.next_cursor,
             total: reply.meta?.total,
+            counts: reply.meta?.counts,
+            pendingCents: reply.meta?.pending_cents,
           })
       })
       .catch((e: unknown) => {
@@ -80,7 +85,12 @@ export function Loading({ error, retry }: { error?: string; retry: () => void })
 export function useCompanyCommand(context: string) {
   return usePlatformCommand(context, company)
 }
-export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, directory = false) {
+export function usePlatformCommand<T>(
+  context: string,
+  schema: z.ZodType<T>,
+  directory = false,
+  onAccessLost?: () => void,
+) {
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState<{
     message: string
@@ -112,6 +122,11 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
       intent.current = undefined
       return result.data
     } catch (error) {
+      if (
+        error instanceof PlatformError &&
+        ['AUTH_REQUIRED', 'ACTION_FORBIDDEN', 'FEATURE_DISABLED', 'NOT_FOUND'].includes(error.code)
+      )
+        onAccessLost?.()
       if (error instanceof PlatformError && error.invalidFields.length)
         onInvalid?.(error.invalidFields)
       setIssue({

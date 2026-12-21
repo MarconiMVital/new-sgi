@@ -13,7 +13,14 @@ const typeCode = z.string().trim().min(1).max(80)
 const lodging = z.enum(['hotel', 'other'])
 
 const state = z.enum(['pending', 'returned', 'approved', 'rejected'])
-const finance = z.enum(['none', 'not_submitted', 'awaiting_finance'])
+const finance = z.enum([
+  'none',
+  'not_submitted',
+  'awaiting_finance',
+  'pending_settlement',
+  'rejected',
+  'mixed',
+])
 // A representação decimal conserva todos os centavos aceitos por bigint no PostgreSQL.
 export const positiveCents = z
   .string()
@@ -144,7 +151,9 @@ export const requestSummary = requestResult.extend({
   creation_mode: z.enum(['submitted', 'direct']),
   finance_state: finance,
 })
+const legacyFinance = finance.extract(['none', 'not_submitted', 'awaiting_finance'])
 export const requestList = z.array(requestSummary)
+export const legacyRequestList = z.array(requestSummary.extend({ finance_state: legacyFinance }))
 export const requestProjectOption = projectOption.safeExtend({ revision })
 const requestSnapshot = requestSummary.extend({
   requester_id: id,
@@ -170,7 +179,8 @@ const requestSnapshot = requestSummary.extend({
     requestedAllowance.extend({
       id,
       reviewed_cents: positiveCents.nullable(),
-      finance_state: z.literal('awaiting_finance').nullable(),
+      finance_state: z.enum(['awaiting_finance', 'approved', 'adjusted', 'rejected']).nullable(),
+      final_cents: positiveCents.nullable().optional(),
     }),
   ),
   assignments: z.array(
@@ -206,6 +216,18 @@ export const requestDetail = requestSnapshot.extend({
       snapshot: requestSnapshot,
     }),
   ),
+})
+const legacySnapshot = requestSnapshot.extend({
+  finance_state: legacyFinance,
+  allowances: z.array(
+    requestSnapshot.shape.allowances.element.omit({ final_cents: true }).extend({
+      finance_state: z.literal('awaiting_finance').nullable(),
+    }),
+  ),
+})
+export const legacyRequestDetail = requestDetail.extend({
+  ...legacySnapshot.shape,
+  events: z.array(requestDetail.shape.events.element.extend({ snapshot: legacySnapshot })),
 })
 export type RequestResult = z.infer<typeof requestResult>
 export type RequestDetail = z.infer<typeof requestDetail>

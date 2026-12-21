@@ -13,6 +13,9 @@ export const logisticsLabels = {
 }
 export const financeLabels = {
   none: 'Sem verba',
+  pending_settlement: 'Prestação pendente',
+  rejected: 'Verba reprovada',
+  mixed: 'Situações por beneficiário',
   not_submitted: 'Não encaminhada',
   awaiting_finance: 'Aguardando Financeiro',
 }

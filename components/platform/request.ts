@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { allowanceCounts } from '@/lib/allowances/contracts'
 import { moduleIssueFields, type ModuleIssueField } from '@/lib/platform/contracts'
 export const companiesPath = '/platform/companies'
 const errors: Record<string, string> = {
@@ -40,6 +41,8 @@ export async function request<T>(
   },
 ) {
   const headers = new Headers({ 'x-sgi-context': context })
+  if (options?.directory && !options.method && /^requests(?:[/?]|$)/.test(path))
+    headers.set('X-SGI-Request-View', '3')
   if (options?.body) headers.set('Content-Type', 'application/json')
   if (options?.key) headers.set('Idempotency-Key', options.key)
   const response = await fetch((options?.directory ? '/api/v1/' : '/api/v1/platform/') + path, {
@@ -167,6 +170,8 @@ export async function request<T>(
         .object({
           next_cursor: z.string().nullable().optional(),
           total: z.int().nonnegative().optional(),
+          counts: allowanceCounts.optional(),
+          pending_cents: z.string().regex(/^\d+$/).optional(),
         })
         .optional(),
     })

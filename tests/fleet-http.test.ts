@@ -292,3 +292,26 @@ test('caixa combinada restringe a variante e separa o cursor da frota', async ()
   result = [{ ...item, can_correct: 'true' }]
   expect((await call('notifications?view=workspace')).status).toBe(503)
 })
+
+test('a inbox v2 consulta a projeção financeira e rejeita decisão malformada', async () => {
+  const decision = {
+    id,
+    source: 'allowance',
+    request_id: unit,
+    decision: 'reject',
+    beneficiary: 'Participante',
+    reason: 'Despesa já coberta.',
+    occurred_at: notice.occurred_at,
+    read_at: null,
+    email_state: 'pending',
+  }
+  result = [decision]
+  expect((await (await call('notifications?view=workspace-v2')).json()).data).toEqual([decision])
+  expect(rows.mock.lastCall?.[0]).toContain('workspace_notifications_v2')
+  result = { ...decision, read_at: notice.occurred_at }
+  expect((await call('notifications/' + id + '/read?view=workspace-v2', 'PUT', {})).status).toBe(
+    200,
+  )
+  result = [{ ...decision, decision: 'returned' }]
+  expect((await call('notifications?view=workspace-v2')).status).toBe(503)
+})

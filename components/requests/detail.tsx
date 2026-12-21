@@ -277,6 +277,14 @@ export function RequestDetails({
               {d.participants.find((p) => p.employee_id === a.employee_id)?.label} · Solicitado{' '}
               {money(a.requested_cents)} · Revisado{' '}
               {a.reviewed_cents ? money(a.reviewed_cents) : 'A definir'}
+              {a.finance_state === 'rejected' && ' · Verba reprovada'}
+              {(a.finance_state === 'approved' || a.finance_state === 'adjusted') &&
+                a.final_cents &&
+                ' · ' +
+                  (a.finance_state === 'approved' ? 'Aprovada' : 'Ajustada') +
+                  ' · Autorização inicial ' +
+                  money(a.final_cents)}
+              {a.finance_state === 'awaiting_finance' && ' · Aguardando Financeiro'}
             </p>
           ))}
         </section>

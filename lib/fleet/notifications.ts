@@ -26,4 +26,11 @@ export const workspaceNotification = z.discriminatedUnion('source', [
     request_id: z.uuid(),
     can_correct: z.boolean(),
   }),
+  fleetNotification.omit({ vehicle_id: true }).extend({
+    source: z.literal('allowance'),
+    request_id: z.uuid(),
+    decision: z.enum(['approve', 'adjust', 'reject']),
+    beneficiary: z.string().min(1),
+    reason: z.string().nullable(),
+  }),
 ])

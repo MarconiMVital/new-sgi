@@ -70,6 +70,7 @@ beforeAll(async () => {
         !x.includes('_private_file_') &&
         !x.includes('_fleet_') &&
         !x.includes('_trip_') &&
+        !x.includes('_allowance_') &&
         !x.includes('_logistics_requests') &&
         (!x.includes('_request_') || x.endsWith('_request_session_unit.sql')),
     ))

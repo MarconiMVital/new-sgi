@@ -142,3 +142,8 @@ import_map = "./functions/deno.json"
 [functions.request-notifications]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# Consumidor de decisões financeiras e resumos, autenticado pelo segredo do agendador.
+[functions.allowance-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"

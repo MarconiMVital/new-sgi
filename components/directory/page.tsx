@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { canOpenWorkspace, workspaceAccess } from './navigation'
 import { workspaceSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
+import { AllowanceWorkspace } from '@/components/allowances/workspace'
+import { allowancePage } from '@/components/allowances/routes'
 import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
 import { PermissionsWorkspace, type PermissionsPage } from '@/components/permissions/workspace'
 import { RequestWorkspace } from '@/components/requests/workspace'
@@ -28,6 +30,11 @@ export async function openDirectory(path: string[]) {
   if (!canOpenWorkspace(path, workspaceAccess(session.permissions))) notFound()
   const initial = session.view
   const [area, target, action] = path
+  if (area === 'finance' || area === 'allowances') {
+    const page = allowancePage(path)
+    if (!page) notFound()
+    return <AllowanceWorkspace key={path.join('/')} initial={initial} page={page} />
+  }
   if (area === 'requests') {
     const page = requestPage(path)
     if (!page) notFound()

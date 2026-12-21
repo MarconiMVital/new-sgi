@@ -10,6 +10,7 @@ import { companiesPath } from './request'
 export function Frame({
   title,
   headingRef,
+  headingAction,
   notificationsUnavailable,
   description,
   task,
@@ -22,6 +23,7 @@ export function Frame({
   title: string
   notificationsUnavailable?: boolean
   headingRef?: Ref<HTMLHeadingElement>
+  headingAction?: ReactNode
   description?: string
   task?: boolean
   back?: string
@@ -233,6 +235,7 @@ export function Frame({
             {title}
           </h1>
           {description && <p>{description}</p>}
+          {headingAction}
         </div>
         {logoutFailed && (
           <p role="alert" className="auth-error">
