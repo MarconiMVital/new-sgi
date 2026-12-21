@@ -21,6 +21,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+O [contrato de transporte](./docs/transportes.md) descreve as operações entregues no recorte de Pessoas. A [matriz de evidências](./docs/evidencias/transportes/aceite.md) identifica o ambiente e as partes adiadas de cada cenário.
+
 ### Transporte e uso
 
 - [ ] [TRD § 8.1](./TRD.md#sgi-8-1) · Aprovar separadamente as quatro opções de transporte. Veículo da empresa sem cadastro ativo é recusado. O par de etapas aceita veículos diferentes e não deixa uma etapa sem resposta.

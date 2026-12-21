@@ -7,6 +7,7 @@ import {
   directoryLinks,
   canOpenWorkspace,
 } from '@/components/directory/navigation'
+import { DirectoryScreen } from '@/components/directory/workspace'
 import { RequestScreen } from '@/components/requests/workspace'
 import { TripOverview } from '@/components/requests/trip-overview'
 import { type TripMode, requestPage } from '@/components/requests/routes'
@@ -236,6 +237,10 @@ test.each(['trip.usage', 'request.review'])(
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
+        if (url.endsWith('/directory/access'))
+          return Response.json({
+            data: { admin: false, employee_read: false, employee_write: false },
+          })
         routes.push(url)
         return Response.json({
           data: [
@@ -252,7 +257,20 @@ test.each(['trip.usage', 'request.review'])(
         })
       }),
     )
-    const page = requestPage(['requests', 'transport'])!
+    const home = render(
+      <DirectoryScreen
+        initial={initial}
+        permissions={grants}
+        page={{ area: 'home', mode: 'list' }}
+        logout={() => {}}
+        logoutFailed={false}
+      />,
+    )
+    const [entry] = await screen.findAllByRole('link', { name: 'Transporte e uso' })
+    const page = requestPage(
+      new URL(entry!.getAttribute('href')!, 'http://localhost').pathname.split('/').slice(2),
+    )!
+    home.unmount()
     render(
       <RequestScreen
         page={page}
