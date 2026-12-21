@@ -160,3 +160,10 @@
   display: grid;
   gap: var(--sgi-espaco-8);
 }
+.trip-grid .auth-field,
+.trip-form .auth-field,
+.trip-grid input,
+.trip-form input {
+  min-width: 0;
+  max-width: 100%;
+}
