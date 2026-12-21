@@ -282,8 +282,11 @@ export async function verifySettlements(input: Journey) {
     .poll(async () => (await decisions()).length, { timeout: 180000, intervals: [3000] })
     .toBe(2)
   const notices = await decisions()
+  assert.equal(notices.length, 2)
   assert.ok(notices.every((n) => n.source === 'allowance' && n.decision === 'approve'))
-  const noticeId = notices[0]!.id
+  const selectedNotice = notices[0]!
+  assert.equal(selectedNotice.read_at, null)
+  const noticeId = selectedNotice.id
   await send(
     requester,
     'notifications/' + noticeId + '/read?view=workspace-v2',
