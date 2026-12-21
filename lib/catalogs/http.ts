@@ -9,6 +9,7 @@ import { limit } from '@/lib/auth/records'
 import { matches, verifier } from '@/lib/auth/vault'
 import { directoryQuery, mutationResult } from '@/lib/directory/contracts'
 import { city } from '@/lib/platform/contracts'
+import { requestProjectOption } from '@/lib/requests/contracts'
 import {
   client,
   clientOption,
@@ -114,7 +115,11 @@ function listPage(
   context: string,
   kind?: VehicleKind,
 ) {
-  const { cursor, ...filters } = pages[op].query.parse(raw)
+  const versioned = op === 'selectors.projects' && raw.with_revision === 'true'
+  const schema = versioned
+    ? directoryQuery.extend({ purpose: z.literal('request'), with_revision: z.literal('true') })
+    : pages[op].query
+  const { cursor, ...filters } = schema.parse(raw)
   const expectedKind = kind ?? ('kind' in filters ? filters.kind : undefined)
   const tag = (key: string) =>
     verifier('catalog-list', JSON.stringify([context, op, kind, filters, key]))
@@ -133,10 +138,11 @@ function listPage(
     after = key
   }
   return {
+    versioned,
     payload: { ...filters, limit: filters.limit + 1, after },
     read(value: unknown) {
       const result = z
-        .array(pages[op].item)
+        .array(versioned ? requestProjectOption : pages[op].item)
         .max(filters.limit + 1)
         .safeParse(value)
       if (
@@ -203,17 +209,22 @@ export async function catalogRoute(req: NextRequest, resource: Resource, parts: 
     if (!page) empty.parse(query)
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
     const input = write ? writes[op].parse(await readJsonBody(req)) : (page?.payload ?? {})
-    const [row] = await db.rows<{ result: unknown }>(
-      'select sgi.catalog_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-      [
-        session.sid,
-        session.subject,
-        op,
-        target,
-        JSON.stringify(kind ? { ...input, kind } : input),
-        key,
-      ],
-    )
+    const [row] = page?.versioned
+      ? await db.rows<{ result: unknown }>(
+          "select sgi.request_project_options($1,$2,$3::text::jsonb - 'with_revision') as result",
+          [session.sid, session.subject, JSON.stringify(input)],
+        )
+      : await db.rows<{ result: unknown }>(
+          'select sgi.catalog_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+          [
+            session.sid,
+            session.subject,
+            op,
+            target,
+            JSON.stringify(kind ? { ...input, kind } : input),
+            key,
+          ],
+        )
     let data: unknown
     let next: string | null = null
     if (page) ({ data, next } = page.read(row?.result))

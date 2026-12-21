@@ -31,6 +31,7 @@ export const scope = z.object({
   company_name: z.string().nullable(),
   employee_name: z.string().nullable(),
   unit_id: z.uuid().nullable(),
+  unit_name: z.string().nullable().optional(),
   role: roleSchema,
 })
 export type Scope = z.infer<typeof scope>

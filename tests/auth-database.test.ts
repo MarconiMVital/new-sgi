@@ -82,6 +82,7 @@ test('valida a projeção e a revisão dos direitos antes de enviá-las à sess�
     org_id: crypto.randomUUID(),
     company_name: 'Empresa',
     employee_name: 'Pessoa',
+    unit_name: 'Filial de ensaio',
     unit_id: crypto.randomUUID(),
     role: 'member',
   }
