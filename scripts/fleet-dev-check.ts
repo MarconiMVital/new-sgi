@@ -379,11 +379,11 @@ try {
       verifyVersions = checkVersions
       revision = second.revision
       stageResults.push(
-        'Scanner real, versões 1 e 2 do CRLV, autores no registro e bytes anteriores preservados.',
+        'Validação pelo SGI, versões 1 e 2 do CRLV, autores no registro e bytes anteriores preservados.',
       )
     } else
       blocked.push(
-        'Versões com bytes reais exigem scanner Dev aprovado, Preview e leitura autorizada.',
+        'Versões com bytes reais exigem o ensaio de documentos na Preview e leitura autorizada.',
       )
     stage = 'transferência'
     const destination = managers[0]?.session.unit_id ?? units.find((u) => u.id !== initial)?.id

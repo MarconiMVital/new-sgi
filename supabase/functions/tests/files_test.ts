@@ -13,7 +13,6 @@ const org = 'http://127.0.0.1:3107'
 const id = '69dbdcf6-0d70-4b18-9052-46d28a162311'
 const lease = '1a18c5d8-c255-4fe6-b8ca-d30742bf27de'
 const ticket = 'd'.repeat(64)
-const scanner = 'https://scanner.invalid'
 const access = org + '/api/v1/files/transfer-access'
 const ingresso = 'http://localhost:55421/functions/v1/file-transfer/' + id
 const env = (extra: Record<string, string> = {}) => {
@@ -99,8 +98,7 @@ Deno.test('arquivo renomeado, assinatura isolada e estrutura divergente permanec
   )
 })
 
-interface ScanTest {
-  scanner?: 'clean' | 'unsafe' | 'pending' | 'other_bytes' | 'offline'
+interface JobTest {
   digest?: string
   corruptCopy?: boolean
   operation?: 'inspect' | 'purge' | 'purge_staging' | 'preview'
@@ -109,24 +107,16 @@ interface ScanTest {
   finish?: boolean
   revoked?: boolean
   png?: Uint8Array
-  decoded_type?: string
 }
-async function work(opts: ScanTest) {
+async function work(opts: JobTest) {
   const bytes = new Uint8Array(opts.png ?? await pdfFile())
   const hash = sha256(bytes)
-  const conf = env(
-    opts.scanner
-      ? {
-        SGI_FILE_SCANNER_URL: scanner + '/scan',
-        SGI_FILE_SCANNER_TOKEN: 'autorizado',
-        SGI_FILE_SCANNER_APPROVED_ORIGIN: scanner,
-      }
-      : {},
-  )
+  const conf = env()
   let outcome: Record<string, unknown> | undefined
   const calls: string[] = []
   const send: typeof fetch = async (input, init) => {
     const req = new Request(input, init), path = new URL(req.url).pathname
+    assert.equal(new URL(req.url).origin, 'http://kong:8000')
     calls.push(req.method + ' ' + path)
     if (path.endsWith('sgi_claim_file_job')) {
       return Response.json({
@@ -146,17 +136,6 @@ async function work(opts: ScanTest) {
     if (path.endsWith('sgi_finish_file_job')) {
       outcome = await req.json()
       return Response.json(opts.finish ?? true)
-    }
-    if (path === '/scan') {
-      assert.equal(req.headers.get('X-Content-SHA256'), hash)
-      assert.equal(sha256(new Uint8Array(await req.arrayBuffer())), hash)
-      if (opts.scanner === 'offline') return new Response(null, { status: 503 })
-      return Response.json({
-        digest: opts.scanner === 'other_bytes' ? 'd'.repeat(64) : hash,
-        request_id: id + '-' + hash,
-        decoded_type: opts.decoded_type,
-        verdict: opts.scanner === 'other_bytes' ? 'clean' : opts.scanner,
-      })
     }
     if (req.method === 'POST') {
       assert.equal(req.headers.get('x-upsert'), 'false')
@@ -183,33 +162,27 @@ async function work(opts: ScanTest) {
   const res = await endpoint(req())
   return { outcome: outcome!, calls, status: res.status, hash }
 }
-Deno.test('worker de inspeção fecha a espera sem provedor e reconhece apenas o mesmo conteúdo', async () => {
-  for (const scanner of [undefined, 'offline', 'other_bytes', 'pending'] as const) {
-    const r = await work({ scanner })
-    assert.equal(r.outcome.outcome, 'retry')
-    assert.equal(r.outcome.measured_digest, r.hash)
-    assert.equal(r.status, 202)
-    assert(!r.calls.some((c) => c.includes('sgi-documents')))
+Deno.test('worker valida e promove no Storage do projeto; conteúdo e revisão divergentes são recusados', async () => {
+  const result = await work({})
+  assert.equal(result.status, 204)
+  assert.equal(result.outcome.outcome, 'validated')
+  assert.equal(result.outcome.measured_digest, result.hash)
+  for (const invalid of [{ digest: 'f'.repeat(64) }, { name: 'f.jpg' }]) {
+    const result = await work(invalid)
+    assert.equal(result.outcome.outcome, 'invalid')
+    assert.equal(result.outcome.error_code, 'FILE_TYPE_REJECTED')
+    assert(!result.calls.some((c) => c.includes('sgi-documents')))
   }
-  assert.equal((await work({ scanner: 'unsafe' })).outcome.error_code, 'FILE_UNSAFE')
-  assert.equal(
-    (await work({ scanner: 'clean', digest: 'f'.repeat(64) })).outcome.outcome,
-    'invalid',
-  )
-  assert.equal(
-    (await work({ scanner: 'clean', name: 'f.jpg' })).outcome.error_code,
-    'FILE_TYPE_REJECTED',
-  )
 })
 Deno.test('promoção confere cópia imutável e lease, descarte remove apenas os destinos persistidos', async () => {
-  const revoked = await work({ scanner: 'clean', revoked: true })
+  const revoked = await work({ revoked: true })
   assert.equal(revoked.outcome.outcome, 'retry')
-  assert(!revoked.calls.some((c) => c.endsWith('/scan')))
-  const r = await work({ scanner: 'clean', interrupted: true })
-  assert.equal(r.outcome.outcome, 'clean')
+  assert(!revoked.calls.some((c) => c.includes('sgi-documents')))
+  const r = await work({ interrupted: true })
+  assert.equal(r.outcome.outcome, 'validated')
   assert.equal(r.outcome.measured_digest, r.hash)
-  assert.equal((await work({ scanner: 'clean', corruptCopy: true })).outcome.outcome, 'retry')
-  assert.equal((await work({ scanner: 'clean', finish: false })).status, 202)
+  assert.equal((await work({ corruptCopy: true })).outcome.outcome, 'retry')
+  assert.equal((await work({ finish: false })).status, 202)
   const purge = await work({ operation: 'purge' })
   assert.equal(purge.outcome.outcome, 'purged')
   assert.equal(purge.calls.filter((c) => c.startsWith('DELETE')).length, 2)
@@ -428,7 +401,7 @@ Deno.test('prévia opcional de imagem reduz dimensões, preserva o original e re
   assert.equal(data, undefined)
 })
 
-function largePng() {
+function largePng(width = 4000, height = 3000, filter = 0, missing = 0, interlaced = false) {
   const chunk = (tag: string, data: Buffer) => {
     const block = Buffer.alloc(12 + data.length)
     block.writeUInt32BE(data.length)
@@ -438,29 +411,108 @@ function largePng() {
     return block
   }
   const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(3000)
-  ihdr.writeUInt32BE(3000, 4)
+  ihdr.writeUInt32BE(width)
+  ihdr.writeUInt32BE(height, 4)
   ihdr[8] = 1
+  ihdr[12] = interlaced ? 1 : 0
+  // Com pixels constantes e filtro zero, basta dimensionar as sete passagens Adam7.
+  const planes = interlaced
+    ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [
+      0,
+      1,
+      1,
+      2,
+    ]] as const
+    : [[0, 0, 1, 1]] as const
+  const length = planes.reduce((sum, [x, y, dx, dy]) => {
+    const columns = Math.max(0, Math.ceil((width - x) / dx)),
+      rows = Math.max(0, Math.ceil((height - y) / dy))
+    return sum + (columns ? (Math.ceil(columns / 8) + 1) * rows : 0)
+  }, 0)
+  const raster = Buffer.alloc(length - missing)
+  raster[0] = filter
   return Buffer.concat([
     Buffer.from('89504e470d0a1a0a', 'hex'),
     chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(Buffer.alloc((375 + 1) * 3000))),
+    chunk('IDAT', deflateSync(raster)),
     chunk('IEND', Buffer.alloc(0)),
   ])
 }
 
-Deno.test('PNG acima do orçamento de memória da Edge exige decodificação adicional pelo provedor', async () => {
+Deno.test('PNG de 12 MP é validado em blocos sem rasterizar. CRC, linhas e filtro inválidos são recusados', async () => {
   const png = largePng()
-  assert.equal(await verifyContent(png, 'foto.png', 'image/png', png.length), 'provider_decode')
-  assert.equal((await work({ png, scanner: 'clean' })).outcome.outcome, 'retry')
-  assert.equal(
-    (await work({ png, scanner: 'clean', decoded_type: 'image/jpeg' })).outcome.outcome,
-    'retry',
-  )
-  assert.equal(
-    (await work({ png, scanner: 'clean', decoded_type: 'image/png' })).outcome.outcome,
-    'clean',
-  )
+  assert.equal((await work({ png })).outcome.outcome, 'validated')
+  assert.equal((await work({ png: largePng(4001, 3001, 0, 0, true) })).outcome.outcome, 'validated')
+  const extreme = Buffer.from(png)
+  extreme.writeUInt32BE(0x7fffffff, 20)
+  extreme.writeUInt32BE(crc32(extreme.subarray(12, 29)), 29)
+  const corrupt = Buffer.from(png)
+  corrupt[29] = corrupt[29]! ^ 1
+  for (
+    const bytes of [
+      corrupt,
+      extreme,
+      png.subarray(0, -1),
+      largePng(4000, 3000, 5),
+      largePng(4000, 3000, 0, 1),
+    ]
+  ) {
+    assert.equal((await work({ png: bytes })).outcome.error_code, 'FILE_TYPE_REJECTED')
+  }
+})
+
+Deno.test('JPEG de 12 MP preserva o original e recusa varredura incompleta ou tabela divergente', async () => {
+  const width = 4000, height = 3000
+  const segment = (marker: number, body: Buffer) => {
+    const header = Buffer.from([255, marker, 0, 0])
+    header.writeUInt16BE(body.length + 2, 2)
+    return Buffer.concat([header, body])
+  }
+  const frame = Buffer.from([8, 0, 0, 0, 0, 1, 1, 0x11, 0])
+  frame.writeUInt16BE(height, 1)
+  frame.writeUInt16BE(width, 3)
+  const table = (kind: number) => Buffer.from([kind, 1, ...Array<number>(15).fill(0), 0])
+  const header = Buffer.concat([
+    Buffer.from([255, 216]),
+    segment(0xdb, Buffer.concat([Buffer.from([0]), Buffer.alloc(64, 1)])),
+    segment(0xc0, frame),
+    segment(0xc4, Buffer.concat([table(0), table(0x10)])),
+  ])
+  const scan = segment(0xda, Buffer.from([1, 1, 0, 0, 63, 0]))
+  // Cada bloco constante codifica DC zero e fim de AC em dois bits zero.
+  const entropy = Buffer.alloc(width / 8 * (height / 8) * 2 / 8)
+  const end = Buffer.from([255, 217])
+  const source = Buffer.concat([header, scan, entropy, end])
+  await verifyContent(source, 'a.jpg', 'image/jpeg', source.length)
+  // A mesma matriz constante, com DC e AC em varreduras progressivas separadas.
+  const progressiveHeader = Buffer.from(header)
+  const sof = progressiveHeader.indexOf(Buffer.from([255, 192]))
+  progressiveHeader[sof + 1] = 194
+  const plane = Buffer.alloc(Math.ceil((width / 8) * (height / 8) / 8))
+  plane[plane.length - 1] = 15
+  const progressive = Buffer.concat([
+    progressiveHeader,
+    segment(0xda, Buffer.from([1, 1, 0, 0, 0, 0])),
+    plane,
+    segment(0xda, Buffer.from([1, 1, 0, 1, 63, 0])),
+    plane,
+    end,
+  ])
+  await verifyContent(progressive, 'a.jpeg', 'image/jpeg', progressive.length)
+  const absentTable = Buffer.from(scan)
+  absentTable[6] = 0x22
+  for (
+    const bad of [
+      source.subarray(0, -1),
+      Buffer.concat([header, scan, entropy.subarray(1), end]),
+      Buffer.concat([header, absentTable, entropy, end]),
+    ]
+  ) {
+    await assert.rejects(
+      verifyContent(bad, 'a.jpg', 'image/jpeg', bad.length),
+      /FILE_TYPE_REJECTED/,
+    )
+  }
 })
 
 Deno.test('prévia excedente termina sem escrita e falha ao ler o original permite nova tentativa', async () => {

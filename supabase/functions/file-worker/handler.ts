@@ -24,11 +24,9 @@ const jobSchema = z.object({
   name: z.string().max(512),
   digest: digest.nullish(),
 })
-type Job = z.infer<typeof jobSchema>
 type Fetch = typeof fetch
 type Outcome =
-  | 'clean'
-  | 'unsafe'
+  | 'validated'
   | 'invalid'
   | 'retry'
   | 'purged'
@@ -37,50 +35,6 @@ type Outcome =
   | 'preview_unavailable'
 const headers = { 'Cache-Control': 'private, no-store' }
 const response = (status: number) => new Response(null, { status, headers })
-async function inspect(
-  env: FileEnvironment,
-  send: Fetch,
-  bytes: Uint8Array<ArrayBuffer>,
-  hash: string,
-  job: Job,
-  decoding: Awaited<ReturnType<typeof verifyContent>>,
-) {
-  const endpoint = env.get('SGI_FILE_SCANNER_URL'), token = env.get('SGI_FILE_SCANNER_TOKEN')
-  if (!endpoint || !token) return 'retry' as const
-  const url = new URL(endpoint)
-  if (
-    url.origin !== env.get('SGI_FILE_SCANNER_APPROVED_ORIGIN') || url.protocol !== 'https:' ||
-    url.username || url.password || url.hash || url.search
-  ) return 'retry' as const
-  const requestId = job.id + '-' + hash
-  const r = await send(url, {
-    method: 'POST',
-    body: bytes,
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      Authorization: 'Bearer ' + token,
-      'X-Content-SHA256': hash,
-      'Idempotency-Key': requestId,
-      'X-SGI-Content-Check': decoding,
-    },
-    redirect: 'error',
-    signal: AbortSignal.timeout(20000),
-  })
-  if (!r.ok) return 'retry' as const
-  const scanned = z.strictObject({
-    request_id: z.literal(requestId),
-    digest: z.literal(hash),
-    verdict: z.enum(['clean', 'unsafe', 'pending']),
-    decoded_type: fileMime.optional(),
-  })
-    .parse(JSON.parse(new TextDecoder().decode(await boundedBody(r, 4096))))
-  if (
-    scanned.verdict === 'clean' && decoding === 'provider_decode' &&
-    scanned.decoded_type !== job.media_type
-  ) return 'retry' as const
-  return scanned.verdict
-}
-
 export function fileWorker(env: FileEnvironment, send: Fetch = fetch) {
   return async (req: Request) => {
     if (req.method !== 'POST') return response(405)
@@ -192,18 +146,11 @@ export function fileWorker(env: FileEnvironment, send: Fetch = fetch) {
           measured = sha256(bytes)
           size = bytes.length
           if (job.digest && job.digest !== measured) throw new ContentError('FILE_TYPE_REJECTED')
-          const decoding = await verifyContent(bytes, job.name, job.media_type, job.size_bytes)
-          if (!await authorized()) throw new Error('Inspeção perdeu a autorização')
-          const verdict = await inspect(env, send, bytes, measured, job, decoding)
-          if (verdict === 'unsafe') {
-            outcome = 'unsafe'
-            reason = 'FILE_UNSAFE'
-          } else if (verdict === 'clean') {
-            // Nova chave imutável. Uma interrupção após persistir é conciliada lendo a mesma chave.
-            if (!await authorized()) throw new Error('Promoção perdeu a autorização')
-            await persist(final, bytes, job.media_type, measured)
-            outcome = 'clean'
-          }
+          await verifyContent(bytes, job.name, job.media_type, job.size_bytes)
+          if (!await authorized()) throw new Error('Promoção perdeu a autorização')
+          // Conferir a cópia gravada no destino imutável antes de concluir o trabalho.
+          await persist(final, bytes, job.media_type, measured)
+          outcome = 'validated'
         }
       } catch (error) {
         if (error instanceof ContentError) {

@@ -89,25 +89,26 @@ begin
   assert public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'retry',hash,10000000,null);
   assert (select available_at='infinity' from sgi.file_jobs where file_id=fid);
   update sgi.files set preservation_reason='Guarda' where id=fid;
-  assert not sgi.retry_file_inspection(fid,'scanner_restored');
+  assert not sgi.retry_file_inspection(fid,'content_validation_enabled');
   update sgi.files set preservation_reason=null where id=fid;
   assert not has_function_privilege('sgi_auth_broker','sgi.retry_file_inspection(uuid,text)','execute');
   assert not has_function_privilege('service_role','sgi.retry_file_inspection(uuid,text)','execute');
-  assert sgi.retry_file_inspection(fid,'scanner_restored');
-  assert not sgi.retry_file_inspection(fid,'scanner_restored');
+  assert sgi.retry_file_inspection(fid,'content_validation_enabled');
+  assert not sgi.retry_file_inspection(fid,'content_validation_enabled');
   assert (select count(*)=1 from sgi.file_inspection_resumptions where file_id=fid);
   update sgi.file_jobs set available_at=clock_timestamp() where file_id=fid;
   job:=public.sgi_claim_file_job();
   assert public.sgi_file_job_authorized(fid,(job->>'lease')::uuid);
   update sgi.sessions set revoked_at=clock_timestamp() where provider_session_id=writer.sid;
   assert not public.sgi_file_job_authorized(fid,(job->>'lease')::uuid);
-  assert not public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'clean',hash,10000000,null);
+  assert not public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'validated',hash,10000000,null);
   assert (select state='pending' from sgi.files where id=fid);
   update sgi.sessions set revoked_at=null where provider_session_id=writer.sid;
   update sgi.file_jobs set available_at=clock_timestamp() where file_id=fid;
   job:=public.sgi_claim_file_job();
   insert into storage.objects(bucket_id,name,metadata) values('sgi-documents',sealed_key,'{"size":10000000}');
-  assert public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'clean',hash,10000000,null);
+  assert public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'validated',hash,10000000,null);
+  assert exists(select from sgi.audit_events where target_id=fid and changes->>'validation_method'='content');
   assert pg_temp.file_cmd('writer','complete',fid,'{}',key)->>'state'='approved';
   perform pg_temp.deny_file('reader','content',fid,'{"variant":"original"}',null,'NOT_FOUND');
   begin
@@ -189,10 +190,10 @@ begin
   fid:=(pg_temp.file_cmd('writer','reserve',null,body,key)->>'id')::uuid;
   update sgi.files set state='pending',created_at=statement_timestamp()-interval '24 hours',expires_at=statement_timestamp() where id=fid;
   insert into sgi.file_jobs(file_id,operation,lease,available_at) values(fid,'inspect',key,now()+interval '1 hour');
-  assert not public.sgi_finish_file_job(fid,key,'clean',hash,10000000,null);
+  assert not public.sgi_finish_file_job(fid,key,'validated',hash,10000000,null);
   perform sgi.collect_file_expirations();
   assert (select state='expired' from sgi.files where id=fid);
-  assert not sgi.retry_file_inspection(fid,'scanner_restored');
+  assert not sgi.retry_file_inspection(fid,'content_validation_enabled');
   assert exists(select from sgi.file_jobs where file_id=fid and operation='purge');
   -- Uma escrita em voo reaparece depois do expurgo. Guarda, acervo e vinculados continuam protegidos.
   delete from sgi.file_jobs where file_id=fid;

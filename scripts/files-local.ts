@@ -38,7 +38,7 @@ const size = 10_000_000,
 const bytes = samplePng(size)
 const hash = createHash('sha256').update(bytes).digest('hex')
 const revised = samplePng(2048),
-  refusedFixture = samplePng(1024)
+  refusedFixture = Buffer.from('Exemplo de texto enviado com extensão PNG', 'utf8')
 const fileHash = (content: Uint8Array) => createHash('sha256').update(content).digest('hex')
 const web = spawn(
   process.execPath,
@@ -61,8 +61,6 @@ const runtime = spawn(
     cwd: 'supabase/functions',
     env: {
       NODE_ENV: 'test',
-      SGI_FILE_LOCAL_FIXTURE_DIGEST: [hash, fileHash(revised)].join(','),
-      SGI_FILE_LOCAL_REFUSAL_DIGEST: fileHash(refusedFixture),
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       ...projectEnv,
@@ -102,7 +100,7 @@ function api(path: string, body?: object, key = randomUUID(), method = body ? 'P
   })
 }
 
-type Scan = 'digested' | 'purged' | 'approved' | 'rejected' | 'previewed'
+type Scan = 'purged' | 'approved' | 'rejected' | 'previewed'
 async function checkContent(
   id: string,
   draftHandle: string,
@@ -425,29 +423,20 @@ try {
         join sgi.companies c on c.id=f.org_id where j.available_at<=now()
         and not(c.name='Ensaio local de anexos' and c.company_code='F'||upper(left(replace(c.id::text,'-',''),10)))`
       assert.equal(others?.n, 0, 'Há outro ensaio em andamento. Preserve a fila local.')
-      const localWorker =
-        predicate === 'approved' || predicate === 'rejected'
-          ? '/test/scan-fixture'
-          : '/functions/v1/file-worker'
-      const r = await fetch(edge + localWorker, {
+      const r = await fetch(edge + '/functions/v1/file-worker', {
         method: 'POST',
         headers: { 'x-sgi-job-secret': jobSecret },
       })
       assert([202, 204].includes(r.status), 'Worker indisponível')
       const [done] =
-        await sql`select digest is not null as digested, purged_at is not null as purged, state='approved' as approved,state='rejected' as rejected,preview_key is not null as previewed from sgi.files where id=${fileId}`
+        await sql`select purged_at is not null as purged, state='approved' as approved,state='rejected' as rejected,preview_key is not null as previewed from sgi.files where id=${fileId}`
       if (done?.[predicate]) return
       const [due] = await sql`select count(*)::int n from sgi.file_jobs where available_at<=now()`
       if (!due?.n) break
     }
     throw new Error('A fila local não concluiu a transição esperada.')
   }
-  await runUntil('digested')
-  const [inspection] = await sql`select state,digest from sgi.files where id=${first.id}`
-  assert.equal(inspection?.state, 'pending')
-  assert.equal(inspection?.digest, hash)
-  step = 'veredito limpo simulado para a fixture local'
-  await sql`update sgi.file_jobs set available_at=now() where file_id=${first.id} and operation='inspect' and lease is null`
+  step = 'validação do formato e promoção pelo worker'
   await runUntil('approved')
   assert.equal((await api('files/' + first.id + '/completion', {})).status, 200)
   assert.equal((await api('files/' + first.id + '/content')).status, 404)
@@ -467,7 +456,7 @@ try {
     step = 'vincular ao cadastro real, transferir, recusar e substituir o certificado'
     await checkContent(first.id, first.draft_handle, runUntil)
     console.log(
-      'SPECs 09/11 locais: cadastro real com documento, transferência, versão recusada e duas versões aceitas com veredito simulado e bytes preservados, HEAD 200 com tamanho declarado, GET 206 de 2 MiB pelo BFF, prévia PNG autorizada e acesso negado após remoção do grant e logout entre faixas.',
+      'SPECs 09/11 locais: cadastro real com documento, transferência, recusa de tipo divergente e duas versões com bytes preservados, HEAD 200 com tamanho declarado, GET 206 de 2 MiB pelo BFF, prévia PNG autorizada e acesso negado após remoção do grant e logout entre faixas.',
     )
   } else {
     step = 'cancelar e descartar'
@@ -483,7 +472,7 @@ try {
     assert((await provider.storage.from('sgi-staging').download(object)).error)
     assert((await provider.storage.from('sgi-documents').download(final)).error)
     console.log(
-      'SPEC 09 local: Auth, reserva/replay, teto+1, TUS 10.000.000 bytes com retomada, digest, inspeção 202, veredito simulado e promoção por digest, negativas de original/prévia, cancelamento e descarte confirmados.',
+      'SPEC 09 local: Auth, reserva/replay, teto+1, TUS 10.000.000 bytes com retomada, validação assíncrona e promoção por digest, negativas de original/prévia, cancelamento e descarte confirmados.',
     )
   }
 } catch (error) {
