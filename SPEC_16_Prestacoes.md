@@ -22,6 +22,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+O [contrato implementado](docs/prestacoes.md) e a [matriz por ambiente](docs/evidencias/prestacoes/aceite.md) identificam as provas da prestação. A confirmação de custos e relatórios depende das SPECs 21, 23 e 24.
+
 ### Prestação e saldo
 
 - [ ] [**A43**](./PRD.md#a43) · Com R$ 100 autorizados, deixar o uso vazio mantém a pendência. Registrar R$ 100 encerra a prestação sem sobra. Em outra verba, registrar zero encerra a prestação com R$ 100 de sobra.
