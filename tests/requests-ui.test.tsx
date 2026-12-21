@@ -127,34 +127,49 @@ test('calcula centavos exatos e valida os conjuntos condicionais', () => {
   d.needs_allowance = false
   expect(draftBody(d).allowances).toEqual([])
 })
-test('envia pedido comum com colaborador sem conta, veículo da empresa e verba', async () => {
-  const writes = setup({ mode: 'new' })
-  next()
-  expect(screen.getByLabelText('Município de origem / UF')).toHaveFocus()
-  await itinerary()
-  next()
-  await choose('Selecionar colaborador', second)
-  await choose('O mesmo veículo será usado no translado e na execução?', 'yes')
-  await choose('Tipo de veículo · Translado e execução', 'car')
-  await choose('O veículo de execução precisa estar mobilizado?', 'no')
-  next()
-  await choose('A equipe precisa de hospedagem?', 'no')
-  await choose('Solicitar verba?', 'yes')
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Sofia Alves' }))
-  fireEvent.change(screen.getByLabelText('Verba de Sofia Alves (R$)'), {
-    target: { value: '120,03' },
-  })
-  next()
-  expect(screen.getByText('R$ 120,03')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Enviar para revisão' }))
-  await screen.findByRole('heading', { name: 'Solicitação enviada' })
-  expect(writes).toHaveLength(1)
-  expect(writes[0]?.body).toMatchObject({
-    project_ids: [id],
-    employee_ids: [second],
-    allowances: [{ employee_id: second, requested_cents: '12003' }],
-  })
-})
+test.each([false, true])(
+  'envia pedido comum com equipe e verba; reclassificação de projeto = %s',
+  async (reclassify) => {
+    const writes = setup({ mode: 'new' }, false, reclassify ? reclassifiedProject() : undefined)
+    next()
+    expect(screen.getByLabelText('Município de origem / UF')).toHaveFocus()
+    await itinerary()
+    next()
+    await choose('Selecionar colaborador', second)
+    await choose('O mesmo veículo será usado no translado e na execução?', 'yes')
+    await choose('Tipo de veículo · Translado e execução', 'car')
+    await choose('O veículo de execução precisa estar mobilizado?', 'no')
+    next()
+    await choose('A equipe precisa de hospedagem?', 'no')
+    await choose('Solicitar verba?', 'yes')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sofia Alves' }))
+    fireEvent.change(screen.getByLabelText('Verba de Sofia Alves (R$)'), {
+      target: { value: '120,03' },
+    })
+    next()
+    expect(screen.getByText('R$ 120,03')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar para revisão' }))
+    if (reclassify) {
+      await waitFor(() => expect(screen.getByLabelText('Selecionar projeto')).toHaveFocus())
+      expect(screen.getByLabelText('Data da ida')).toHaveValue('2026-12-20')
+      await choose('Selecionar projeto', id)
+      next()
+      next()
+      next()
+      expect(screen.getByText('R$ 120,03')).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar para revisão' }))
+    }
+    await screen.findByRole('heading', { name: 'Solicitação enviada' })
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.body).toMatchObject({
+      project_ids: [id],
+      project_revisions: { [id]: reclassify ? 2 : 1 },
+      departure_date: '2026-12-20',
+      employee_ids: [second],
+      allowances: [{ employee_id: second, requested_cents: '12003' }],
+    })
+  },
+)
 test('recupera pedido legado e reenvia o mesmo id', async () => {
   const writes = setup({ mode: 'correct', id })
   await screen.findByText('Registro migrado sem projeto')
@@ -356,9 +371,9 @@ test('perda de autoria impede correção mesmo com endereço direto', async () =
   expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull()
 })
 
-test('projeto reclassificado permite nova seleção e conserva revisão do pedido', async () => {
+function reclassifiedProject() {
   let changed = true
-  const saved = setup({ mode: 'correct', id }, false, (url, req) => {
+  return (url: URL, req: RequestInit) => {
     if (req.method === 'POST' && changed) {
       changed = false
       return Response.json(
@@ -375,7 +390,10 @@ test('projeto reclassificado permite nova seleção e conserva revisão do pedid
       return Response.json({
         data: [{ ...detail().projects[0], revision: 2, label: 'Projeto revisado' }],
       })
-  })
+  }
+}
+test('projeto reclassificado permite nova seleção e conserva revisão do pedido', async () => {
+  const saved = setup({ mode: 'correct', id }, false, reclassifiedProject())
   await screen.findByText('Registro migrado sem projeto')
   await choose('Selecionar projeto', id)
   next()
@@ -387,5 +405,14 @@ test('projeto reclassificado permite nova seleção e conserva revisão do pedid
   next()
   fireEvent.click(screen.getByRole('button', { name: 'Reenviar à matriz' }))
   await screen.findByRole('heading', { name: 'Pedido reenviado' })
-  expect(saved[0]?.body).toMatchObject({ revision: 1, project_revisions: { [id]: 2 } })
+  expect(saved[0]?.path).toBe('/api/v1/requests/' + id + '/resubmissions')
+  expect(saved[0]?.body).toMatchObject({
+    revision: 1,
+    project_ids: [id],
+    project_revisions: { [id]: 2 },
+    departure_date: '2026-12-10',
+    employee_ids: [second],
+    allowances: [{ employee_id: second, requested_cents: '12000' }],
+    notes: 'Visita ao projeto.',
+  })
 })
