@@ -18,3 +18,12 @@ export const fleetNotification = z.strictObject({
 })
 export type FleetNotification = z.infer<typeof fleetNotification>
 export const fleetNotificationList = z.array(fleetNotification)
+
+export const workspaceNotification = z.discriminatedUnion('source', [
+  fleetNotification.extend({ source: z.literal('fleet') }),
+  fleetNotification.omit({ vehicle_id: true }).extend({
+    source: z.literal('request'),
+    request_id: z.uuid(),
+    can_correct: z.boolean(),
+  }),
+])

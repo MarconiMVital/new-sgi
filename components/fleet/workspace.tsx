@@ -101,7 +101,13 @@ export function FleetScreen({
     )
   } else if (mode === 'notifications') {
     title = 'Notificações'
-    content = <FleetNotifications context={context} read={access.fleet_read} />
+    content = (
+      <FleetNotifications
+        context={context}
+        read={access.fleet_read}
+        combined={access.request_read}
+      />
+    )
   } else if (mode === 'list') {
     description = 'Frota da empresa, documentos e histórico por unidade.'
     content = <FleetList context={context} write={access.fleet_write} />
@@ -145,7 +151,7 @@ export function FleetScreen({
     <Frame
       {...{ title, description, logout, logoutFailed }}
       tenant={{
-        notifications: access.lead,
+        notifications: access.notifications,
         company: initial.company_name ?? 'Empresa',
         person: initial.employee_name ?? '',
         role: access.lead ? 'Gestor Geral' : access.admin ? 'Administrador' : 'Colaborador',

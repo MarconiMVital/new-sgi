@@ -466,3 +466,33 @@ test('aviso próprio abre o alvo e marca apenas o item selecionado', async () =>
   click('Avisos mais recentes')
   await screen.findByText('Em conciliação')
 })
+
+test('o solicitante abre a própria correção e perde a ação após o reenvio', async () => {
+  let correct = true
+  api((p) => {
+    if (p === 'notifications?view=workspace')
+      return ok([
+        {
+          id,
+          request_id: second,
+          source: 'request',
+          occurred_at: '2026-12-21T10:00:00Z',
+          read_at: null,
+          email_state: 'accepted',
+          can_correct: correct,
+        },
+      ])
+  })
+  show({ mode: 'notifications' }, rights(['request.read']))
+  const link = await screen.findByRole('link', { name: 'Corrigir solicitação' })
+  expect(link).toHaveAttribute('href', '/workspace/requests/' + second + '/correct')
+  expect(screen.queryByRole('link', { name: 'Ver veículo' })).toBeNull()
+  correct = false
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  await waitFor(() =>
+    expect(screen.queryByRole('link', { name: 'Corrigir solicitação' })).toBeNull(),
+  )
+  expect(screen.getByRole('heading', { name: 'Solicitação devolvida' })).toBeInTheDocument()
+})

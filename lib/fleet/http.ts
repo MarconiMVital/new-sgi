@@ -22,7 +22,7 @@ import {
   vehicleHistory,
   vehicleQuery,
 } from './contracts'
-import { fleetNotification } from './notifications'
+import { fleetNotification, workspaceNotification } from './notifications'
 
 type Area = 'vehicles' | 'selectors' | 'notifications'
 const empty = z.strictObject({})
@@ -54,6 +54,10 @@ const paged = {
     item: transportOption,
   },
   'notifications.list': { query: listParams, item: fleetNotification },
+  'workspace.list': {
+    query: listParams.extend({ view: z.literal('workspace') }),
+    item: workspaceNotification,
+  },
 }
 const responses = {
   'vehicles.get': vehicleDetail,
@@ -64,6 +68,7 @@ const responses = {
   'vehicles.update': mutationResult,
   'vehicles.document': mutationResult,
   'notifications.read': fleetNotification,
+  'workspace.read': workspaceNotification,
 }
 type Operation = keyof typeof paged | keyof typeof responses
 const failures = {
@@ -98,7 +103,7 @@ function documentInput(
 }
 async function writeInput(req: NextRequest, op: Operation) {
   const body = await readJsonBody(req)
-  if (op === 'notifications.read') return empty.parse(body)
+  if (op === 'notifications.read' || op === 'workspace.read') return empty.parse(body)
   if (op === 'vehicles.document') return documentInput(vehicleDocument.parse(body))
   const data = (op === 'vehicles.create' ? createVehicle : editVehicle).parse(body)
   return data.document ? { ...data, document: documentInput(data.document) } : data
@@ -246,12 +251,16 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     const params = req.nextUrl.searchParams
     if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
     const query = Object.fromEntries(params)
+    const combinedInbox = area === 'notifications' && query.view === 'workspace'
+    if (combinedInbox) operation = write ? 'workspace.read' : 'workspace.list'
     const page = has(paged, operation) ? readPage(operation, query, session.view.context) : null
     if (!page) {
       if (operation === 'vehicles.get' && query.view === 'edit') {
         z.strictObject({ view: z.literal('edit') }).parse(query)
         operation = 'vehicles.edit'
-      } else empty.parse(query)
+      } else if (operation === 'workspace.read')
+        z.strictObject({ view: z.literal('workspace') }).parse(query)
+      else empty.parse(query)
     }
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
     const input = write ? await writeInput(req, operation) : (page?.input ?? {})
@@ -259,10 +268,12 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     const [row] =
       area === 'notifications'
         ? await db.rows<{ result: unknown }>(
-            'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
+            combinedInbox
+              ? 'select sgi.workspace_notifications($1,$2,$3,$4,$5) as result'
+              : 'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
             [
               ...actor,
-              operation === 'notifications.read' ? 'read' : 'list',
+              write ? 'read' : 'list',
               target ?? page?.input.after ?? null,
               page?.input.limit ?? 1,
             ],
