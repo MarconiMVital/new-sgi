@@ -256,6 +256,43 @@ test('erros por campo restringem detalhes às referências conhecidas', async ()
     )
   }
 })
+
+test.each([
+  [
+    'employees',
+    'POST',
+    { full_name: 'Pessoa', unit_id: id, department_id: id },
+    'department_id',
+    true,
+  ],
+  ['employees/' + id, 'PATCH', { revision: 2, department_id: id }, 'department_id', true],
+  [
+    'employees',
+    'POST',
+    { full_name: 'Pessoa', unit_id: id, department_id: id },
+    'detalhe interno',
+    false,
+  ],
+  ['employees/' + id, 'PATCH', { revision: 2, unit_id: id }, 'unit_id', false],
+  ['departments/' + id + '/deactivations', 'POST', { revision: 2 }, 'department_id', false],
+] as const)(
+  'conflito 409 em %s %s expõe somente o campo de setor inativo do colaborador',
+  async (path, method, body, detail, known) => {
+    rows.mockImplementation(async (sql: string) => {
+      if (sql.includes('sgi.auth_limits')) return [{ count: 1, wait: 1 }]
+      throw Object.assign(new Error('STATE_CONFLICT'), { detail })
+    })
+    const response = await request(path, method, body)
+    expect(response.status).toBe(409)
+    const envelope = await response.json()
+    expect(envelope.data).toBeNull()
+    expect(envelope.error).toEqual({
+      code: 'STATE_CONFLICT',
+      message: 'A ação não está disponível no estado atual.',
+      ...(known ? { fields: [{ path: 'department_id', code: 'invalid_value' }] } : {}),
+    })
+  },
+)
 test('OPTIONS e verbos não suportados respeitam o recurso', async () => {
   for (const [path, methods] of [
     ['units', 'GET, POST, OPTIONS'],

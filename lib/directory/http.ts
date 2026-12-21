@@ -131,6 +131,7 @@ function pageQuery(op: keyof typeof pages, raw: Record<string, string>, context:
 export async function directoryRoute(req: NextRequest, resource: string, parts: string[]) {
   const requestId = randomUUID()
   let allow: string | undefined
+  let operation: Operation | undefined
   try {
     const isItem = ['units', 'employees', 'departments'].includes(resource) && parts.length > 0
     const path = [resource, ...(isItem ? [':id', ...parts.slice(1)] : parts)].join('/')
@@ -181,6 +182,7 @@ export async function directoryRoute(req: NextRequest, resource: string, parts: 
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
     const payload = write ? writes[op].parse(await readJsonBody(req)) : (page?.payload ?? {})
     const transfer = op === 'employees.update' && 'expected_lead' in payload
+    operation = op
     const [row] = employment
       ? await db.rows<{ result: unknown }>(
           'select sgi.directory_employee_detail($1,$2,$3) as result',
@@ -228,16 +230,19 @@ export async function directoryRoute(req: NextRequest, resource: string, parts: 
           : 'DEPENDENCY_UNAVAILABLE'
       code = name
       ;[status, message] = errors[name]
-      if (
-        name === 'VALIDATION_FAILED' &&
-        error instanceof Error &&
-        'detail' in error &&
-        typeof error.detail === 'string' &&
-        ['name', 'city', 'full_name', 'unit_id', 'department_id', 'corporate_email'].includes(
-          error.detail,
-        )
-      )
-        fields = [{ path: error.detail, code: 'invalid_value' }]
+      if (error instanceof Error && 'detail' in error && typeof error.detail === 'string') {
+        const field = error.detail
+        const invalid =
+          name === 'VALIDATION_FAILED' &&
+          ['name', 'city', 'full_name', 'unit_id', 'department_id', 'corporate_email'].includes(
+            field,
+          )
+        const inactiveDepartment =
+          name === 'STATE_CONFLICT' &&
+          field === 'department_id' &&
+          (operation === 'employees.create' || operation === 'employees.update')
+        if (invalid || inactiveDepartment) fields = [{ path: field, code: 'invalid_value' }]
+      }
     }
     const res = NextResponse.json(
       { data: null, meta: { request_id: requestId }, error: { code, message, fields } },

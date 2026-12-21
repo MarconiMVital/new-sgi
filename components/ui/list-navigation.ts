@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getListPosition, saveListPosition } from '@/lib/list-navigation'
 
-function legacyFilters(allowed: readonly string[]) {
-  const current = new URLSearchParams(window.location.search)
+function pickFilters(search: string, allowed: readonly string[]) {
+  const current = new URLSearchParams(search)
   const filters = new URLSearchParams()
   for (const key of allowed) {
     const value = current.get(key)
@@ -21,7 +21,7 @@ export function upgradeListLocation(context: string) {
   if (!root) return
   const keys = ['q', 'cursor', 'status', 'unit_id', 'group_id']
   if (!keys.some((key) => new URLSearchParams(search).has(key))) return
-  const filters = legacyFilters(keys)
+  const filters = pickFilters(search, keys)
   const token = crypto.randomUUID()
   saveListPosition(token, { root, context, filters: filters.toString() })
   window.history.replaceState(window.history.state, '', pathname + '?view=' + token + hash)
@@ -43,9 +43,9 @@ export function useListNavigation(context: string, root: string, allowed: readon
   })
   const [params, setParams] = useState(() => {
     const prior = getListPosition(token, context, root)
-    if (prior) return new URLSearchParams(prior.filters)
+    if (prior) return pickFilters(prior.filters, allowed)
     if (new URLSearchParams(window.location.search).has('view')) return new URLSearchParams()
-    return legacyFilters(allowed)
+    return pickFilters(window.location.search, allowed)
   })
   const detailQuery = '?view=' + token
   function update(next: URLSearchParams) {

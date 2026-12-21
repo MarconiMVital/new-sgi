@@ -73,6 +73,7 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
     message: string
     code?: string
     fields: ModuleIssueField[]
+    invalidFields: string[]
   }>()
   const intent = useRef<{ payload: string; key: string }>(undefined)
   const inFlight = useRef(false)
@@ -103,6 +104,7 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
       setIssue({
         message: errorMessage(error),
         fields: error instanceof PlatformError ? error.fields : [],
+        invalidFields: error instanceof PlatformError ? error.invalidFields : [],
         code: error instanceof PlatformError ? error.code : undefined,
       })
     } finally {

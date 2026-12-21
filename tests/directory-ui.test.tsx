@@ -460,7 +460,7 @@ test('o retorno do detalhe conserva busca, página e posição no resultado', as
   expect(row.getAttribute('href')).not.toContain('Unidade')
 })
 
-test('a recusa de setor desativado durante a edição foca o seletor e conserva o nome', async () => {
+test('uma referência de setor inválida com 422 foca o seletor e conserva o nome', async () => {
   api(rh, (_path, req) =>
     req.method === 'PATCH'
       ? Response.json(
@@ -482,6 +482,112 @@ test('a recusa de setor desativado durante a edição foca o seletor e conserva 
   expect(screen.getByLabelText('Setor')).toHaveFocus()
   expect(screen.getByDisplayValue('Nome preservado')).toBeInTheDocument()
 })
+
+test('unidade indisponível com 422 relê as opções e aceita a substituição no rascunho', async () => {
+  let rejected = false
+  const mock = api(admin, (path, req) => {
+    if (path.startsWith('selectors/units') && rejected)
+      return ok([{ id: eid, name: 'Filial vigente' }])
+    if (req.method === 'POST' && !rejected) {
+      rejected = true
+      return Response.json(
+        {
+          error: {
+            code: 'VALIDATION_FAILED',
+            fields: [{ path: 'unit_id', code: 'invalid_value' }],
+          },
+        },
+        { status: 422 },
+      )
+    }
+  })
+  show('employees', 'new')
+  await screen.findByRole('option', { name: finance.name })
+  input('Nome completo', 'Pessoa de teste')
+  input('Unidade', uid)
+  input('Setor', did)
+  input('E-mail corporativo', 'unidade@sgi.example')
+  click('Salvar colaborador')
+  await screen.findByRole('option', { name: 'Filial vigente' })
+  expect(screen.getByLabelText('Unidade')).toHaveFocus()
+  expect(screen.getByLabelText('Setor')).toHaveValue(did)
+  expect(button('Salvar colaborador')).toBeDisabled()
+  input('Unidade', eid)
+  click('Salvar colaborador')
+  await screen.findByRole('heading', { name: 'Colaborador cadastrado' })
+  expect(JSON.parse(String(mock.mock.calls.at(-1)?.[1].body))).toMatchObject({
+    unit_id: eid,
+    department_id: did,
+    full_name: 'Pessoa de teste',
+  })
+})
+
+test.each(['new', 'edit'] as const)(
+  'setor desativado durante %s permite corrigir apenas o seletor e salvar após 409',
+  async (mode) => {
+    const obsolete = { id: eid, name: 'Setor anterior', is_finance: false }
+    const replacement = { id: uid, name: 'Setor vigente', is_finance: false }
+    let rejected = false
+    const mock = api(rh, (path, req) => {
+      if (path.startsWith('selectors/departments'))
+        return ok([finance, rejected ? replacement : obsolete])
+      if (req.method && !rejected) {
+        rejected = true
+        return Response.json(
+          {
+            error: {
+              code: 'STATE_CONFLICT',
+              fields: [{ path: 'department_id', code: 'invalid_value' }],
+            },
+          },
+          { status: 409 },
+        )
+      }
+    })
+    show('employees', mode, mode === 'edit' ? eid : undefined)
+    await screen.findByRole('option', { name: obsolete.name })
+    input('Nome completo', 'Nome preservado')
+    input('Unidade', uid)
+    input('Setor', obsolete.id)
+    click('Salvar cadastro')
+    const sector = await screen.findByRole('combobox', {
+      name: 'Setor',
+      description: 'Selecione um setor ativo da empresa.',
+    })
+    expect(sector).toHaveFocus()
+    expect(sector).toHaveValue('')
+    expect(screen.getByLabelText('Nome completo')).toHaveValue('Nome preservado')
+    expect(screen.getByLabelText('Unidade')).toHaveValue(uid)
+    expect(screen.queryByRole('button', { name: 'Reabrir cadastro' })).toBeNull()
+    expect(screen.queryByText(/solicite a revisão a alguém/)).toBeNull()
+    expect(button('Salvar cadastro')).toBeDisabled()
+    fireEvent.submit(sector.closest('form')!)
+    await screen.findByRole('option', { name: replacement.name })
+    expect(screen.queryByRole('option', { name: obsolete.name })).toBeNull()
+    input('Setor', replacement.id)
+    expect(sector).toHaveAttribute('aria-invalid', 'false')
+    expect(mock.mock.calls.filter(([, req]) => req.method)).toHaveLength(1)
+    click('Salvar cadastro')
+    await screen.findByRole('heading', {
+      name: mode === 'edit' ? 'Cadastro atualizado' : 'Colaborador cadastrado',
+    })
+    const commands = mock.mock.calls.filter(([, req]) => req.method).map(([, req]) => req)
+    expect(commands).toHaveLength(2)
+    expect(commands[1]?.method).toBe(mode === 'edit' ? 'PATCH' : 'POST')
+    expect(JSON.parse(String(commands[1]?.body))).toMatchObject({
+      full_name: 'Nome preservado',
+      department_id: replacement.id,
+      ...(mode === 'edit' ? { revision: person.revision } : { unit_id: uid }),
+    })
+    expect(new Headers(commands[0]?.headers).get('Idempotency-Key')).not.toBe(
+      new Headers(commands[1]?.headers).get('Idempotency-Key'),
+    )
+    const detailReads = mock.mock.calls.filter(
+      ([url, req]) => !req.method && url.includes('/employees/'),
+    )
+    expect(detailReads).toHaveLength(mode === 'edit' ? 1 : 0)
+  },
+)
 
 test('setor protegido mantém ação desabilitada com o motivo e somente Admin pode desativar um setor comum', async () => {
   Object.defineProperties(HTMLDialogElement.prototype, {

@@ -202,6 +202,24 @@ export function EmployeeForm({
   const historical =
     !!department && item?.department_id === department.id && item.department_active === false
   const command = usePlatformCommand(context, transfer ? transferResult : mutationResult, true)
+  const [selectorVersion, setSelectorVersion] = useState({ unit_id: 0, department_id: 0 })
+  const rejectedFields = command.issue?.invalidFields ?? []
+  const reviewIssue =
+    command.issue?.code === 'STATE_CONFLICT' && rejectedFields.includes('department_id')
+      ? undefined
+      : command.issue
+  const blocked =
+    requiresReview(reviewIssue) ||
+    (rejectedFields.includes('unit_id') && !unit) ||
+    (rejectedFields.includes('department_id') && !department)
+  function clearField(name: string) {
+    setErrors((previous) => {
+      if (!previous[name]) return previous
+      const next = { ...previous }
+      delete next[name]
+      return next
+    })
+  }
   function validateEmail(value: string, sector: DepartmentOption | null) {
     const address = value.trim() || null
     const message =
@@ -219,7 +237,7 @@ export function EmployeeForm({
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (requiresReview(command.issue)) return
+    if (blocked) return
     const form = e.currentTarget
     const data = new FormData(form)
     const name = String(data.get('full_name') ?? '').trim()
@@ -268,7 +286,23 @@ export function EmployeeForm({
       item ? 'employees/' + item.id : 'employees',
       change.data,
       item ? 'PATCH' : 'POST',
-      (fields) => applyServerFields(form, fields, setErrors),
+      (fields) => {
+        // Uma resposta tardia pertence à referência enviada, não à próxima escolha.
+        const invalid = fields.filter((field) => {
+          if (field !== 'unit_id' && field !== 'department_id') return true
+          const select = form.elements.namedItem(field)
+          return select instanceof HTMLSelectElement && select.value === body[field]
+        })
+        applyServerFields(form, invalid, (messages) => {
+          if (invalid.includes('unit_id')) setUnit(null)
+          if (invalid.includes('department_id')) setDepartment(null)
+          setSelectorVersion((version) => ({
+            unit_id: version.unit_id + Number(fields.includes('unit_id')),
+            department_id: version.department_id + Number(fields.includes('department_id')),
+          }))
+          setErrors(messages)
+        })
+      },
     )
     if (receipt && unit && department)
       onSaved({
@@ -293,7 +327,7 @@ export function EmployeeForm({
   }
   const actions = (
     <div className="platform-actions">
-      <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
+      <Button type="submit" disabled={command.busy || blocked}>
         {command.busy
           ? 'Salvando…'
           : vacating
@@ -329,22 +363,28 @@ export function EmployeeForm({
               required
             />
             <ReferenceField
+              key={'unit-' + selectorVersion.unit_id}
               context={context}
               schema={units}
               selected={unit}
-              onSelect={setUnit}
+              onSelect={(option) => {
+                setUnit(option)
+                if (option) clearField('unit_id')
+              }}
               name="unit_id"
               label="Unidade"
               path="units"
               error={errors.unit_id}
             />
             <ReferenceField
+              key={'department-' + selectorVersion.department_id}
               context={context}
               schema={departments}
               selected={department}
               description={historical ? 'Inativo · vínculo histórico' : undefined}
               onSelect={(option) => {
                 setDepartment(option)
+                if (option) clearField('department_id')
                 const field = formRef.current?.elements.namedItem('corporate_email')
                 if (field instanceof HTMLInputElement) validateEmail(field.value, option)
               }}
@@ -383,7 +423,7 @@ export function EmployeeForm({
             </p>
           )}
           <RevisionFeedback
-            issue={command.issue}
+            issue={reviewIssue}
             context={context}
             path={canRead && item ? 'employees/' + item.id + '?view=employment' : null}
             schema={employeeDetail}

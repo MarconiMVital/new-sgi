@@ -81,12 +81,13 @@ test('mantém uma janela de até cem retornos por aba', () => {
 
 test('abrir uma busca legada remove os filtros do histórico antes de qualquer interação', () => {
   const root = '/workspace/catalogs/projects'
-  history.replaceState(null, '', root + '?q=Contato-sintetico&cursor=2')
+  history.replaceState(null, '', root + '?q=Contato-sintetico&cursor=2&status=active')
   upgradeListLocation('A')
   const sanitized = window.location.href
   expect(location.search).toMatch(/^\?view=[a-f0-9-]+$/)
   const owner = renderHook(() => useListNavigation('A', root, ['q', 'cursor']))
   expect(owner.result.current.params.get('q')).toBe('Contato-sintetico')
+  expect(owner.result.current.params.has('status')).toBe(false)
   owner.unmount()
   clearListNavigation('A')
   history.replaceState(null, '', sanitized)
