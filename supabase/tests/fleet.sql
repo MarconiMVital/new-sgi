@@ -39,7 +39,7 @@ do $$
 declare x tenants:=(select t from tenants t where n='X'); y tenants:=(select t from tenants t where n='Y');
   base jsonb:=jsonb_build_object('plate','ABC-1234','make','Marca','model','Modelo','unit_id',x.b,'ownership','owned');
   vehicle uuid; other_vehicle uuid; intent uuid:=gen_random_uuid(); item jsonb; result jsonb; document jsonb;
-  version int; series uuid; file1 uuid:=gen_random_uuid(); file2 uuid:=gen_random_uuid(); version2 uuid;
+  conflict_detail text; version int; series uuid; file1 uuid:=gen_random_uuid(); file2 uuid:=gen_random_uuid(); version2 uuid;
   client uuid:=gen_random_uuid(); project uuid:=gen_random_uuid(); internal uuid:=gen_random_uuid(); foreign_project uuid:=gen_random_uuid();
   today date:=(now() at time zone 'America/Sao_Paulo')::date; first_link uuid; split_time timestamptz; next_vehicle uuid;
   vtype text; own text; combinations int:=0; original uuid; generation_key uuid:=gen_random_uuid(); actor operators:=(select o from operators o where role_name='local' and n='X');
@@ -85,8 +85,21 @@ begin
  assert jsonb_array_length(result)=2 and result @> jsonb_build_array(jsonb_build_object('id',project,'revision',1,'client_id',client));
  update sgi.projects set label='Externo revisado' where id=project;
  item:=jsonb_build_object('project_id',project,'valid_from',today);
- perform pg_temp.refuse('matrix','vehicles.update',vehicle,jsonb_build_object('revision',4,'projects',jsonb_build_array(item||'{"expected_revision":1}')),
-   gen_random_uuid(),'PROJECT_CHANGED');
+ -- O identificador pode chegar em maiúsculas por API. A revisão deve continuar vinculada à mesma escolha.
+ begin
+   perform pg_temp.fleet('matrix','vehicles.update',vehicle,jsonb_build_object('revision',4,'projects',jsonb_build_array(
+     item||jsonb_build_object('project_id',internal,'expected_revision',1),
+     item||jsonb_build_object('project_id',upper(project::text),'expected_revision',1))),gen_random_uuid());
+   raise exception 'Revisão obsoleta foi aceita em maiúsculas';
+ exception when raise_exception then
+   if sqlerrm<>'PROJECT_CHANGED' then raise; end if;
+   get stacked diagnostics conflict_detail=pg_exception_detail;
+   assert conflict_detail=project::text;
+ end;
+ perform pg_temp.refuse('matrix','vehicles.update',vehicle,jsonb_build_object('revision',4,'projects',jsonb_build_array(
+   item||jsonb_build_object('project_id',upper(project::text),'expected_revision',2),
+   item||jsonb_build_object('project_id',project,'expected_revision',1))),gen_random_uuid(),'VALIDATION_FAILED');
+ assert not exists(select from sgi.vehicle_projects where vehicle_id=vehicle);
  assert (select first_used_at is null from sgi.projects where id=project);
  assert (select revision=4 from sgi.vehicles where id=vehicle);
  perform pg_temp.refuse('matrix','vehicles.update',vehicle,jsonb_build_object('revision',4,'projects',jsonb_build_array(item||jsonb_build_object('project_id',foreign_project))),

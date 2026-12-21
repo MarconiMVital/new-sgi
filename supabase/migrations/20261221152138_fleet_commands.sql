@@ -81,7 +81,7 @@ end $$;
 
 create function sgi.fleet_project_changes(company uuid,vehicle uuid,input jsonb) returns boolean
 language plpgsql security invoker set search_path='' as $$
-declare added jsonb:=coalesce(input->'projects','[]'); ended jsonb:=coalesce(input->'end_projects','[]'); item jsonb; revisions jsonb;
+declare added jsonb:=coalesce(input->'projects','[]'); ended jsonb:=coalesce(input->'end_projects','[]'); item jsonb; revisions jsonb; changed_project uuid;
 begin
   if jsonb_typeof(added) is distinct from 'array' or jsonb_typeof(ended) is distinct from 'array' then raise exception 'INVALID_INPUT'; end if;
   for item in select value from jsonb_array_elements(ended) loop
@@ -93,14 +93,20 @@ begin
   if jsonb_array_length(added)>0 then
     if exists(select from jsonb_array_elements(added) x where jsonb_typeof(x)<>'object' or x-array['project_id','valid_from','valid_to','expected_revision']<>'{}'
       or x->>'project_id' is null or x->>'valid_from' is null) then raise exception 'VALIDATION_FAILED'; end if;
-    if exists(select from jsonb_array_elements(added) x group by x->>'project_id' having count(distinct x->>'expected_revision')>1)
+    if exists(select from jsonb_array_elements(added) x group by (x->>'project_id')::uuid having count(distinct x->>'expected_revision')>1)
       then raise exception 'VALIDATION_FAILED'; end if;
-    select coalesce(jsonb_object_agg(x->>'project_id',x->'expected_revision') filter(where x->>'expected_revision' is not null),'{}') into revisions
+    select coalesce(jsonb_object_agg((x->>'project_id')::uuid::text,x->'expected_revision') filter(where x->>'expected_revision' is not null),'{}') into revisions
       from jsonb_array_elements(added) x;
     begin
       perform sgi.bind_catalog_projects(company,array(select distinct (x->>'project_id')::uuid from jsonb_array_elements(added) x),revisions);
     exception when raise_exception then
-      if sqlerrm='STALE_REVISION' then raise exception 'PROJECT_CHANGED'; end if;
+      if sqlerrm='STALE_REVISION' then
+        select p.id into changed_project from jsonb_each_text(revisions) expected
+          join sgi.projects p on p.org_id=company and p.id=expected.key::uuid
+          where p.revision<>expected.value::bigint order by p.id limit 1;
+        if found then raise exception 'PROJECT_CHANGED' using detail=changed_project::text; end if;
+        raise exception 'PROJECT_CHANGED';
+      end if;
       raise;
     end;
     insert into sgi.vehicle_projects(org_id,vehicle_id,project_id,valid_from,valid_to)

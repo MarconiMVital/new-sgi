@@ -261,6 +261,10 @@ test('preserva códigos de domínio e mensagens seguras', async () => {
     expect(error.message).not.toContain('privada')
     if (field) expect(error.fields[0].path).toBe(field)
   }
+  failure = Object.assign(new Error('PROJECT_CHANGED'), { detail: unit.toUpperCase() })
+  expect((await (await call('vehicles', 'POST', input)).json()).error.fields).toEqual([
+    { path: 'projects.' + unit, code: 'stale_revision' },
+  ])
   failure = null
   read.mockRejectedValue(new AccessError('RATE_LIMITED', 5))
   expect((await call('vehicles')).headers.get('Retry-After')).toBe('5')

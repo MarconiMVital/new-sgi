@@ -166,7 +166,17 @@ function failure(req: NextRequest, error: unknown, requestId: string) {
       fields = error.issues.map((item) => ({ path: item.path.join('.'), code: item.code }))
     if (code === 'PLATE_TAKEN') fields = [{ path: 'plate', code: 'duplicate' }]
     if (code === 'PERIOD_OVERLAP') fields = [{ path: 'projects', code: 'overlap' }]
-    if (code === 'PROJECT_CHANGED') fields = [{ path: 'projects', code: 'stale_revision' }]
+    if (code === 'PROJECT_CHANGED') {
+      const project = z
+        .uuid()
+        .safeParse(error instanceof Error && 'detail' in error ? error.detail : null)
+      fields = [
+        {
+          path: project.success ? 'projects.' + project.data.toLowerCase() : 'projects',
+          code: 'stale_revision',
+        },
+      ]
+    }
     if (
       code === 'VALIDATION_FAILED' &&
       error instanceof Error &&
