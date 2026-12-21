@@ -81,6 +81,21 @@ Deno.test('a ausência de modelo mantém o app em operação e o e-mail sem rese
   assert.equal(trial.status, 204)
   assert.deepEqual(trial.operations.map((i) => i.value), [{ mail_version: null }])
 })
+Deno.test('o aviso de frota permite o endereço adicional exato só com base válida no Dev', async () => {
+  const extra = {
+    SGI_ALLOWED_RECIPIENTS: 'base@sgi.example',
+    SGI_EXTRA_ALLOWED_RECIPIENTS: item.email,
+  }
+  const allowed = await process({ env: { ...development, ...extra } })
+  assert.equal(allowed.last?.outcome, 'accepted')
+  const local = await process({ env: extra })
+  assert.equal(local.last?.reason_code, 'recipient_denied')
+  const invalid = await process({
+    env: { ...development, ...extra, SGI_ALLOWED_RECIPIENTS: '*@sgi.example' },
+    empty: true,
+  })
+  assert.deepEqual(invalid.operations.map((i) => i.value), [{ mail_version: null }])
+})
 Deno.test('a versão Dev e a tentativa seguem até o modelo e o recibo sem dados do veículo', async () => {
   const trial = await process({ env: development })
   assert.deepEqual(trial.operations[0]?.value, { mail_version: 'aviso.frota.v3' })

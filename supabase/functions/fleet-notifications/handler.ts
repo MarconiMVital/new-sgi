@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { type FileEnvironment, fileProject, sameSecret } from '../_shared/files.ts'
+import { recipientPolicy } from '../_shared/recipients.ts'
 
 const claim = z.strictObject({ attempt_id: z.uuid(), delivery_id: z.uuid(), email: z.email() })
 type Claim = z.infer<typeof claim>
@@ -25,8 +26,7 @@ function mailConfig(env: FileEnvironment, local: boolean) {
     template: local ? 1 : env.get('SGI_FLEET_TEMPLATE_ID'),
     version: local ? 'aviso.frota.v1' : env.get('SGI_FLEET_TEMPLATE_VERSION'),
     from: local ? 'avisos@sgi.example' : env.get('BREVO_NOTIFICATIONS_FROM'),
-    recipients: env.get('SGI_ALLOWED_RECIPIENTS')?.split(',').map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
+    recipients: [...recipientPolicy(env, local).permitted],
     apiKey: local ? 'local' : env.get('BREVO_API_KEY'),
   })
   return parsed.success ? parsed.data : null

@@ -11,6 +11,8 @@ Uma criação, edição, transferência ou publicação de versão de documento 
 | Vault e agendamento | O cron `sgi-fleet-notices` procura trabalhos a cada 15 s. Definir `sgi_fleet_worker_url` no Vault como `https://voiwimgnyneiakdcksot.supabase.co/functions/v1/fleet-notifications` e usar o `sgi_job_secret` correspondente ao da Edge. Conferir a identidade do destino antes de habilitar. Sem credencial, o POST à função responde 403. |
 | Emulador | Com `SGI_ENV=local`, o e-mail só pode chegar ao Mailpit do stack `new-sgi`; também exige a lista exata de caixas sintéticas. O destino interno do Vault pode ser `http://kong:8000/functions/v1/fleet-notifications`. Rodar `npm run test:edge` e `npm run test:db`. O último comando usa PostgreSQL local e reverte as fixtures. |
 
+No Dev, `SGI_EXTRA_ALLOWED_RECIPIENTS` permite acrescentar endereços completos de teste mantendo a base em `SGI_ALLOWED_RECIPIENTS`. A ausência de uma base válida impede a reserva de e-mail. A renovação das permissões e a sintaxe das listas estão descritas em [Gestão de contas](./contas.md#revalidação-de-entrega-na-gestão-de-contas).
+
 A API HTTPS da Brevo envia ao endereço confirmado da conta elegível do titular. A fila transporta apenas o ID da obrigação. O worker fixa o destinatário e a versão de modelo no início da tentativa. A ausência de configuração do modelo ou do remetente mantém o e-mail pendente. A entrega no aplicativo continua disponível pelo mesmo consumidor. O SMTP do Auth continua dedicado aos fluxos do provedor.
 
 ## Operação e recuperação

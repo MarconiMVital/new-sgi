@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { recipientPolicy } from '../_shared/recipients.ts'
 import { reconcileChange, sendChange } from './change_login.ts'
 
 interface Config {
@@ -49,10 +50,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
           new URL(base).hostname,
         )
       ) return response(503)
-      const list = new Set(
-        (env.get('SGI_ALLOWED_RECIPIENTS') ?? '').split(',').map((a) => a.trim().toLowerCase())
-          .filter(Boolean),
-      )
+      const recipients = recipientPolicy(env, environment === 'local')
       const rpc = async (name: string, body: Record<string, unknown>) => {
         const r = await send(base + '/rest/v1/rpc/' + name, {
           method: 'POST',
@@ -68,9 +66,8 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
         if (!r.ok) throw new Error('Banco de autenticação indisponível')
         return r
       }
-      const addresses = z.array(z.email()).nonempty().safeParse([...list])
-      const digests = addresses.success
-        ? addresses.data.map((email) => createHash('sha256').update(email).digest('hex'))
+      const digests = recipients.permitted.size
+        ? [...recipients.permitted].map((email) => createHash('sha256').update(email).digest('hex'))
         : null
       // Uma indisponibilidade da projeção administrativa não interrompe os códigos
       // de autenticação já reservados, cujo destino é sempre conferido abaixo.
@@ -95,7 +92,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
             local: environment === 'local',
             get: (name: string) => env.get(name),
             send,
-            recipients: list,
+            recipients: recipients.base,
             admin,
             rpc,
           }
@@ -109,7 +106,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
             await (await rpc('sgi_begin_provision', { job })).json(),
           )
           if (p) {
-            const allowed = list.has(p.email.toLowerCase())
+            const allowed = recipients.permitted.has(p.email.toLowerCase())
             if (allowed && !p.known) {
               // O índice único do Auth permite conciliar a criação pelo endereço após uma falha.
               const created = await admin('users', { email: p.email, email_confirm: false })
@@ -125,7 +122,7 @@ export function authCodeWorker(env: Config, send: Transport = fetch) {
         )
         if (target) {
           let outcome = 'failed'
-          if (list.has(target.email.toLowerCase())) {
+          if (recipients.permitted.has(target.email.toLowerCase())) {
             const kind = target.native_kind
             const path = { signup: 'resend', magiclink: 'otp', recovery: 'recover' }[kind]
             const options = kind === 'signup'

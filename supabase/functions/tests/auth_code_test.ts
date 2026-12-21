@@ -14,6 +14,7 @@ interface Options {
   claim?: boolean
   status?: number
   fail?: boolean
+  env?: Record<string, string>
 }
 async function run(o: Options = {}) {
   const mode = o.mode ?? 'local', requests: { url: string; body: Record<string, unknown> }[] = []
@@ -27,6 +28,7 @@ async function run(o: Options = {}) {
     SGI_DEV_PROJECT_REF: 'voiwimgnyneiakdcksot',
     SUPABASE_ANON_KEY: 'pública',
     SGI_ALLOWED_RECIPIENTS: o.allow === false ? '' : recipient,
+    ...o.env,
   }
   const send: typeof fetch = async (url, init) => {
     const r = new Request(url, init), body = await r.json() as Record<string, unknown>
@@ -140,6 +142,42 @@ Deno.test('o tick publica somente resumos dos destinatários e preserva o SMTP q
   const empty = await run({ allow: false })
   check(
     empty.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
+      .recipient_digests === null,
+  )
+})
+
+Deno.test('a conta adicional no Dev entra na projeção, no provisionamento e no envio nativo', async () => {
+  const env = {
+    SGI_ALLOWED_RECIPIENTS: 'base@sgi.example',
+    SGI_EXTRA_ALLOWED_RECIPIENTS: recipient,
+  }
+  const provision = await run({ mode: 'development', kind: 'provision', env })
+  check(
+    provision.requests.some((r) => r.url.endsWith('/admin/users') && r.body.email === recipient),
+  )
+  const synced = provision.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))
+  const digests = synced?.body.recipient_digests
+  check(
+    Array.isArray(digests) && digests.length === 2 &&
+      digests.every((d) => /^[a-f0-9]{64}$/.test(d)),
+  )
+  for (
+    const [native, endpoint] of [['signup', 'resend'], ['magiclink', 'otp'], [
+      'recovery',
+      'recover',
+    ]] as const
+  ) {
+    const sent = await run({ mode: 'development', native, env })
+    check(
+      sent.requests.some((r) =>
+        r.url.endsWith('/auth/v1/' + endpoint) && r.body.email === recipient
+      ),
+    )
+  }
+  const invalid = await run({ mode: 'development', env: { ...env, SGI_ALLOWED_RECIPIENTS: '' } })
+  check(invalid.requests.every((r) => r.url.includes('/rpc/')))
+  check(
+    invalid.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
       .recipient_digests === null,
   )
 })
