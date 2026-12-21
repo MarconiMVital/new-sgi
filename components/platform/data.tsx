@@ -7,10 +7,12 @@ import { company, type ModuleIssueField } from '@/lib/platform/contracts'
 import { errorMessage, PlatformError, request } from './request'
 
 interface Snapshot<T> {
+  version: number
   path: string
   context: string
   attempt: number
   data?: T
+  total?: number
   next?: string | null
   error?: string
   errorCode?: string
@@ -20,6 +22,7 @@ export function useRead<T>(
   path: string | null,
   schema: z.ZodType<T>,
   directory = false,
+  version = 0,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot<T>>()
   const [attempt, setAttempt] = useState(0)
@@ -32,11 +35,20 @@ export function useRead<T>(
     void request(context, path, schema, { signal: control.signal, directory })
       .then((reply) => {
         if (!control.signal.aborted)
-          setSnapshot({ path, context, attempt, data: reply.data, next: reply.meta?.next_cursor })
+          setSnapshot({
+            version,
+            path,
+            context,
+            attempt,
+            data: reply.data,
+            next: reply.meta?.next_cursor,
+            total: reply.meta?.total,
+          })
       })
       .catch((e: unknown) => {
         if (!control.signal.aborted)
           setSnapshot({
+            version,
             path,
             context,
             attempt,
@@ -45,9 +57,10 @@ export function useRead<T>(
           })
       })
     return () => control.abort()
-  }, [context, path, schema, attempt, directory])
+  }, [context, path, schema, attempt, directory, version])
   const current =
     snapshot?.context === context &&
+    snapshot.version === version &&
     snapshot.path === path &&
     (!snapshot.error || snapshot.attempt === attempt)
   return { ...(current ? snapshot : undefined), retry }

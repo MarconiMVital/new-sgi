@@ -112,6 +112,24 @@ Deno.test('instrução hospedada usa o modelo Brevo existente e o código da emp
   check(JSON.stringify(r.letters[0]?.params).includes('http://localhost:3107/activate'))
   check(JSON.stringify(r.letters[0]?.params).includes('NOVA'))
 })
+Deno.test('somente instruções de primeiro acesso usam os destinatários adicionais do Dev', async () => {
+  const extra = { SGI_ALLOWED_RECIPIENTS: 'base@sgi.example', SGI_EXTRA_ALLOWED_RECIPIENTS: email }
+  const invite = await run({ mode: 'development', extra })
+  check(invite.letters.length === 1 && invite.saved[0]?.outcome === 'accepted')
+  const capacity = await run({
+    mode: 'development',
+    extra,
+    claim: {
+      kind: 'capacity',
+      email,
+      company_code: null,
+      level: 'warning',
+      percent: 95,
+      measured_at: '2026-12-20T15:00:00+00:00',
+    },
+  })
+  check(capacity.letters.length === 0 && capacity.saved[0]?.reason === 'recipient_denied')
+})
 Deno.test('nega chamadas e ambientes incompatíveis antes de acessar a fila', async () => {
   const h = platformWorker({ get: () => undefined })
   check((await h(new Request('http://local'))).status === 405)

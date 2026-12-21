@@ -9,6 +9,7 @@ import { samplePng } from './files-sample.ts'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { localStack } from './auth-local.ts'
+import { captureLocalFleet } from './fleet-visual-local.ts'
 
 const app = 'http://127.0.0.1:3197',
   edge = 'http://127.0.0.1:3198'
@@ -36,6 +37,9 @@ const size = 10_000_000,
   chunk = 6 * 1024 * 1024
 const bytes = samplePng(size)
 const hash = createHash('sha256').update(bytes).digest('hex')
+const revised = samplePng(2048),
+  refusedFixture = Buffer.from('Exemplo de texto enviado com extensão PNG', 'utf8')
+const fileHash = (content: Uint8Array) => createHash('sha256').update(content).digest('hex')
 const web = spawn(
   process.execPath,
   ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', '3197'],
@@ -57,7 +61,6 @@ const runtime = spawn(
     cwd: 'supabase/functions',
     env: {
       NODE_ENV: 'test',
-      SGI_FILE_LOCAL_FIXTURE_DIGEST: hash,
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       ...projectEnv,
@@ -82,9 +85,9 @@ let step = 'inicialização',
   cookie = '',
   context = '',
   object: string | undefined
-function api(path: string, body?: object, key = randomUUID()) {
+function api(path: string, body?: object, key = randomUUID(), method = body ? 'POST' : 'GET') {
   return fetch(app + '/api/v1/' + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       Origin: app,
       Cookie: cookie,
@@ -97,113 +100,216 @@ function api(path: string, body?: object, key = randomUUID()) {
   })
 }
 
-// Montagem temporária do produtor 11 somente no emulador. Exige o resolvedor vazio da 09,
-// serializa ensaios, limita a autorização a um único pai sintético e restaura a definição.
-async function withLocalVehicleParent(run: (parent: string) => Promise<void>) {
-  const signature = 'sgi.file_parent_scope(uuid,text,uuid)'
-  const parent = randomUUID()
-  const expected = 'select null::uuid,null::uuid,null::uuid,null::uuid,false where false'
-  await sql`select pg_advisory_lock(346979001)`
-  try {
-    const [original] =
-      await sql`select prosrc,pg_get_functiondef(oid) ddl from pg_proc where oid=${signature}::regprocedure`
-    assert.equal(
-      original?.prosrc.trim(),
-      expected,
-      'O resolvedor do produtor mudou. Preserve a instalação.',
-    )
-    const ddl = z.string().parse(original.ddl)
-    const fixture = `select u.id,null::uuid,null::uuid,null::uuid,true
-      from sgi.units u where u.id='${unit}'::uuid and u.org_id=$1 and $1='${org}'::uuid
-        and $2='vehicle_document' and $3='${parent}'::uuid`
-    assert(ddl.includes(original.prosrc))
-    await sql.unsafe(ddl.replace(original.prosrc, '\n' + fixture + '\n'))
-    try {
-      await run(parent)
-    } finally {
-      const [active] = await sql`select prosrc from pg_proc where oid=${signature}::regprocedure`
-      assert.equal(
-        active?.prosrc.trim(),
-        fixture,
-        'Preserve a alteração concorrente do resolvedor local.',
-      )
-      await sql.unsafe(ddl)
-    }
-  } finally {
-    await sql`select pg_advisory_unlock(346979001)`
-  }
-}
-
-async function checkContent(id: string, draftHandle: string, generatePreview: () => Promise<void>) {
-  await withLocalVehicleParent(async (parent) => {
-    const [bound] =
-      await sql`select sgi.bind_reserved_file(provider_session_id,subject,${id},'vehicle_document',${parent},
-      ${createHash('sha256').update(draftHandle).digest('hex')},${randomUUID()}) bound from sgi.sessions join sgi.files f on f.provider_session=provider_session_id
-      where sgi.sessions.id=${context} and f.id=${id} and f.org_id=${org}`
-    assert.equal(bound?.bound, id)
-    const read = (method: string, range?: string, preview = false) =>
-      fetch(app + '/api/v1/files/' + id + '/content' + (preview ? '?variant=preview' : ''), {
-        method,
-        headers: { Cookie: cookie, 'x-sgi-context': context, ...(range ? { Range: range } : {}) },
-        cache: 'no-store',
-        redirect: 'error',
-      })
-    step = 'HEAD autenticado do documento vinculado'
-    const head = await read('HEAD')
-    assert.equal(head.status, 200)
-    step = 'tamanho informado por HEAD'
-    assert.equal(head.headers.get('x-sgi-file-size'), String(size))
-    assert.equal(head.headers.get('content-type'), 'image/png')
-    step = 'cache privado em HEAD'
-    assert.match(head.headers.get('cache-control') ?? '', /\bno-store\b/)
-    assert.match(head.headers.get('cache-control') ?? '', /\bprivate\b/)
-    step = 'HEAD sem corpo'
-    assert.equal((await head.arrayBuffer()).byteLength, 0)
-    step = 'GET da primeira faixa pelo BFF e Storage'
-    const length = 2 * 1024 * 1024
-    const part = await read('GET', 'bytes=0-' + (length - 1))
-    assert.equal(part.status, 206)
-    assert.equal(part.headers.get('content-range'), 'bytes 0-' + (length - 1) + '/' + size)
-    assert.match(part.headers.get('cache-control') ?? '', /\bno-store\b/)
-    assert.match(part.headers.get('cache-control') ?? '', /\bprivate\b/)
-    assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(0, length))
-    step = 'gerar, abrir e conferir a prévia protegida'
-    const [requested] =
-      await sql`select sgi.request_file_preview(provider_session_id,subject,${id}) state from sgi.sessions where id=${context}`
-    assert.equal(requested?.state, 'pending')
-    await generatePreview()
-    const previewHead = await read('HEAD', undefined, true)
-    assert.equal(previewHead.status, 200)
-    const previewLength = Number(previewHead.headers.get('x-sgi-file-size'))
-    assert(previewLength > 0 && previewLength < size)
-    const preview = await read('GET', undefined, true)
-    assert.equal(preview.status, 200)
-    const png = Buffer.from(await preview.arrayBuffer())
-    assert.equal(png.length, previewLength)
-    assert.deepEqual(png.subarray(0, 8), bytes.subarray(0, 8))
-    const [original] =
-      await sql`select digest,size_bytes from sgi.files where id=${id} and org_id=${org}`
-    assert.equal(original?.digest, hash)
-    assert.equal(Number(original?.size_bytes), size)
-    step = 'revogação entre duas faixas'
-    const revoked =
-      await sql`update sgi.grants set revoked_at=clock_timestamp() where org_id=${org} and group_id=${group}
-      and permission_code='fleet.read' and revoked_at is null returning permission_code`
-    assert.equal(revoked.length, 1)
-    const refused = await read('GET', 'bytes=' + length + '-' + (length * 2 - 1))
-    assert.equal(refused.status, 404)
-    assert.equal((await refused.json()).error.code, 'NOT_FOUND')
-    assert.equal((await read('HEAD')).status, 404)
-    assert.equal((await read('GET', undefined, true)).status, 404)
-    step = 'encerrar a sessão entre duas faixas'
-    await sql`insert into sgi.grants(org_id,group_id,permission_code,scope) values(${org},${group},'fleet.read','org')`
-    const prior = await read('GET', 'bytes=0-0')
-    assert.equal(prior.status, 206)
-    assert.equal(new Uint8Array(await prior.arrayBuffer())[0], bytes[0])
-    assert.equal((await api('auth/logout', {})).status, 200)
-    assert.equal((await read('GET', 'bytes=1-1')).status, 401)
-    assert.equal((await read('HEAD', undefined, true)).status, 401)
+type Scan = 'purged' | 'approved' | 'rejected' | 'previewed'
+async function checkContent(
+  id: string,
+  draftHandle: string,
+  runUntil: (predicate: Scan, file?: string) => Promise<void>,
+) {
+  const branch = randomUUID()
+  await sql`insert into sgi.units(id,org_id,name,kind,city) values(${branch},${org},'Filial de destino','branch','3548500')`
+  const created = await api('vehicles', {
+    plate: 'SGI-1201',
+    make: 'SGI',
+    model: 'Veículo de ensaio',
+    ownership: 'owned',
+    unit_id: unit,
+    municipality: '3509502',
+    document: {
+      name: 'Certificado inicial',
+      reference_year: 2025,
+      kind: 'crlv',
+      file_id: id,
+      draft_handle: draftHandle,
+    },
   })
+  assert.equal(created.status, 201)
+  const { data: vehicle } = z
+    .object({ data: z.object({ id: z.uuid(), revision: z.int() }) })
+    .parse(await created.json())
+  const path = 'vehicles/' + vehicle.id
+  const detail = async () =>
+    z
+      .object({
+        data: z.object({
+          revision: z.int(),
+          municipality: z.string(),
+          unit_id: z.uuid(),
+          documents: z.array(
+            z.object({
+              document_id: z.uuid(),
+              file_id: z.uuid(),
+              version: z.int(),
+              reference_year: z.int(),
+              actor_name: z.string(),
+            }),
+          ),
+        }),
+      })
+      .parse(await (await api(path)).json()).data
+  const current = await detail()
+  const initial = current.documents[0]
+  assert.equal(initial?.file_id, id)
+  assert.equal(
+    (await api(path, { revision: vehicle.revision, unit_id: branch }, randomUUID(), 'PATCH'))
+      .status,
+    200,
+  )
+  const transferred = await detail()
+  assert.equal(transferred.unit_id, branch)
+  assert.equal(transferred.municipality, '3509502')
+  for (const [content, state] of [
+    [refusedFixture, 'rejected'],
+    [revised, 'approved'],
+  ] as const) {
+    const reserved = await api('files', {
+      purpose: 'vehicle_document',
+      name: 'certificado.png',
+      media_type: 'image/png',
+      size_bytes: content.length,
+      parent_ref: vehicle.id,
+    })
+    assert.equal(reserved.status, 201)
+    const file = reservation.parse(await reserved.json()).data
+    const transfer = edge + new URL(file.upload_url).pathname
+    const headers = {
+      Origin: app,
+      'Tus-Resumable': '1.0.0',
+      Authorization: 'Bearer ' + file.ticket,
+    }
+    assert.equal(
+      (
+        await fetch(transfer, {
+          method: 'POST',
+          headers: { ...headers, 'Upload-Length': String(content.length) },
+          redirect: 'error',
+        })
+      ).status,
+      201,
+    )
+    assert.equal(
+      (
+        await fetch(transfer, {
+          method: 'PATCH',
+          headers: {
+            ...headers,
+            'Upload-Offset': '0',
+            'Content-Type': 'application/offset+octet-stream',
+          },
+          body: content,
+          redirect: 'error',
+        })
+      ).status,
+      204,
+    )
+    assert.equal((await api('files/' + file.id + '/completion', {})).status, 202)
+    assert.equal((await api('files/' + file.id + '/content')).status, 404)
+    const replace: Record<string, string | number> = {
+      revision: transferred.revision,
+      document_id: initial.document_id,
+      kind: 'crlv',
+      name: 'Certificado atualizado',
+      reference_year: 2026,
+      file_id: file.id,
+      draft_handle: file.draft_handle,
+    }
+    assert.equal((await api(path + '/documents', replace)).status, 409)
+    await runUntil(state, file.id)
+    if (state === 'rejected') {
+      assert.equal((await api(path + '/documents', replace)).status, 409)
+      assert.deepEqual((await detail()).documents, transferred.documents)
+    } else {
+      assert.equal((await api(path + '/documents', replace)).status, 201)
+      const versions = (await detail()).documents
+      assert.deepEqual(
+        versions.map((v) => [v.version, v.reference_year, v.document_id]),
+        [
+          [2, 2026, initial.document_id],
+          [1, 2025, initial.document_id],
+        ],
+      )
+      const download = await api('files/' + file.id + '/content')
+      assert.equal(download.status, 200)
+      assert.equal(fileHash(new Uint8Array(await download.arrayBuffer())), fileHash(revised))
+    }
+  }
+  const read = (method: string, range?: string, preview = false) =>
+    fetch(app + '/api/v1/files/' + id + '/content' + (preview ? '?variant=preview' : ''), {
+      method,
+      headers: { Cookie: cookie, 'x-sgi-context': context, ...(range ? { Range: range } : {}) },
+      cache: 'no-store',
+      redirect: 'error',
+    })
+  step = 'HEAD autenticado do documento vinculado'
+  const head = await read('HEAD')
+  assert.equal(head.status, 200)
+  step = 'tamanho informado por HEAD'
+  assert.equal(head.headers.get('x-sgi-file-size'), String(size))
+  assert.equal(head.headers.get('content-type'), 'image/png')
+  step = 'cache privado em HEAD'
+  assert.match(head.headers.get('cache-control') ?? '', /\bno-store\b/)
+  assert.match(head.headers.get('cache-control') ?? '', /\bprivate\b/)
+  step = 'HEAD sem corpo'
+  assert.equal((await head.arrayBuffer()).byteLength, 0)
+  step = 'GET da primeira faixa pelo BFF e Storage'
+  const length = 2 * 1024 * 1024
+  const part = await read('GET', 'bytes=0-' + (length - 1))
+  assert.equal(part.status, 206)
+  assert.equal(part.headers.get('content-range'), 'bytes 0-' + (length - 1) + '/' + size)
+  assert.match(part.headers.get('cache-control') ?? '', /\bno-store\b/)
+  assert.match(part.headers.get('cache-control') ?? '', /\bprivate\b/)
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(0, length))
+  step = 'gerar, abrir e conferir a prévia protegida'
+  const [requested] =
+    await sql`select sgi.request_file_preview(provider_session_id,subject,${id}) state from sgi.sessions where id=${context}`
+  assert.equal(requested?.state, 'pending')
+  await runUntil('previewed')
+  const previewHead = await read('HEAD', undefined, true)
+  assert.equal(previewHead.status, 200)
+  const previewLength = Number(previewHead.headers.get('x-sgi-file-size'))
+  assert(previewLength > 0 && previewLength < size)
+  const preview = await read('GET', undefined, true)
+  assert.equal(preview.status, 200)
+  const png = Buffer.from(await preview.arrayBuffer())
+  assert.equal(png.length, previewLength)
+  assert.deepEqual(png.subarray(0, 8), bytes.subarray(0, 8))
+  const [original] =
+    await sql`select digest,size_bytes from sgi.files where id=${id} and org_id=${org}`
+  assert.equal(original?.digest, hash)
+  assert.equal(Number(original?.size_bytes), size)
+  const originalBytes = createHash('sha256')
+  originalBytes.update(bytes.subarray(0, length))
+  for (let offset = length; offset < size; offset += length) {
+    const remaining = await read(
+      'GET',
+      'bytes=' + offset + '-' + (Math.min(size, offset + length) - 1),
+    )
+    assert.equal(remaining.status, 206)
+    originalBytes.update(new Uint8Array(await remaining.arrayBuffer()))
+  }
+  assert.equal(originalBytes.digest('hex'), hash)
+  if (process.argv.includes('--evidence')) {
+    step = 'verificações de acessibilidade e imagens da frota autenticada'
+    await captureLocalFleet(cookie, vehicle.id)
+  }
+  step = 'revogação entre duas faixas'
+  const revoked =
+    await sql`update sgi.grants set revoked_at=clock_timestamp() where org_id=${org} and group_id=${group}
+      and permission_code='fleet.read' and revoked_at is null returning permission_code`
+  assert.equal(revoked.length, 1)
+  const refused = await read('GET', 'bytes=' + length + '-' + (length * 2 - 1))
+  assert.equal(refused.status, 404)
+  assert.equal((await refused.json()).error.code, 'NOT_FOUND')
+  assert.equal((await read('HEAD')).status, 404)
+  assert.equal((await read('GET', undefined, true)).status, 404)
+  step = 'encerrar a sessão entre duas faixas'
+  await sql`insert into sgi.grants(org_id,group_id,permission_code,scope) values(${org},${group},'fleet.read','org')`
+  const prior = await read('GET', 'bytes=0-0')
+  assert.equal(prior.status, 206)
+  assert.equal(new Uint8Array(await prior.arrayBuffer())[0], bytes[0])
+  assert.equal((await api('auth/logout', {})).status, 200)
+  assert.equal((await read('GET', 'bytes=1-1')).status, 401)
+  assert.equal((await read('HEAD', undefined, true)).status, 401)
 }
 
 try {
@@ -310,34 +416,27 @@ try {
   assert.equal((await api('files/' + first.id + '/content')).status, 404)
   assert.equal((await api('files/' + first.id + '/content?variant=preview')).status, 404)
   // Preservar todos os trabalhos externos à família de empresas sintéticas deste ensaio.
-  const runUntil = async (predicate: 'digested' | 'purged' | 'approved' | 'previewed') => {
+  const runUntil = async (predicate: Scan, fileId = first.id) => {
     for (let i = 0; i < 20; i++) {
       const [others] =
         await sql`select count(*)::int n from sgi.file_jobs j join sgi.files f on f.id=j.file_id
         join sgi.companies c on c.id=f.org_id where j.available_at<=now()
         and not(c.name='Ensaio local de anexos' and c.company_code='F'||upper(left(replace(c.id::text,'-',''),10)))`
       assert.equal(others?.n, 0, 'Há outro ensaio em andamento. Preserve a fila local.')
-      const localWorker =
-        predicate === 'approved' ? '/test/scan-fixture' : '/functions/v1/file-worker'
-      const r = await fetch(edge + localWorker, {
+      const r = await fetch(edge + '/functions/v1/file-worker', {
         method: 'POST',
         headers: { 'x-sgi-job-secret': jobSecret },
       })
       assert([202, 204].includes(r.status), 'Worker indisponível')
       const [done] =
-        await sql`select digest is not null as digested, purged_at is not null as purged, state='approved' as approved,preview_key is not null as previewed from sgi.files where id=${first.id}`
+        await sql`select purged_at is not null as purged, state='approved' as approved,state='rejected' as rejected,preview_key is not null as previewed from sgi.files where id=${fileId}`
       if (done?.[predicate]) return
       const [due] = await sql`select count(*)::int n from sgi.file_jobs where available_at<=now()`
       if (!due?.n) break
     }
     throw new Error('A fila local não concluiu a transição esperada.')
   }
-  await runUntil('digested')
-  const [inspection] = await sql`select state,digest from sgi.files where id=${first.id}`
-  assert.equal(inspection?.state, 'pending')
-  assert.equal(inspection?.digest, hash)
-  step = 'veredito limpo simulado para a fixture local'
-  await sql`update sgi.file_jobs set available_at=now() where file_id=${first.id} and operation='inspect' and lease is null`
+  step = 'validação do formato e promoção pelo worker'
   await runUntil('approved')
   assert.equal((await api('files/' + first.id + '/completion', {})).status, 200)
   assert.equal((await api('files/' + first.id + '/content')).status, 404)
@@ -354,10 +453,10 @@ try {
     hash,
   )
   if (exerciseRead) {
-    step = 'vincular ao pai sintético da prova de conteúdo'
-    await checkContent(first.id, first.draft_handle, () => runUntil('previewed'))
+    step = 'vincular ao cadastro real, transferir, recusar e substituir o certificado'
+    await checkContent(first.id, first.draft_handle, runUntil)
     console.log(
-      'SPEC 09 local: inspeção pendente e veredito simulado, vínculo ao pai sintético, HEAD 200 com tamanho declarado, GET 206 de 2 MiB pelo BFF, prévia PNG autorizada e acesso negado após remoção do grant e logout entre faixas.',
+      'SPECs 09/11 locais: cadastro real com documento, transferência, recusa de tipo divergente e duas versões com bytes preservados, HEAD 200 com tamanho declarado, GET 206 de 2 MiB pelo BFF, prévia PNG autorizada e acesso negado após remoção do grant e logout entre faixas.',
     )
   } else {
     step = 'cancelar e descartar'
@@ -373,7 +472,7 @@ try {
     assert((await provider.storage.from('sgi-staging').download(object)).error)
     assert((await provider.storage.from('sgi-documents').download(final)).error)
     console.log(
-      'SPEC 09 local: Auth, reserva/replay, teto+1, TUS 10.000.000 bytes com retomada, digest, inspeção 202, veredito simulado e promoção por digest, negativas de original/prévia, cancelamento e descarte confirmados.',
+      'SPEC 09 local: Auth, reserva/replay, teto+1, TUS 10.000.000 bytes com retomada, validação assíncrona e promoção por digest, negativas de original/prévia, cancelamento e descarte confirmados.',
     )
   }
 } catch (error) {

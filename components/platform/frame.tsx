@@ -29,6 +29,7 @@ export function Frame({
   logout: () => void
   logoutFailed: boolean
   tenant?: {
+    notifications?: boolean
     breadcrumb?: string
     company: string
     person: string
@@ -142,7 +143,14 @@ export function Frame({
               </span>
             </>
           )}
-          {notificationsUnavailable && !task && (
+          {tenant?.notifications && !task && (
+            <Button variant="ghost" size="icon" className="permission-bell" asChild>
+              <Link href="/workspace/notifications" aria-label="Abrir notificações">
+                <Image src="/directory/bell.svg" width={22} height={22} alt="" />
+              </Link>
+            </Button>
+          )}
+          {notificationsUnavailable && !tenant?.notifications && !task && (
             <span
               className="permission-bell"
               role="img"

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
+import { setTimeout as wait } from 'node:timers/promises'
 import { request, type APIRequestContext } from '@playwright/test'
 import { z } from 'zod'
 import { pinAccountPreview, accountPreviewHeaders } from './account-preview.ts'
@@ -23,7 +24,7 @@ const authenticated = new Map<APIRequestContext, string>()
 const api = async (
   client: APIRequestContext,
   path: string,
-  status: number,
+  status: number | readonly number[],
   context?: string,
   body?: object,
   key?: string,
@@ -42,8 +43,9 @@ const api = async (
     },
   })
   try {
-    if (res.status() !== status)
-      throw new Error('HTTP ' + res.status() + ' (esperado ' + status + ')')
+    const expected = typeof status === 'number' ? [status] : status
+    if (!expected.includes(res.status()))
+      throw new Error('HTTP ' + res.status() + ' (esperado ' + expected.join('/') + ')')
     return (await res.json()) as unknown
   } finally {
     await res.dispose()
@@ -111,7 +113,7 @@ try {
       await api(second, 'files/' + data.id + '/completion', 404, b.context, {}, randomUUID())
       await api(second, 'files/' + data.id + '/content', 404, b.context)
       if (preview) {
-        stage = 'transporte hospedado e inspeção pendente'
+        stage = 'transporte hospedado e validação pelo SGI'
         const target = new URL(data.upload_url)
         assert.equal(target.href, backend + '/functions/v1/file-transfer/' + data.id)
         async function tus(
@@ -152,7 +154,20 @@ try {
             bytes.subarray(start, end),
           )
         }
-        await api(first, 'files/' + data.id + '/completion', 202, a.context, {}, randomUUID())
+        const completePath = 'files/' + data.id + '/completion'
+        const completeKey = randomUUID()
+        const state = z.object({
+          data: z.object({ id: z.literal(data.id), state: z.enum(['pending', 'approved']) }),
+        })
+        const deadline = Date.now() + 240_000
+        while (true) {
+          const checked = state.parse(
+            await api(first, completePath, [200, 202], a.context, {}, completeKey),
+          )
+          if (checked.data.state === 'approved') break
+          if (Date.now() > deadline) throw new Error('Validação pendente em Dev.')
+          await wait(5_000)
+        }
         await api(first, 'files/' + data.id + '/content', 404, a.context)
         await api(first, 'files/' + data.id + '/content?variant=preview', 404, a.context)
       }
@@ -166,12 +181,12 @@ try {
     process.argv.includes('--preflight')
       ? 'Preflight da SPEC 09 passou. Rotas privadas recusaram acesso sem sessão.'
       : preview
-        ? 'Preview autenticada A/B verificada com TUS no Dev, espera e cancelamento.'
+        ? 'Preview autenticada A/B verificada com TUS de 10 MB, aprovação pelo SGI, original privado sem vínculo e cancelamento.'
         : 'Build local com Auth e banco do Dev verificado para A/B, reserva, replay e cancelamento.',
   )
 } catch (error) {
   const safe =
-    error instanceof Error && /^HTTP [0-9]+ \(esperado [0-9]+\)$/.test(error.message)
+    error instanceof Error && /^HTTP [0-9]+ \(esperado [0-9/]+\)$/.test(error.message)
       ? ' · ' + error.message
       : ''
   console.error('SPEC 09 · ensaio interrompido em ' + stage + safe)

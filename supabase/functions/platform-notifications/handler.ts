@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { recipientPolicy } from '../_shared/recipients.ts'
 
 interface Config {
   get(key: string): string | undefined
@@ -92,9 +93,7 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
       const origin = originSchema.parse(
         env.get('SGI_APP_ORIGIN') ?? (local ? 'http://127.0.0.1:3107' : undefined),
       )
-      const recipients = new Set(
-        (env.get('SGI_ALLOWED_RECIPIENTS') ?? '').split(',').map((s) => s.trim().toLowerCase()),
-      )
+      const recipients = recipientPolicy(env, local)
       const sender = (name: string) => z.email().parse(local ? 'acesso@sgi.example' : env.get(name))
       const accessFrom = sender('BREVO_ACCESS_FROM')
       const alertsFrom = sender('BREVO_NOTIFICATIONS_FROM')
@@ -116,7 +115,8 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
         return res
       }
       const deliver = async (job: string, claim: Claim) => {
-        if (!recipients.has(claim.email.toLowerCase())) {
+        const allowed = claim.kind === 'first_access' ? recipients.permitted : recipients.base
+        if (!allowed.has(claim.email.toLowerCase())) {
           console.warn('sgi.platform.delivery.recipient_denied')
           return { outcome: 'failed', reference: null, reason: 'recipient_denied' }
         }

@@ -67,6 +67,9 @@ export function ReferenceField<T extends UnitOption>({
   name,
   description,
   purpose,
+  kind,
+  optionsVersion,
+  required = true,
   error,
 }: {
   context: string
@@ -78,6 +81,9 @@ export function ReferenceField<T extends UnitOption>({
   name: string
   description?: string
   purpose?: string
+  kind?: string
+  optionsVersion?: number
+  required?: boolean
   error?: string
 }) {
   const [cursor, setCursor] = useState('')
@@ -97,10 +103,11 @@ export function ReferenceField<T extends UnitOption>({
     if (restoreFocus) trigger.current?.focus()
   }
   const params = new URLSearchParams({ limit: '100' })
+  if (kind) params.set('kind', kind)
   if (purpose) params.set('purpose', purpose)
   if (query) params.set('q', query)
   if (cursor) params.set('cursor', cursor)
-  const rows = useRead(context, 'selectors/' + path + '?' + params, schema, true)
+  const rows = useRead(context, 'selectors/' + path + '?' + params, schema, true, optionsVersion)
   const pending = text.trim() !== query
   const options = pending ? [] : (rows.data ?? [])
   const selectedListed = options.some((row) => row.id === selected?.id)
@@ -117,7 +124,7 @@ export function ReferenceField<T extends UnitOption>({
         <select
           name={name}
           id={name}
-          required
+          required={required}
           value={selected?.id ?? ''}
           aria-invalid={!!error}
           aria-describedby={

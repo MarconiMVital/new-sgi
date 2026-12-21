@@ -98,7 +98,7 @@ export async function openPrivateFile(
       )
     }
     watch(checkedAt)
-    return { url, release }
+    return { url, release, mediaType: content.blob.type }
   } catch (error) {
     release()
     throw error

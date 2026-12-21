@@ -132,3 +132,8 @@ import_map = "./functions/deno.json"
 [functions.file-worker]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# Somente o scheduler autenticado coordena o aviso operacional da frota.
+[functions.fleet-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"

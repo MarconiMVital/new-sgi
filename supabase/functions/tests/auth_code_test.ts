@@ -14,6 +14,7 @@ interface Options {
   claim?: boolean
   status?: number
   fail?: boolean
+  env?: Record<string, string>
 }
 async function run(o: Options = {}) {
   const mode = o.mode ?? 'local', requests: { url: string; body: Record<string, unknown> }[] = []
@@ -27,6 +28,7 @@ async function run(o: Options = {}) {
     SGI_DEV_PROJECT_REF: 'voiwimgnyneiakdcksot',
     SUPABASE_ANON_KEY: 'pública',
     SGI_ALLOWED_RECIPIENTS: o.allow === false ? '' : recipient,
+    ...o.env,
   }
   const send: typeof fetch = async (url, init) => {
     const r = new Request(url, init), body = await r.json() as Record<string, unknown>
@@ -47,6 +49,24 @@ async function run(o: Options = {}) {
     }
     if (r.url.endsWith('sgi_begin_provision')) {
       return Response.json(o.claim === false ? [] : [{ email: recipient, known: o.known ?? false }])
+    }
+    if (r.url.endsWith('sgi_change_destination')) {
+      return Response.json([{ email: recipient, known: true }])
+    }
+    if (r.url.endsWith('sgi_claim_change_code')) {
+      return Response.json([{ email: recipient, subject: job, native_kind: 'magiclink' }])
+    }
+    if (r.url.endsWith('/admin/generate_link')) {
+      return Response.json({
+        id: job,
+        email: recipient,
+        verification_type: 'magiclink',
+        hashed_token: 'sintético',
+        email_otp: '000019',
+      })
+    }
+    if (r.url === 'https://api.brevo.com/v3/smtp/email') {
+      return Response.json({ messageId: 'aceite-sintético' }, { status: 201 })
     }
     if (r.url.includes('/rpc/')) return Response.json(true)
     if (o.fail) throw new Error('Tempo esgotado')
@@ -142,4 +162,65 @@ Deno.test('o tick publica somente resumos dos destinatários e preserva o SMTP q
     empty.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
       .recipient_digests === null,
   )
+})
+
+Deno.test('a conta adicional no Dev entra na projeção, no provisionamento e no envio nativo', async () => {
+  const env = {
+    SGI_ALLOWED_RECIPIENTS: 'base@sgi.example',
+    SGI_EXTRA_ALLOWED_RECIPIENTS: recipient,
+  }
+  const provision = await run({ mode: 'development', kind: 'provision', env })
+  check(
+    provision.requests.some((r) => r.url.endsWith('/admin/users') && r.body.email === recipient),
+  )
+  const synced = provision.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))
+  const digests = synced?.body.recipient_digests
+  check(
+    Array.isArray(digests) && digests.length === 2 &&
+      digests.every((d) => /^[a-f0-9]{64}$/.test(d)),
+  )
+  for (
+    const [native, endpoint] of [['signup', 'resend'], ['magiclink', 'otp'], [
+      'recovery',
+      'recover',
+    ]] as const
+  ) {
+    const sent = await run({ mode: 'development', native, env })
+    check(
+      sent.requests.some((r) =>
+        r.url.endsWith('/auth/v1/' + endpoint) && r.body.email === recipient
+      ),
+    )
+  }
+  const invalid = await run({ mode: 'development', env: { ...env, SGI_ALLOWED_RECIPIENTS: '' } })
+  check(invalid.requests.every((r) => r.url.includes('/rpc/')))
+  check(
+    invalid.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
+      .recipient_digests === null,
+  )
+})
+
+Deno.test('a troca de login no Dev confirma o mesmo alias exato admitido na reserva', async () => {
+  const env = {
+    SGI_ALLOWED_RECIPIENTS: 'base@sgi.example',
+    SGI_EXTRA_ALLOWED_RECIPIENTS: recipient,
+    BREVO_ACCESS_FROM: 'acesso@sgi.example',
+    BREVO_API_KEY: 'sintética',
+  }
+  for (const allowed of [true, false]) {
+    const result = await run({
+      mode: 'development',
+      kind: 'change_login',
+      env: { ...env, SGI_EXTRA_ALLOWED_RECIPIENTS: allowed ? recipient : 'outra@sgi.example' },
+    })
+    check(result.status === 204)
+    const mails = result.requests.filter((r) => r.url === 'https://api.brevo.com/v3/smtp/email')
+    check(mails.length === (allowed ? 1 : 0))
+    if (allowed) {
+      check(JSON.stringify(mails[0]?.body.to) === JSON.stringify([{ email: recipient }]))
+      check(result.requests.some((r) => r.url.endsWith('sgi_prepare_change_mail')))
+    }
+    const settled = result.requests.find((r) => r.url.endsWith('sgi_finish_change_mail'))
+    check(settled?.body.outcome === (allowed ? 'accepted' : 'failed'))
+  }
 })

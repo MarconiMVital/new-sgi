@@ -90,6 +90,7 @@ export function AccountsScreen({
       logout={logout}
       logoutFailed={logoutFailed}
       tenant={{
+        notifications: access.lead,
         company,
         person: initial.employee_name ?? '',
         role: admin ? 'Administrador' : 'Colaborador',

@@ -38,7 +38,7 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 - [ ] [**A47**](./PRD.md#a47) · Informar posteriormente a leitura de uma corretiva mantém o aceite anterior no histórico de auditoria e grava os valores antes e depois.
 - [ ] [**A09**](./PRD.md#a09) · A atualização válida pela filial gera os dois avisos ao Gestor Geral. Uma tentativa negada não gera comunicado de alteração.
 - [ ] [**A51**](./PRD.md#a51) · Gravar serviço no dia 12 em mês parcialmente aberto identifica cada relatório vigente que contém o dia, sem substituir valores já confirmados.
-- [ ] [**A54**](./PRD.md#a54) · Arquivo de nota reprovado pelo antivírus não é anexado. É possível remover a seleção e registrar o serviço com os demais campos válidos, pois o arquivo é opcional.
+- [ ] [**A54**](./PRD.md#a54) · Arquivo de nota com formato incompatível não é anexado. É possível remover a seleção e registrar o serviço com os demais campos válidos, pois o arquivo é opcional.
 
 ## 4. Open Questions
 

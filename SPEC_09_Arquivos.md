@@ -10,7 +10,7 @@
 2. Manter `files` inacessível até concluir a validação e a vinculação ao registro autorizado. Reservar o anexo do formulário ainda não salvo para uma única criação, pelo mesmo autor, na mesma empresa e para a mesma finalidade.
 3. Rever acesso ao concluir e a cada abertura. A vinculação exige reserva válida e objeto compatível. Descartar reservas expiradas sem associá-las aos registros da empresa.
 4. Preservar a procedência, os bytes e o resumo de integridade de cada original migrado. Registrar falha de recuperação como exceção pendente de conciliação.
-5. Manter o arquivo em quarentena privada até o servidor validar os bytes e o antivírus aprovar o mesmo conteúdo. Recusar malware sem vínculo. Em indisponibilidade da inspeção, conservar pendente e inacessível, com nova tentativa dentro da validade.
+5. Manter o arquivo em armazenamento temporário privado até o SGI validar tamanho e formato pelos bytes e conferir a integridade do original. Recusar arquivo incompatível sem vínculo. Em indisponibilidade da inspeção, conservar pendente e inacessível, com nova tentativa dentro da validade.
 6. Expirar temporários sem vínculo definitivo em 24 h desde a reserva, respeitadas as exceções de guarda. Não liberar o arquivo por resposta tardia. Se uma prévia otimizada for necessária, criá-la após a aprovação e preservar o original e seu digest.
 
 ## 2. Permissions
@@ -41,8 +41,8 @@ Os contratos da fundação têm evidência no emulador. A inspeção positiva ho
 
 ### Quarentena e vencimento
 
-- [ ] [**A54**](./PRD.md#a54) · Simular antivírus indisponível. A conclusão devolve 202, informa inspeção pendente e impede leitura, associação e prévia. Após aprovação do mesmo conteúdo e nova autorização, há um único vínculo.
-- [ ] [TRD § 12.2](./TRD.md#sgi-12-2) · Simular conteúdo malicioso ou troca dos bytes durante a inspeção. Não disponibilizar o objeto. Para malware, retornar `FILE_UNSAFE` sem revelar o conteúdo ou o caminho.
+- [ ] [**A54**](./PRD.md#a54) · Concluir o upload antes de o worker terminar a validação. A conclusão devolve 202, informa inspeção pendente e impede leitura, associação e prévia. Após aprovação do mesmo conteúdo e nova autorização, há um único vínculo.
+- [ ] [TRD § 12.2](./TRD.md#sgi-12-2) · Enviar conteúdo incompatível com o MIME ou alterar os bytes depois de medidos. Recusar o vínculo, manter o original inacessível e retornar `FILE_TYPE_REJECTED` sem revelar o caminho.
 - [ ] [TRD § 4.8](./TRD.md#sgi-4-8) · Atingidas 24 h da reserva sem vínculo definitivo, uma resposta de aprovação tardia não libera o objeto. Um arquivo já associado e uma evidência sob guarda não são eliminados pela limpeza de temporários.
 - [ ] [TRD § 12.1](./TRD.md#sgi-12-1) · Ao produzir uma prévia, comparar o digest do original antes e depois. A prévia também exige acesso ao pai e fica indisponível após revogação.
 

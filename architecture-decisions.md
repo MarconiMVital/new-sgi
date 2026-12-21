@@ -96,7 +96,7 @@ Registros de negócio, auditoria, arquivos transitórios e telemetria têm final
 
 **Decisão**
 
-Adotar a política central da § 4.8, incluindo erros por 90 dias, acessos por 6 meses conforme incidência legal, temporários sem vínculo por 24 h, CSV bruto por 90 dias após conciliação e cópias independentes por 30 dias. Exigir quarentena privada, validação do conteúdo e antivírus antes de liberar anexos. Otimizar somente prévias necessárias.
+Adotar a política central da § 4.8, incluindo erros por 90 dias, acessos por 6 meses conforme incidência legal, temporários sem vínculo por 24 h, CSV bruto por 90 dias após conciliação e cópias independentes por 30 dias. Manter os novos anexos privados durante a validação de conteúdo e antes do vínculo. Em 21/12/2026, Marconi Vital retirou a exigência de antivírus. A conferência de tamanho, formato e integridade passa a ocorrer inteiramente no SGI. Otimizar somente prévias necessárias.
 
 **Consequências**
 

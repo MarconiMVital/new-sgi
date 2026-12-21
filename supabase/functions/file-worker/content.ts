@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { inflateSync } from 'node:zlib'
 import jpeg from 'jpeg-js'
+import { validateJpegStructure } from './jpeg-structure.ts'
+import { validatePngStructure } from './png-structure.ts'
 import { PDFDocument } from 'pdf-lib'
 import { PNG } from 'pngjs'
 import { type z } from 'zod'
@@ -106,8 +108,15 @@ export async function verifyContent(bytes: Uint8Array, name: string, mime: Mime,
     !formats[mime].includes(extension.at(-1) ?? '')
   ) throw new ContentError('FILE_TYPE_REJECTED')
   try {
-    if (mime !== 'application/pdf') readImage(bytes, mime)
-    else {
+    if (mime !== 'application/pdf') {
+      try {
+        readImage(bytes, mime)
+      } catch (error) {
+        if (!exceedsDecoderCapacity(error)) throw error
+        if (mime === 'image/png') await validatePngStructure(bytes)
+        else validateJpegStructure(bytes)
+      }
+    } else {
       const text = new TextDecoder('ascii')
       if (
         !/^%PDF-\d\.\d/.test(text.decode(bytes.subarray(0, 8))) ||
@@ -123,13 +132,7 @@ export async function verifyContent(bytes: Uint8Array, name: string, mime: Mime,
         if (!(page.getWidth() > 0 && page.getHeight() > 0)) throw new Error('PDF')
       }
     }
-  } catch (error) {
-    // Recursos acima do orçamento do runtime aguardam inspeção; não liberar por timeout.
-    if (
-      exceedsDecoderCapacity(error) ||
-      (error instanceof Error && /larger than|allocation failed/i.test(error.message))
-    ) return 'provider_decode' as const
+  } catch {
     throw new ContentError('FILE_TYPE_REJECTED')
   }
-  return 'decoded' as const
 }
