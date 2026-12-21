@@ -20,3 +20,7 @@ Com Node.js 24, passaram formatação, lint, TypeScript, build, 428 testes Vites
 ## Banco de desenvolvimento
 
 O histórico anterior de `sgi-dev` correspondia às 57 migrations versionadas. O dry-run remoto da CLI retornou 403 com a sessão global. A conexão pessoal autorizada aplicou as oito migrations na ordem. O SHA-256 de cada SQL gravado no histórico coincidiu com o arquivo correspondente. Os timestamps atribuídos pelo serviço foram conciliados no checkout e no emulador. O dry-run local confirmou a base atualizada com 65 versões, até `20261221183755`.
+
+A Edge financeira v1 e os modelos operacionais 17 e 18 foram publicados em Dev. Com fila vazia, a função respondeu 403 sem credencial e 204 à chamada autenticada. O projeto ativou as duas agendas após conferir a fila e os destinatários elegíveis.
+
+No ensaio autenticado pré-merge de 21/12, um gerente de outra filial aprovou R$ 100 e autorizou o complemento de R$ 10. A repetição do comando manteve o total em R$ 110. A segunda pessoa recebeu reprovação e uma viagem criada diretamente recebeu ajuste para R$ 85. A viagem original continuou aprovada. O solicitante consultou e marcou o aviso interno de reprovação como lido. Os três Message-IDs aceitos pela Brevo corresponderam a três e-mails na caixa controlada. A mensagem de reprovação continha o mesmo motivo registrado no aplicativo. O recibo sanitizado da execução está em `artifacts/preview/spec15-pre-merge/smoke.json` no checkout de validação.

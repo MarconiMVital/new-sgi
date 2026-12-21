@@ -15,6 +15,8 @@ Conferir a conta pessoal e a ref `voiwimgnyneiakdcksot`, as migrations de verbas
 
 Ambos recebem `title` e `message` como parâmetros de texto. No modelo HTML, usar interpolação com escape de HTML para o texto recebido, inclusive nomes e justificativas. Conferir a renderização com conteúdo sintético. Um par parcial mantém o e-mail pendente. Na ausência dos dois segredos de um modelo, a Edge consulta a configuração privada do projeto. Para essa modalidade, o operador registra somente IDs conferidos no provedor.
 
+Na conta Brevo pessoal do SGI, os modelos ativos conferidos em 21/12/2026 são o ID 17 para decisão e o ID 18 para resumo. Ambos usam o remetente SGI verificado e a interpolação padrão `{{ params.message }}`, que escapa o HTML. [Documentação da linguagem de modelos da Brevo](https://help.brevo.com/hc/pt/articles/4405381108626).
+
 ```sql
 insert into sgi.allowance_notice_templates(event_kind,template_id,template_version)
 values ('decision', :decision_template_id, 'aviso.verba.v1'),
