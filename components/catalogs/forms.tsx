@@ -5,13 +5,16 @@ import { Button } from '@/components/ui/button'
 import {
   TextField,
   ReferenceField,
-  focusInvalid,
-  CommandFeedback,
+  showInvalid,
+  RevisionFeedback,
+  requiresReview,
+  updateUneditedText,
 } from '@/components/directory/fields'
-import { listFilters } from '@/components/directory/list'
+import { listReturnHref } from '@/components/ui/list-navigation'
+import { SuccessNotice } from '@/components/ui/feedback'
 import { usePlatformCommand, useRead } from '@/components/platform/data'
 import { ActionLink, ReadFailure } from '@/components/permissions/common'
-import { client, project, clientOption, type Project } from '@/lib/catalogs/contracts'
+import { client, project, clientOption, type Client, type Project } from '@/lib/catalogs/contracts'
 import { mutationResult, type UnitOption } from '@/lib/directory/contracts'
 import { catalogRoot } from './routes'
 
@@ -20,14 +23,10 @@ const options = clientOption.array(),
 const projectsRoot = catalogRoot + '/projects',
   clientsRoot = catalogRoot + '/clients'
 
-function backToList(path: string, id?: string) {
-  const query = listFilters()
-  return path + (query.size ? '?' + query : '') + (id ? '#entry-' + id : '')
-}
 function Saved({ message, href }: { message: string; href: string }) {
   return (
     <section className="platform-card">
-      <h2 role="status">{message}</h2>
+      <SuccessNotice>{message}</SuccessNotice>
       <div className="platform-actions">
         <ActionLink href={href}>Consultar cadastro</ActionLink>
         <ActionLink href={catalogRoot} secondary>
@@ -45,6 +44,8 @@ interface EditorProps {
 export function ClientEditor({ context, id, onHeading }: EditorProps) {
   const detail = useRead(context, id ? 'clients/' + id : null, client, true)
   const command = usePlatformCommand(context, mutationResult, true)
+  const [reviewed, setReviewed] = useState<Client>()
+  const item = reviewed ?? detail.data
   const [error, setError] = useState(''),
     [saved, setSaved] = useState('')
   if (id && !detail.data) return <ReadFailure {...detail} />
@@ -53,10 +54,10 @@ export function ClientEditor({ context, id, onHeading }: EditorProps) {
       <div className="platform-grid">
         <section className="platform-card">
           <h2>Dados do cliente</h2>
-          <div className="platform-notice ok" role="status">
+          <SuccessNotice>
             <strong>{saved} disponível</strong>
             <p>Você já pode selecionar o cliente nos projetos da empresa.</p>
-          </div>
+          </SuccessNotice>
           <div className="platform-actions">
             <ActionLink href={catalogRoot}>Ir para cadastros</ActionLink>
           </div>
@@ -69,17 +70,19 @@ export function ClientEditor({ context, id, onHeading }: EditorProps) {
     )
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (requiresReview(command.issue)) return
     const form = event.currentTarget
     const name = String(new FormData(form).get('name') ?? '').trim()
     function invalid() {
-      setError('Informe o nome do cliente.')
-      focusInvalid(form, { name: 'invalid' })
+      showInvalid(form, { name: 'Informe o nome do cliente.' }, (errors) =>
+        setError(errors.name ?? ''),
+      )
     }
     if (!name) return invalid()
     setError('')
     const result = await command.send(
       id ? 'clients/' + id : 'clients',
-      id ? { revision: detail.data?.revision, name } : { name },
+      id ? { revision: item?.revision, name } : { name },
       id ? 'PATCH' : 'POST',
       invalid,
     )
@@ -96,15 +99,30 @@ export function ClientEditor({ context, id, onHeading }: EditorProps) {
           label="Nome do cliente"
           name="name"
           required
-          initial={detail.data?.name}
+          initial={item?.name}
           error={error}
+          onChange={(value) => {
+            if (error && client.shape.name.safeParse(value).success) setError('')
+          }}
         />
-        <CommandFeedback issue={command.issue} />
+        <RevisionFeedback
+          issue={command.issue}
+          context={context}
+          path={id ? 'clients/' + id : null}
+          schema={client}
+          previousRevision={item?.revision}
+          values={(current) => [['Nome', current.name]]}
+          onConfirm={(current, form) => {
+            if (item) updateUneditedText(form, 'name', item.name, current.name)
+            setReviewed(current)
+            command.reset()
+          }}
+        />
         <div className="platform-actions">
-          <Button type="submit" disabled={command.busy}>
+          <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
             {command.busy ? 'Salvando…' : 'Salvar cliente'}
           </Button>
-          <ActionLink href={id ? backToList(clientsRoot, id) : catalogRoot} secondary>
+          <ActionLink href={id ? listReturnHref(clientsRoot, id) : catalogRoot} secondary>
             Cancelar
           </ActionLink>
         </div>
@@ -126,13 +144,15 @@ export function ProjectEditor({ context, id, onHeading }: EditorProps) {
 }
 function ProjectForm({
   context,
-  item,
+  item: initial,
   onHeading,
 }: {
   context: string
   item?: Project
   onHeading: (title: string) => void
 }) {
+  const [reviewed, setReviewed] = useState<Project>()
+  const item = reviewed ?? initial
   const formRef = useRef<HTMLFormElement>(null)
   const [code, setCode] = useState(item?.code ?? ''),
     [internal, setInternal] = useState(item?.is_internal ?? false)
@@ -158,7 +178,7 @@ function ProjectForm({
     projects,
     true,
   )
-  const conflict = checked.data?.find((p) => p.id !== item?.id)
+  const conflict = !requiresReview(command.issue) && checked.data?.find((p) => p.id !== item?.id)
   const [draftName, setDraftName] = useState(item?.label ?? '')
   const returnFocus = useRef(false)
   useEffect(() => {
@@ -178,8 +198,15 @@ function ProjectForm({
   }
   const locked = !!item?.first_used_at
   function invalidate(fields: Record<string, string>) {
-    setErrors(fields)
-    if (formRef.current) focusInvalid(formRef.current, fields)
+    if (formRef.current) showInvalid(formRef.current, fields, setErrors)
+  }
+  function clearError(field: string) {
+    setErrors((previous) => {
+      if (!previous[field]) return previous
+      const remaining = { ...previous }
+      delete remaining[field]
+      return remaining
+    })
   }
   function review(includeLabel: boolean) {
     const fields: Record<string, string> = {}
@@ -194,12 +221,14 @@ function ProjectForm({
     return { valid: !Object.keys(fields).length, label }
   }
   function check() {
+    if (requiresReview(command.issue)) return
     if (!review(false).valid) return
     if (verification === checkPath) checked.retry()
     setVerification(checkPath)
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (requiresReview(command.issue)) return
     const { valid, label } = review(true)
     if (!valid) return
     setSubmitted(checkPath)
@@ -289,7 +318,10 @@ function ProjectForm({
             name="code"
             required
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => {
+              setCode(e.target.value)
+              if (project.shape.code.safeParse(e.target.value).success) clearError('code')
+            }}
             aria-invalid={!!errors.code}
             aria-describedby={errors.code ? 'code-error' : undefined}
           />
@@ -299,7 +331,16 @@ function ProjectForm({
             </p>
           )}
         </div>
-        <TextField label="Nome" name="label" required initial={draftName} error={errors.label} />
+        <TextField
+          label="Nome"
+          name="label"
+          required
+          initial={draftName}
+          error={errors.label}
+          onChange={(value) => {
+            if (project.shape.label.safeParse(value).success) clearError('label')
+          }}
+        />
         <label className="catalog-check">
           <input
             type="checkbox"
@@ -309,7 +350,7 @@ function ProjectForm({
             onChange={(e) => {
               setInternal(e.target.checked)
               setCustomer(null)
-              setErrors({})
+              if (e.target.checked) clearError('client_id')
             }}
           />
           Projeto interno
@@ -331,18 +372,60 @@ function ProjectForm({
             purpose="project"
             schema={options}
             selected={customer}
-            onSelect={setCustomer}
+            onSelect={(option) => {
+              setCustomer(option)
+              if (option) clearError('client_id')
+            }}
             label="Cliente obrigatório"
             name="client_id"
             error={errors.client_id}
           />
         )}
-        <CommandFeedback issue={command.issue} />
+        <RevisionFeedback
+          issue={command.issue}
+          context={context}
+          path={item ? 'projects/' + item.id : null}
+          schema={project}
+          previousRevision={item?.revision}
+          values={(current) => [
+            ['Código', current.code],
+            ['Nome', current.label],
+            ['Classificação', current.is_internal ? 'Interno' : 'Externo'],
+            ['Cliente', current.client_name ?? 'Sem cliente'],
+            [
+              'Vínculo',
+              current.first_used_at
+                ? 'Cliente e classificação protegidos pelo primeiro uso.'
+                : 'Sem utilização.',
+            ],
+          ]}
+          onConfirm={(current, form) => {
+            if (!item) return
+            updateUneditedText(form, 'label', item.label, current.label)
+            setDraftName(String(new FormData(form).get('label') ?? ''))
+            if (code === item.code) setCode(current.code)
+            if (
+              current.first_used_at ||
+              (internal === item.is_internal && (customer?.id ?? null) === item.client_id)
+            ) {
+              setInternal(current.is_internal)
+              setCustomer(
+                current.client_id && current.client_name
+                  ? { id: current.client_id, name: current.client_name }
+                  : null,
+              )
+            }
+            setSubmitted('')
+            setVerification('')
+            setReviewed(current)
+            command.reset()
+          }}
+        />
         <div className="platform-actions">
-          <Button type="submit" disabled={command.busy}>
+          <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
             {command.busy ? 'Salvando…' : 'Salvar projeto'}
           </Button>
-          <ActionLink href={item ? backToList(projectsRoot, item.id) : catalogRoot} secondary>
+          <ActionLink href={item ? listReturnHref(projectsRoot, item.id) : catalogRoot} secondary>
             Cancelar
           </ActionLink>
         </div>
@@ -361,7 +444,12 @@ function ProjectForm({
           <p>O código pode se repetir entre clientes diferentes e em um projeto interno.</p>
         )}
         {locked && <ActionLink href={projectsRoot + '/new'}>Novo projeto</ActionLink>}
-        <button type="button" className="platform-task-link catalog-verify" onClick={check}>
+        <button
+          type="button"
+          className="platform-task-link catalog-verify"
+          onClick={check}
+          disabled={requiresReview(command.issue)}
+        >
           <span>
             Verificar código <small>Consultar projeto em uso</small>
           </span>

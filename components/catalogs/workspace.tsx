@@ -1,5 +1,6 @@
 'use client'
 import { useState, type ReactNode } from 'react'
+import { workspaceAccess, canOpenWorkspace } from '@/components/directory/navigation'
 import { Workspace } from '@/components/auth/workspace'
 import { Frame } from '@/components/platform/frame'
 import { TaskLink } from '@/components/platform/form'
@@ -20,8 +21,8 @@ export function CatalogWorkspace({ initial, page }: { initial: Scope; page: Cata
   return (
     <Workspace
       initial={initial}
-      renderContent={(logout, logoutFailed, permissions) => (
-        <CatalogScreen {...{ initial, page, logout, logoutFailed, permissions }} />
+      renderContent={(logout, logoutFailed, permissions, live = initial) => (
+        <CatalogScreen {...{ initial: live, page, logout, logoutFailed, permissions }} />
       )}
     />
   )
@@ -41,25 +42,20 @@ export function CatalogScreen({
   permissions?: SessionPermissions
 }) {
   const [heading, setHeading] = useState('')
-  const admin = permissions?.admin ?? initial.role === 'admin'
-  const allows = (code: string) =>
-    admin || !!permissions?.actions.some((g) => g.permission === code && g.scope === 'org')
-  const clients = allows('client.manage'),
-    projects = allows('project.manage')
+  const access = workspaceAccess(
+    permissions ?? { admin: initial.role === 'admin', lead: false, actions: [] },
+  )
+  const { admin, clients, projects } = access
   const company = initial.company_name ?? 'Empresa'
   const context = initial.context
   let title = 'Cadastros da empresa',
     description: string | undefined,
     content: ReactNode
   const back = page.area === 'home' ? '/workspace' : catalogRoot
-  const allowed =
-    page.area === 'home'
-      ? clients || projects
-      : page.area === 'clients'
-        ? clients
-        : page.area === 'projects'
-          ? projects
-          : admin
+  const allowed = canOpenWorkspace(
+    page.area === 'home' ? ['catalogs'] : ['catalogs', page.area],
+    access,
+  )
   if (!allowed) {
     title = 'Acesso indisponível'
     content = (

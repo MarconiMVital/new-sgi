@@ -162,6 +162,26 @@
   background: var(--sgi-cor-ok-bg);
   color: var(--sgi-cor-ok);
 }
+.session-ended .session-notice,
+.session-ended .session-notice strong {
+  background: var(--sgi-cor-warn-bg);
+  color: var(--sgi-cor-warn);
+}
+.session-ended dt {
+  color: var(--sgi-cor-muted);
+  margin-bottom: 4px;
+}
+@media (max-width: 767px) {
+  .session-ended .access-label,
+  .session-trail {
+    display: none;
+  }
+  .session-ended .auth-actions a {
+    width: 100%;
+    justify-content: flex-start;
+    min-height: 44px;
+  }
+}
 .auth-digits {
   width: min(100%, 292px);
   position: relative;
@@ -176,7 +196,7 @@
   height: 52px;
   display: grid;
   place-content: center;
-  border: 1px solid var(--sgi-cor-line);
+  border: 1px solid var(--sgi-cor-control);
   border-radius: 8px;
   color: var(--sgi-cor-petrol);
   font-size: 19px;
@@ -194,6 +214,16 @@
   border-radius: 8px;
   cursor: text;
 }
+.auth-digits input:focus {
+  border: 1px solid var(--sgi-cor-control);
+  background: var(--sgi-cor-white);
+  color: var(--sgi-cor-ink);
+  caret-color: currentColor;
+  text-align: center;
+  font: 500 20px/1.5 var(--font-mono);
+  letter-spacing: 0.4em;
+}
+.auth-digits input[aria-invalid='true']:focus,
 .auth-digits:has(input[aria-invalid='true']) span {
   border-color: var(--sgi-cor-error);
 }

@@ -2,10 +2,55 @@
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import { AttachmentPicker } from '@/components/files/dialog'
+import { ConfirmDialog } from '@/components/permissions/common'
+import { ReferenceField } from '@/components/directory/fields'
+import { unitOption, type UnitOption } from '@/lib/directory/contracts'
+import { formatCents, formatInstant, formatKilometers } from '@/lib/format'
 import '@fontsource-variable/dm-sans/index.css'
 import '@/app/globals.css'
 import '@/app/tokens.css'
 import '@/app/auth.css'
+import '@/app/platform.css'
+import '@/components/directory/workspace.css'
+
+const unitRows = unitOption.array()
+
+function DialogWithSearch() {
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState<UnitOption | null>(null)
+  const [backgroundClicks, setBackgroundClicks] = useState(0)
+  return (
+    <>
+      <h1>Seleção em diálogo</h1>
+      <button id="background" onClick={() => setBackgroundClicks((n) => n + 1)}>
+        Ações de fundo · {backgroundClicks}
+      </button>
+      <button onClick={() => setOpen(true)}>Abrir confirmação</button>
+      {open && (
+        <ConfirmDialog
+          title="Confirmar unidade"
+          label="Confirmar"
+          busy={false}
+          onConfirm={() => setOpen(false)}
+          onCancel={() => setOpen(false)}
+          issue={
+            <ReferenceField
+              context="test-context"
+              path="units"
+              name="unit"
+              label="Unidade"
+              schema={unitRows}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          }
+        >
+          Confira a unidade antes de confirmar.
+        </ConfirmDialog>
+      )}
+    </>
+  )
+}
 
 function DocumentForm() {
   const [selected, setSelected] = useState('')
@@ -21,4 +66,20 @@ function DocumentForm() {
     </section>
   )
 }
-createRoot(document.getElementById('root')!).render(<DocumentForm />)
+const examples = [
+  formatCents(123456),
+  formatKilometers(0),
+  formatKilometers(null),
+  formatInstant('2026-12-21T02:59:00Z'),
+  formatInstant('2026-12-21T03:00:00Z'),
+]
+const root = createRoot(document.getElementById('root')!)
+if (location.search === '?formatos')
+  root.render(
+    <ul>
+      {examples.map((value) => (
+        <li key={value}>{value}</li>
+      ))}
+    </ul>,
+  )
+else root.render(location.search === '?controle' ? <DialogWithSearch /> : <DocumentForm />)

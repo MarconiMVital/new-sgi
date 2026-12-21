@@ -6,11 +6,11 @@ import { CatalogScreen } from '@/components/catalogs/workspace'
 import { catalogPage, type CatalogPage } from '@/components/catalogs/routes'
 import { openDirectory } from '@/components/directory/page'
 import { directoryLinks } from '@/components/directory/navigation'
-import { pageSession } from '@/lib/auth/page'
+import { workspaceSession } from '@/lib/auth/page'
 import type { Project, VehicleKind } from '@/lib/catalogs/contracts'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
 
-vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
+vi.mock('@/lib/auth/page', () => ({ workspaceSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw Error('404')
@@ -53,7 +53,9 @@ const ok = (data: unknown, next_cursor: string | null = null) =>
   Response.json({ data, meta: { next_cursor } })
 const failure = (code: string, fields?: object[]) =>
   Response.json({ error: { code, fields } }, { status: 409 })
-function api(override?: (path: string, req: RequestInit) => Response | undefined) {
+function api(
+  override?: (path: string, req: RequestInit) => Response | Promise<Response> | undefined,
+) {
   const f = vi.fn(async (url: string, req: RequestInit) => {
     const p = url.replace('/api/v1/', '')
     const custom = override?.(p, req)
@@ -109,7 +111,10 @@ afterEach(() => {
 })
 
 test('workspace reconhece somente rotas de cadastro válidas e conserva a sessão verificada', async () => {
-  vi.mocked(pageSession).mockResolvedValue(initial)
+  vi.mocked(workspaceSession).mockResolvedValue({
+    view: { ...initial, role: 'admin' },
+    permissions: { admin: true, lead: false, actions: [] },
+  })
   for (const route of [
     [],
     ['clients'],
@@ -184,7 +189,7 @@ test('listar clientes e projetos retorna à edição pelos IDs dos cadastros', a
   show({ area: 'clients', mode: 'list' })
   expect(await screen.findByRole('link', { name: 'Cliente Alfa' })).toHaveAttribute(
     'href',
-    '/workspace/catalogs/clients/' + second,
+    expect.stringMatching(new RegExp('^/workspace/catalogs/clients/' + second + '\\?view=')),
   )
   cleanup()
   show({ area: 'projects', mode: 'list' })
@@ -193,9 +198,117 @@ test('listar clientes e projetos retorna à edição pelos IDs dos cadastros', a
   click('Buscar')
   expect(await screen.findByRole('link', { name: 'P-104' })).toHaveAttribute(
     'href',
-    '/workspace/catalogs/projects/' + first + '?q=Obra',
+    '/workspace/catalogs/projects/' + first + window.location.search,
   )
+  expect(window.location.search).toMatch(/^\?view=[a-f0-9-]+$/)
   expect(screen.getByText('Cliente Alfa')).toBeInTheDocument()
+})
+
+test('cliente concorrente exige reler, comparar e confirmar a revisão antes de salvar o rascunho', async () => {
+  let writes = 0,
+    reads = 0
+  const f = api((path, req) => {
+    if (path !== 'clients/' + second) return
+    if (req.method === 'PATCH')
+      return ++writes === 1 ? failure('STALE_REVISION') : ok({ id: second, revision: 4 })
+    if (++reads === 2) return failure('DEPENDENCY_UNAVAILABLE')
+    return ok(
+      reads <= 3 ? customer : { ...customer, name: 'Nome alterado em outra aba', revision: 3 },
+    )
+  })
+  window.history.replaceState(null, '', '/workspace/catalogs/clients/' + second + '?view=' + first)
+  show({ area: 'clients', mode: 'edit', id: second })
+  await screen.findByDisplayValue('Cliente Alfa')
+  type('Nome do cliente', 'Rascunho de cliente')
+  const href = screen.getByRole('link', { name: 'Cancelar' }).getAttribute('href')
+  click('Salvar cliente')
+  fireEvent.click(await screen.findByRole('button', { name: 'Reabrir cadastro' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
+  await screen.findByText(/A consulta ainda não retornou uma revisão mais recente/)
+  expect(screen.queryByRole('button', { name: 'Confirmar revisão' })).toBeNull()
+  click('Tentar novamente')
+  const review = await screen.findByRole('region', { name: 'Revisão do cadastro' })
+  expect(within(review).getByText('Nome alterado em outra aba')).toBeVisible()
+  expect(within(review).getByRole('heading', { name: 'Revisão atual 3' })).toHaveFocus()
+  expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Rascunho de cliente')
+  expect(button('Salvar cliente')).toBeDisabled()
+  fireEvent.submit(screen.getByLabelText('Nome do cliente').closest('form')!)
+  click('Confirmar revisão')
+  expect(screen.getByLabelText('Nome do cliente')).toHaveFocus()
+  expect(writes).toBe(1)
+  expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveAttribute('href', href)
+  click('Salvar cliente')
+  await screen.findByText('Cliente atualizado')
+  const commands = f.mock.calls.filter(([, req]) => req.method === 'PATCH').map(([, req]) => req)
+  expect(commands.map((req) => JSON.parse(String(req.body)))).toEqual([
+    { name: 'Rascunho de cliente', revision: 2 },
+    { name: 'Rascunho de cliente', revision: 3 },
+  ])
+  expect(new Headers(commands[0]?.headers).get('Idempotency-Key')).not.toBe(
+    new Headers(commands[1]?.headers).get('Idempotency-Key'),
+  )
+})
+
+test('projeto retém nome digitado e revisa código e primeiro vínculo concorrentes sem reenviar', async () => {
+  let writes = 0
+  const f = api((path, req) => {
+    if (path !== 'projects/' + first) return
+    if (req.method === 'PATCH')
+      return ++writes === 1 ? failure('STALE_REVISION') : ok({ id: first, revision: 5 })
+    return ok(
+      writes === 0
+        ? project
+        : {
+            ...project,
+            code: 'P-205',
+            label: 'Obra revisada',
+            first_used_at: '2026-12-21T12:00:00.000Z',
+            revision: 4,
+          },
+    )
+  })
+  show({ area: 'projects', mode: 'edit', id: first })
+  await screen.findByDisplayValue('Obra')
+  type('Nome', 'Rascunho de projeto')
+  fireEvent.click(screen.getByLabelText('Projeto interno'))
+  click('Salvar projeto')
+  fireEvent.click(await screen.findByRole('button', { name: 'Reabrir cadastro' }))
+  const review = await screen.findByRole('region', { name: 'Revisão do cadastro' })
+  expect(within(review).getByText('P-205')).toBeVisible()
+  expect(within(review).getByText('Obra revisada')).toBeVisible()
+  expect(
+    within(review).getByText('Cliente e classificação protegidos pelo primeiro uso.'),
+  ).toBeVisible()
+  expect(screen.getByLabelText('Nome')).toHaveValue('Rascunho de projeto')
+  expect(screen.getByLabelText('Projeto interno')).toBeChecked()
+  fireEvent.submit(screen.getByLabelText('Nome').closest('form')!)
+  click('Confirmar revisão')
+  expect(writes).toBe(1)
+  expect(screen.getByLabelText('Projeto interno')).not.toBeChecked()
+  expect(screen.getByLabelText('Projeto interno')).toBeDisabled()
+  expect(screen.getByLabelText('Cliente')).toHaveValue('Cliente Alfa')
+  expect(screen.getByLabelText('Código')).toHaveValue('P-205')
+  click('Salvar projeto')
+  await screen.findByText('Projeto atualizado')
+  const commands = f.mock.calls
+    .filter(([, req]) => req.method === 'PATCH')
+    .map(([, req]) => JSON.parse(String(req.body)))
+  expect(commands).toEqual([
+    {
+      code: 'P-104',
+      label: 'Rascunho de projeto',
+      is_internal: true,
+      client_id: null,
+      revision: 3,
+    },
+    {
+      code: 'P-205',
+      label: 'Rascunho de projeto',
+      is_internal: false,
+      client_id: second,
+      revision: 4,
+    },
+  ])
 })
 test('projeto externo verifica duplicidade e troca para interno sem herdar o cliente', async () => {
   const f = api()
@@ -203,9 +316,19 @@ test('projeto externo verifica duplicidade e troca para interno sem herdar o cli
   click('Salvar projeto')
   expect(screen.getByLabelText('Código')).toHaveFocus()
   type('Código', ' P-104 ')
+  expect(screen.getByLabelText('Código')).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByLabelText('Nome')).toHaveAccessibleDescription('Informe o nome do projeto.')
+  expect(screen.getByLabelText('Cliente obrigatório')).toHaveAccessibleDescription(
+    'Selecione um cliente cadastrado.',
+  )
   type('Nome', 'Teste')
+  expect(screen.getByLabelText('Nome')).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByLabelText('Cliente obrigatório')).toHaveAttribute('aria-invalid', 'true')
   await screen.findByRole('option', { name: 'Cliente Alfa' })
   type('Cliente obrigatório', second)
+  expect(screen.getByLabelText('Cliente obrigatório')).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.queryByText('Informe o código do projeto.')).toBeNull()
+  expect(screen.queryByText('Selecione um cliente cadastrado.')).toBeNull()
   click('Verificar código Consultar projeto em uso')
   expect(await screen.findByText('Código já utilizado')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Consultar cadastro' })).toHaveAttribute(
@@ -285,6 +408,32 @@ test('um tipo persistido é preservado quando uma modalidade falha e a repetiç�
   expect(new Headers(mutations[1]?.[1].headers).get('idempotency-key')).toEqual(
     new Headers(mutations[2]?.[1].headers).get('idempotency-key'),
   )
+})
+test('recupera a revisão da opção veicular e só grava o rascunho após nova confirmação', async () => {
+  const path = 'vehicle-catalogs/vehicle_type/' + first
+  const writes: unknown[] = []
+  api((p, req) => {
+    if (p !== path) return
+    if (req.method !== 'PATCH')
+      return ok({ ...entry('vehicle_type'), label: 'Híbrido', revision: 3 })
+    writes.push(JSON.parse(String(req.body)))
+    return writes.length === 1 ? failure('STALE_REVISION') : ok({ id: first, revision: 4 })
+  })
+  show({ area: 'vehicle-catalogs' })
+  fireEvent.click(await screen.findByText('Gerenciar tipos'))
+  click('Editar Automóvel')
+  type('Nome da opção · Automóvel', 'Sedã')
+  click('Salvar nome')
+  fireEvent.click(await screen.findByRole('button', { name: 'Reabrir cadastro' }))
+  await screen.findByText('Híbrido')
+  click('Confirmar revisão')
+  expect(screen.getByLabelText('Nome da opção · Híbrido')).toHaveValue('Sedã')
+  expect(writes).toHaveLength(1)
+  click('Salvar nome')
+  expect(writes).toEqual([
+    { revision: 2, label: 'Sedã' },
+    { revision: 3, label: 'Sedã' },
+  ])
 })
 test('edição de opção confirma desativação e conserva o rótulo no catálogo', async () => {
   let active = true,
@@ -371,15 +520,14 @@ test('catálogo aceita só uma categoria e preserva a navegação entre páginas
 
 test('a busca somente por UF comunica a espera, permite repetir a falha e exibe os resultados', async () => {
   let attempts = 0
-  const f = api((p) =>
-    p.includes('purpose=unit&uf=RS') && attempts++ === 0
-      ? failure('DEPENDENCY_UNAVAILABLE')
-      : undefined,
-  )
+  const { promise, resolve } = Promise.withResolvers<Response>()
+  const f = api((p) => (p.includes('purpose=unit&uf=RS') && attempts++ === 0 ? promise : undefined))
   show({ area: 'municipalities' })
   fireEvent.click(screen.getByText('Filtrar por UF'))
   type('UF', 'RS')
-  expect(screen.getByRole('status')).toHaveTextContent('Carregando')
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  await screen.findByText('Carregando…')
+  resolve(failure('DEPENDENCY_UNAVAILABLE'))
   fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
   await screen.findByRole('option', { name: /Bom Jesus \/ RS/ })
   expect(f.mock.calls.map(([path]) => path)).toEqual(

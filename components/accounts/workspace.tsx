@@ -1,12 +1,12 @@
 'use client'
 import { useEffect, useState } from 'react'
-import Image from 'next/image'
-import Link from 'next/link'
+import { NavigationLinks } from '@/components/directory/navigation-links'
 import { Workspace } from '@/components/auth/workspace'
 import { Frame } from '@/components/platform/frame'
 import { Loading, useRead } from '@/components/platform/data'
-import { directoryLinks } from '@/components/directory/navigation'
+import { directoryLinks, workspaceAccess } from '@/components/directory/navigation'
 import { accountDetail, openChange } from '@/lib/accounts/contracts'
+import type { SessionPermissions } from '@/lib/permissions/contracts'
 import type { Scope } from '@/lib/auth/contracts'
 import { AccountList, AccountDetail } from './list'
 import { LinkAccount, ChangeLogin } from './forms'
@@ -21,8 +21,14 @@ export function AccountsWorkspace({ initial, page }: { initial: Scope; page: Acc
   return (
     <Workspace
       initial={initial}
-      renderContent={(logout, logoutFailed) => (
-        <AccountsScreen initial={initial} page={page} logout={logout} logoutFailed={logoutFailed} />
+      renderContent={(logout, logoutFailed, permissions, live = initial) => (
+        <AccountsScreen
+          permissions={permissions}
+          initial={live}
+          page={page}
+          logout={logout}
+          logoutFailed={logoutFailed}
+        />
       )}
     />
   )
@@ -32,13 +38,16 @@ export function AccountsScreen({
   page,
   logout,
   logoutFailed,
+  permissions,
 }: {
   initial: Scope
   page: AccountsPage
   logout: () => void
+  permissions?: SessionPermissions
   logoutFailed: boolean
 }) {
-  const admin = initial.role === 'admin'
+  const admin = permissions?.admin ?? initial.role === 'admin'
+  const access = workspaceAccess(permissions ?? { admin, lead: false, actions: [] })
   const context = initial.context
   const detail = useRead(
     context,
@@ -89,18 +98,11 @@ export function AccountsScreen({
             ? 'Usuários e acessos'
             : 'Administração da empresa'
           : 'Administração',
-        navigation: directoryLinks({ admin, employee_read: false, employee_write: false }).map(
-          (link) => (
-            <Link
-              className="directory-nav platform-current"
-              href={link.path}
-              aria-current={link.path === accountsPath ? 'page' : undefined}
-              key={link.path}
-            >
-              <Image alt="" src={link.icon} width={22} height={22} />
-              {link.label}
-            </Link>
-          ),
+        navigation: (
+          <NavigationLinks
+            links={directoryLinks(access, access.clients || access.projects)}
+            active={'accounts'}
+          />
         ),
       }}
     >

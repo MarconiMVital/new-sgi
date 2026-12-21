@@ -111,9 +111,9 @@
   border-radius: var(--sgi-raio-12);
   margin: auto;
   width: min(480px, calc(100% - 32px));
-  max-height: calc(100svh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow: auto;
-  padding: 24px;
+  padding: var(--sgi-espaco-20);
 }
 .directory-dialog[open] {
   display: grid;
@@ -141,5 +141,33 @@
   gap: 4px;
 }
 .directory-choice + [hidden] {
+  display: none;
+}
+
+.directory-dialog .directory-search-options {
+  position: relative;
+  anchor-scope: --sgi-search;
+}
+.directory-dialog .directory-search-options > input {
+  anchor-name: --sgi-search;
+}
+.directory-dialog .directory-search-options > .platform-options {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: var(--sgi-camada-popover);
+  max-height: min(200px, 40dvh);
+}
+.directory-dialog .directory-search-options > [popover] {
+  position: fixed;
+  position-anchor: --sgi-search;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  width: anchor-size(width);
+  margin: 0;
+  padding: 0;
+  position-try-fallbacks: flip-block;
+}
+.directory-dialog .directory-search-options > [popover]:empty {
   display: none;
 }

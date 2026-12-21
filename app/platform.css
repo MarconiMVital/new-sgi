@@ -28,6 +28,7 @@
 }
 .platform-menu {
   justify-content: center;
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
   color: var(--sgi-cor-petrol);
@@ -42,12 +43,14 @@
   font-weight: 700;
 }
 .platform-user {
+  min-width: 0;
   margin-left: auto;
   gap: 8px;
   font-weight: 600;
   font-size: 14px;
 }
 .platform-user > span {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   border-radius: 100%;
@@ -211,6 +214,7 @@
 .platform-table a {
   display: inline-flex;
   align-items: center;
+  min-width: 44px;
   min-height: 44px;
   font-weight: 600;
   color: var(--sgi-cor-petrol);
@@ -218,8 +222,15 @@
 .platform-table a:hover {
   text-decoration: underline;
 }
-.platform-table thead {
-  display: none;
+@media (max-width: 767px) {
+  .platform-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .platform-table tbody,
 .platform-table tr {
@@ -407,6 +418,7 @@
     position: sticky;
     top: 0;
     height: 100svh;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 40px;

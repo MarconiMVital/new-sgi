@@ -4,6 +4,7 @@ import { notifySessionChange } from '@/lib/auth/browser'
 import Image from 'next/image'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
+import { showInvalid } from '@/components/directory/fields'
 import {
   code,
   companyCode,
@@ -89,34 +90,49 @@ export function CodeInput({
   value,
   onChange,
   error,
+  grouped = false,
 }: {
   value: string
   onChange: (v: string) => void
   error?: string
+  grouped?: boolean
 }) {
+  const input = (
+    <input
+      id="code"
+      name="code"
+      className={grouped ? 'account-code' : undefined}
+      autoComplete="one-time-code"
+      inputMode="numeric"
+      required
+      value={value}
+      aria-invalid={!!error}
+      aria-describedby={error ? 'code-error code-help' : 'code-help'}
+      onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
+    />
+  )
   return (
     <div className="auth-field">
-      <label className="sr-only" htmlFor="code">
+      <label className={grouped ? undefined : 'sr-only'} htmlFor="code">
         Código de 6 dígitos
       </label>
-      <div className="auth-digits">
-        <div aria-hidden="true">
-          {Array.from({ length: 6 }, (_, i) => (
-            <span key={i}>{value[i]}</span>
-          ))}
+      {grouped ? (
+        <div className="auth-field account-code-field">
+          {input}
+          <span aria-hidden="true">
+            {[value.slice(0, 3), value.slice(3)].filter(Boolean).join(' ')}
+          </span>
         </div>
-        <input
-          id="code"
-          name="code"
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          value={value}
-          required
-          aria-invalid={!!error}
-          aria-describedby={error ? 'code-error' : 'code-help'}
-          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-        />
-      </div>
+      ) : (
+        <div className="auth-digits">
+          <div aria-hidden="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <span key={i}>{value[i]}</span>
+            ))}
+          </div>
+          {input}
+        </div>
+      )}
       {error && (
         <p role="alert" id="code-error" className="auth-error">
           {error}
@@ -281,8 +297,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     }
     const first = Object.keys(fields)[0]
     if (first) {
-      setErrors(fields)
-      document.getElementById(first)?.focus()
+      showInvalid(e.currentTarget, fields, setErrors)
       return
     }
     if (step === 'entry') {

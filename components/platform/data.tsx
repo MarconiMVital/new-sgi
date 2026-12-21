@@ -1,12 +1,15 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { z } from 'zod'
+import { LoadingRecords } from '@/components/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { company, type ModuleIssueField } from '@/lib/platform/contracts'
 import { errorMessage, PlatformError, request } from './request'
 
 interface Snapshot<T> {
   path: string
+  context: string
+  attempt: number
   data?: T
   next?: string | null
   error?: string
@@ -29,19 +32,25 @@ export function useRead<T>(
     void request(context, path, schema, { signal: control.signal, directory })
       .then((reply) => {
         if (!control.signal.aborted)
-          setSnapshot({ path, data: reply.data, next: reply.meta?.next_cursor })
+          setSnapshot({ path, context, attempt, data: reply.data, next: reply.meta?.next_cursor })
       })
       .catch((e: unknown) => {
         if (!control.signal.aborted)
           setSnapshot({
             path,
+            context,
+            attempt,
             error: errorMessage(e),
             errorCode: e instanceof PlatformError ? e.code : undefined,
           })
       })
     return () => control.abort()
   }, [context, path, schema, attempt, directory])
-  return { ...(snapshot?.path === path ? snapshot : undefined), retry }
+  const current =
+    snapshot?.context === context &&
+    snapshot.path === path &&
+    (!snapshot.error || snapshot.attempt === attempt)
+  return { ...(current ? snapshot : undefined), retry }
 }
 export function Loading({ error, retry }: { error?: string; retry: () => void }) {
   return error ? (
@@ -52,7 +61,7 @@ export function Loading({ error, retry }: { error?: string; retry: () => void })
       </Button>
     </div>
   ) : (
-    <p role="status">Carregando…</p>
+    <LoadingRecords />
   )
 }
 export function useCompanyCommand(context: string) {
@@ -64,6 +73,7 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
     message: string
     code?: string
     fields: ModuleIssueField[]
+    invalidFields: string[]
   }>()
   const intent = useRef<{ payload: string; key: string }>(undefined)
   const inFlight = useRef(false)
@@ -94,6 +104,7 @@ export function usePlatformCommand<T>(context: string, schema: z.ZodType<T>, dir
       setIssue({
         message: errorMessage(error),
         fields: error instanceof PlatformError ? error.fields : [],
+        invalidFields: error instanceof PlatformError ? error.invalidFields : [],
         code: error instanceof PlatformError ? error.code : undefined,
       })
     } finally {

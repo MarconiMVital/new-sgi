@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { build } from 'vite'
 import { join, resolve } from 'node:path'
@@ -23,6 +23,30 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true })
+})
+
+async function serveAsset(route: Route) {
+  const path = new URL(route.request().url()).pathname
+  if (path !== '/' && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) return route.abort()
+  await route.fulfill({ path: join(dir, path === '/' ? 'index.html' : path.slice(1)) })
+}
+
+test('os formatadores renderizam centavos, zero, ausência e a virada do dia em São Paulo', async ({
+  page,
+}) => {
+  await page.route(origin + '/**', serveAsset)
+  await page.goto(origin + '/?formatos')
+  for (const width of [1360, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    for (const value of [
+      'R$ 1.234,56',
+      '0 km',
+      'Não informado',
+      '20/12/2026, 23:59',
+      '21/12/2026, 00:00',
+    ])
+      await expect(page.getByText(value, { exact: true })).toBeVisible()
+  }
 })
 
 test('o diálogo preserva seleção, foco, progresso e inspeção nas larguras do SGI', async ({
@@ -51,8 +75,7 @@ test('o diálogo preserva seleção, foco, progresso e inspeção nas larguras d
       await route.fulfill({ status: approved ? 200 : 202, json: { data, meta: {} } })
       return
     }
-    if (path !== '/' && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)) return route.abort()
-    await route.fulfill({ path: join(dir, path === '/' ? 'index.html' : path.slice(1)) })
+    await serveAsset(route)
   })
   const cors = {
     'Access-Control-Allow-Origin': origin,
@@ -83,6 +106,10 @@ test('o diálogo preserva seleção, foco, progresso e inspeção nas larguras d
   const dialog = page.getByRole('dialog')
   const file = page.getByLabel('Arquivo', { exact: true })
   await expect(dialog).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(dialog).toHaveCSS('animation-duration', '0.18s')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(dialog).toHaveCSS('animation-duration', '0s')
   await expect(page.getByText(/PDF, JPG, JPEG ou PNG/)).toBeVisible()
   await page.getByRole('button', { name: 'Salvar documento' }).click()
   const name = page.getByLabel('Nome do documento')
@@ -132,3 +159,91 @@ test('o diálogo preserva seleção, foco, progresso e inspeção nas larguras d
   await page.keyboard.press('Escape')
   await expect(open).toBeFocused()
 })
+
+for (const [width, native] of [
+  [1360, true],
+  [390, true],
+  [390, false],
+] as const) {
+  test.describe(
+    'seletor no diálogo a ' + width + ' px' + (native ? '' : ' sem popover nativo'),
+    () => {
+      test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 })
+      test('a opção recebe o clique sobre o modal e Escape fecha uma camada por vez', async ({
+        page,
+      }) => {
+        const units = [
+          { id: '6fb16886-b4da-45b5-b6b9-0511f7508626', name: 'Unidade central' },
+          { id: '78868b15-a27b-4379-b5ca-772b23b33171', name: 'Unidade de apoio' },
+        ] as const
+        await page.route(origin + '/**', serveAsset)
+        await page.route(origin + '/api/v1/selectors/units?**', (route) =>
+          route.fulfill({ json: { data: units } }),
+        )
+        if (!native)
+          await page.addInitScript(() =>
+            Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined }),
+          )
+        await page.goto(origin + '/?controle')
+        const open = page.getByRole('button', { name: 'Abrir confirmação' })
+        const background = page.locator('#background')
+        await open.focus()
+        await open.press('Enter')
+        const dialog = page.getByRole('dialog', { name: 'Confirmar unidade' })
+        await expect(dialog).toBeVisible()
+        expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(true)
+        await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+        const trigger = dialog.getByRole('button', { name: 'Buscar unidade' })
+        await trigger.click()
+        const input = dialog.getByRole('combobox', { name: 'Buscar unidade por nome' })
+        await expect(input).toBeFocused()
+        const option = dialog.getByRole('option', { name: 'Unidade central' })
+        await expect(option).toBeInViewport()
+        if (native) await expect(dialog.locator('[role=listbox]:popover-open')).toBeVisible()
+        else await expect(dialog.getByRole('listbox')).not.toHaveAttribute('popover')
+        await background.focus()
+        await expect(input).toBeFocused()
+        const hit = await option.evaluate((el) => {
+          const bounds = el.getBoundingClientRect()
+          const button = el.closest('dialog')!.querySelector('.platform-actions button')!
+          const control = button.getBoundingClientRect()
+          const x =
+            (Math.max(bounds.left, control.left) + Math.min(bounds.right, control.right)) / 2
+          const y =
+            (Math.max(bounds.top, control.top) + Math.min(bounds.bottom, control.bottom)) / 2
+          return {
+            x,
+            y,
+            overlap:
+              x >= control.left && x <= control.right && y >= control.top && y <= control.bottom,
+            onOption: el.contains(document.elementFromPoint(x, y)),
+          }
+        })
+        expect(hit.overlap).toBe(true)
+        expect(hit.onOption).toBe(true)
+        if (width === 390) {
+          await page.touchscreen.tap(hit.x, hit.y)
+        } else {
+          await page.mouse.move(hit.x, hit.y)
+          expect(await option.evaluate((el) => el.matches(':hover'))).toBe(true)
+          await expect(option).toHaveCSS('cursor', 'pointer')
+          await page.mouse.click(hit.x, hit.y)
+        }
+        await expect(dialog.getByLabel('Unidade', { exact: true })).toHaveValue(units[0].id)
+        await expect(trigger).toBeFocused()
+        const point = await background.boundingBox()
+        expect(point).toBeTruthy()
+        await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2)
+        await expect(background).toHaveText('Ações de fundo · 0')
+        await expect(dialog).toBeVisible()
+        await trigger.click()
+        await input.press('Escape')
+        await expect(dialog.getByRole('listbox')).toHaveCount(0)
+        await expect(trigger).toBeFocused()
+        await trigger.press('Escape')
+        await expect(dialog).toHaveCount(0)
+        await expect(open).toBeFocused()
+      })
+    },
+  )
+}

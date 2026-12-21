@@ -79,8 +79,17 @@ export async function request<T>(
       PROTECTED_RESOURCE: 'Este cadastro é protegido.',
       FEATURE_DISABLED: 'A seção está desativada para esta empresa.',
     }
-    const invalidFields =
-      options?.directory && code === 'VALIDATION_FAILED'
+    const inactiveDepartment =
+      options?.directory &&
+      code === 'STATE_CONFLICT' &&
+      z
+        .tuple([
+          z.strictObject({ path: z.literal('department_id'), code: z.literal('invalid_value') }),
+        ])
+        .safeParse(fields).success
+    const invalidFields = inactiveDepartment
+      ? ['department_id']
+      : options?.directory && code === 'VALIDATION_FAILED'
         ? z
             .array(
               z.object({

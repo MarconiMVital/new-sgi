@@ -2,7 +2,8 @@ import '@/app/platform.css'
 import './workspace.css'
 import { notFound, redirect } from 'next/navigation'
 import { z } from 'zod'
-import { pageSession } from '@/lib/auth/page'
+import { canOpenWorkspace, workspaceAccess } from './navigation'
+import { workspaceSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
 import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
 import { PermissionsWorkspace, type PermissionsPage } from '@/components/permissions/workspace'
@@ -17,9 +18,11 @@ export interface DirectoryPage {
 }
 
 export async function openDirectory(path: string[]) {
-  const initial = await pageSession(false)
-  if (initial === 'unavailable') return <AccessUnavailable />
-  if (!initial) redirect('/login')
+  const session = await workspaceSession()
+  if (session === 'unavailable') return <AccessUnavailable />
+  if (!session) redirect('/login')
+  if (!canOpenWorkspace(path, workspaceAccess(session.permissions))) notFound()
+  const initial = session.view
   const [area, target, action] = path
   if (area === 'catalogs') {
     const page = catalogPage(path.slice(1))

@@ -2,10 +2,11 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { z } from 'zod'
+import { CodeInput } from '@/components/auth/form'
 import { Button } from '@/components/ui/button'
 import { AccessLayout } from '@/components/auth/layout'
 import { code, handle, messages, savePassword } from '@/lib/auth/contracts'
-import { focusInvalid, TextField } from '@/components/directory/fields'
+import { showInvalid, TextField } from '@/components/directory/fields'
 import './screens.css'
 
 type Step = 'code' | 'password' | 'done' | 'resent'
@@ -120,14 +121,12 @@ export function ConfirmLoginEmail() {
             ? { confirmation: 'As senhas devem ser iguais.' }
             : { password: 'Use pelo menos 8 caracteres com letras e números.' }
         const failures: Record<string, string> = Object.fromEntries(Object.entries(err))
-        setErrors(failures)
-        focusInvalid(form, failures)
+        showInvalid(form, failures, setErrors)
         return
       }
       void send('password', parsed.data)
     } else if (!code.safeParse(digits).success) {
-      setErrors({ code: 'Informe o código de 6 dígitos.' })
-      document.getElementById('code')?.focus()
+      showInvalid(form, { code: 'Informe o código de 6 dígitos.' }, setErrors)
     } else void send('verify', { code: digits })
   }
   const completion = step === 'done' || step === 'resent'
@@ -206,29 +205,15 @@ export function ConfirmLoginEmail() {
             </>
           ) : (
             <>
-              <div className="auth-field">
-                <label htmlFor="code">Código de 6 dígitos</label>
-                <input
-                  id="code"
-                  className="account-code"
-                  name="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  value={digits.replace(/^(\d{3})(\d+)/, '$1 $2')}
-                  onChange={(e) => {
-                    setDigits(e.target.value.replace(/\D/g, '').slice(0, 6))
-                    if (errors.code) setErrors({})
-                  }}
-                  aria-invalid={!!errors.code}
-                  aria-describedby={errors.code ? 'code-error' : 'code-help'}
-                />
-                {errors.code && (
-                  <p id="code-error" role="alert" className="auth-error">
-                    {errors.code}
-                  </p>
-                )}
-              </div>
+              <CodeInput
+                value={digits}
+                grouped
+                error={errors.code}
+                onChange={(value) => {
+                  setDigits(value)
+                  if (errors.code) setErrors({})
+                }}
+              />
               <p id="code-help">
                 O código vale por 10 minutos e admite até 5 tentativas. Reenvie após 60 segundos.{' '}
                 <button

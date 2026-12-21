@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
+import { listReturnHref, useListNavigation, useListFocus } from '@/components/ui/list-navigation'
 import type { ZodType } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Loading, useRead } from '@/components/platform/data'
@@ -7,18 +8,8 @@ import { unit, employee } from '@/lib/directory/contracts'
 import { accountLabels, kindLabel } from './forms'
 const unitRows = unit.array(),
   employeeRows = employee.array()
-export function listFilters() {
-  const query = new URLSearchParams(window.location.search)
-  const filters = new URLSearchParams()
-  for (const key of ['q', 'cursor']) {
-    const value = query.get(key)
-    if (value && value.length <= 160) filters.set(key, value)
-  }
-  return filters
-}
 export function returnToList(area: 'units' | 'employees', id: string) {
-  const filters = listFilters()
-  return '/workspace/' + area + (filters.size ? '?' + filters : '') + '#entry-' + id
+  return listReturnHref('/workspace/' + area, id)
 }
 export function DirectoryList<T extends { id: string }>({
   context,
@@ -44,17 +35,13 @@ export function DirectoryList<T extends { id: string }>({
   searchLabel?: string
 }) {
   const root = basePath ?? '/workspace/' + area
-  const [params, setParams] = useState(listFilters)
+  const { params, update, remember, detailQuery, position } = useListNavigation(context, root, [
+    'q',
+    'cursor',
+  ])
   const [search, setSearch] = useState(params.get('q') ?? '')
-  function update(next: URLSearchParams) {
-    window.history.replaceState(null, '', root + (next.size ? '?' + next : ''))
-    setParams(next)
-  }
   const rows = useRead(context, area + (params.size ? '?' + params : ''), schema, true)
-  useEffect(() => {
-    const id = window.location.hash.slice(1)
-    if (rows.data && id.startsWith('entry-')) document.getElementById(id)?.focus()
-  }, [rows.data])
+  useListFocus(!!rows.data, position)
   return (
     <>
       <section className="platform-card">
@@ -120,7 +107,8 @@ export function DirectoryList<T extends { id: string }>({
                         ) : (
                           <Link
                             id={'entry-' + item.id}
-                            href={root + '/' + item.id + (params.size ? '?' + params : '')}
+                            href={root + '/' + item.id + detailQuery}
+                            onNavigate={() => remember(item.id)}
                           >
                             {cell}
                           </Link>

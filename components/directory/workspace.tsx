@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
+import { NavigationLinks } from './navigation-links'
 import { Button } from '@/components/ui/button'
+import { listReturnHref } from '@/components/ui/list-navigation'
 import { Workspace } from '@/components/auth/workspace'
 import { AccessLayout } from '@/components/auth/layout'
 import { Frame } from '@/components/platform/frame'
@@ -36,9 +37,9 @@ export function DirectoryWorkspace({ initial, page }: { initial: Scope; page: Di
   return (
     <Workspace
       initial={initial}
-      renderContent={(logout, logoutFailed, permissions) => (
+      renderContent={(logout, logoutFailed, permissions, live = initial) => (
         <DirectoryScreen
-          initial={initial}
+          initial={live}
           permissions={permissions}
           page={page}
           logout={logout}
@@ -145,7 +146,9 @@ function UnitDetail({ item, company }: { item: Unit; company: string }) {
       <div className="platform-actions">
         {item.kind === 'branch' && (
           <Button asChild>
-            <Link href={'/workspace/units/' + item.id + '/edit'}>Editar filial</Link>
+            <Link href={listReturnHref('/workspace/units/' + item.id + '/edit')}>
+              Editar filial
+            </Link>
           </Button>
         )}
         <Button variant="outline" asChild>
@@ -177,7 +180,9 @@ function EmployeeDetail({ item, write }: { item: Employee; write: boolean }) {
       <div className="platform-actions">
         {write && (
           <Button asChild>
-            <Link href={'/workspace/employees/' + item.id + '/edit'}>Editar colaborador</Link>
+            <Link href={listReturnHref('/workspace/employees/' + item.id + '/edit')}>
+              Editar colaborador
+            </Link>
           </Button>
         )}
         <Button variant="outline" asChild>
@@ -214,12 +219,13 @@ function AuthorizedDirectory({
     true,
   )
   const company = initial.company_name ?? 'Empresa'
-  const href = '/workspace/' + area
+  const href = listReturnHref('/workspace/' + area, id)
   let title = '',
     description: string | undefined,
     content: ReactNode
   const managesCatalogs = permissions?.actions.some(
-    ({ permission }) => permission === 'client.manage' || permission === 'project.manage',
+    ({ permission, scope }) =>
+      scope === 'org' && (permission === 'client.manage' || permission === 'project.manage'),
   )
   const menu = directoryLinks(access, managesCatalogs)
   const denied =
@@ -427,6 +433,7 @@ function AuthorizedDirectory({
           <EmployeeForm
             context={initial.context}
             admin={admin}
+            canRead={read}
             item={ownEntry ?? person.data}
             onSaved={setSaved}
           />
@@ -457,21 +464,7 @@ function AuthorizedDirectory({
           : access.employee_read || access.employee_write
             ? 'RH'
             : 'Minha área',
-        navigation: menu.map((link) => (
-          <Link
-            key={link.path}
-            href={link.path}
-            className="platform-current directory-nav"
-            aria-current={
-              (area === 'home' ? link.path === '/workspace' : link.path.split('/')[2] === area)
-                ? 'page'
-                : undefined
-            }
-          >
-            <Image src={link.icon} alt="" width={22} height={22} />
-            {link.label}
-          </Link>
-        )),
+        navigation: <NavigationLinks links={menu} active={area} />,
       }}
     >
       {content}

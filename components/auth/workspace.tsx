@@ -1,8 +1,10 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { sessionPermissions, type SessionPermissions } from '@/lib/permissions/contracts'
 import { notifySessionChange, privateAccessCheck, sessionChannel } from '@/lib/auth/browser'
+import { clearListNavigation, verifyListNavigation } from '@/lib/list-navigation'
+import { upgradeListLocation } from '@/components/ui/list-navigation'
 import { Button } from '@/components/ui/button'
 import { type Scope, scope } from '@/lib/auth/contracts'
 import { AccessLayout } from './layout'
@@ -26,7 +28,8 @@ interface WorkspaceProps {
   renderContent?: (
     logout: () => void,
     logoutFailed: boolean,
-    permissions?: SessionPermissions,
+    permissions: SessionPermissions | undefined,
+    live: Scope,
   ) => ReactNode
 }
 
@@ -37,9 +40,15 @@ export function Workspace(props: WorkspaceProps) {
 function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
   const [access, setAccess] = useState<'checking' | 'verified' | 'unavailable'>('checking'),
     [hasVerified, setHasVerified] = useState(false),
-    [rights, setRights] = useState<{ version?: string; permissions?: SessionPermissions }>({}),
+    [rights, setRights] = useState<{
+      view: Scope
+      version?: string
+      permissions?: SessionPermissions
+    }>({ view: initial }),
     [attempt, setAttempt] = useState(0),
     [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const privateRoot = useRef<HTMLDivElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
   const leaving = logoutState === 'pending'
   const platform = initial.role === 'platform',
     base = platform ? '/api/v1/platform' : '/api/v1'
@@ -52,6 +61,14 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
       reconnecting = false,
       events: EventSource | undefined
     const hide = () => {
+      // A página pode ser congelada antes do próximo commit do React.
+      if (privateRoot.current) {
+        const focused = document.activeElement
+        if (focused instanceof HTMLElement && privateRoot.current.contains(focused))
+          returnFocus.current = focused
+        privateRoot.current.hidden = true
+        privateRoot.current.inert = true
+      }
       window.dispatchEvent(new CustomEvent(privateAccessCheck, { detail: initial.context }))
       revision++
       setAccess('checking')
@@ -62,6 +79,8 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
       if (!mounted) return
       mounted = false
       hide()
+      returnFocus.current = null
+      clearListNavigation(initial.context)
       setHasVerified(false)
       window.location.replace(
         '/session-ended' + (platform ? '?scope=platform' : suspended ? '?reason=suspended' : ''),
@@ -69,6 +88,8 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
     }
     async function endFromResponse(response: Response) {
       hide()
+      returnFocus.current = null
+      clearListNavigation(initial.context)
       setHasVerified(false)
       const current = revision
       const denial = await response.json().catch(() => null)
@@ -104,7 +125,9 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
           return
         }
         const version = view.data.permissions_revision
-        setRights({ version, permissions: view.data.permissions })
+        verifyListNavigation(initial.context, version)
+        upgradeListLocation(initial.context)
+        setRights({ view: view.data, version, permissions: view.data.permissions })
         setHasVerified(true)
         setAccess('verified')
         events = new EventSource(base + '/me/events?context=' + encodeURIComponent(initial.context))
@@ -168,7 +191,13 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
     }
     const refresh = () => void check()
     const channel = sessionChannel(platform)
-    if (channel) channel.onmessage = refresh
+    if (channel)
+      channel.onmessage = () => {
+        returnFocus.current = null
+        clearListNavigation(initial.context)
+        setHasVerified(false)
+        refresh()
+      }
     refresh()
     window.addEventListener('online', refresh)
     window.addEventListener('offline', hide)
@@ -203,6 +232,8 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
         body: '{}',
       })
       if (!r.ok) throw new Error()
+      clearListNavigation(initial.context)
+      setHasVerified(false)
       notifySessionChange(platform)
       window.location.replace(login)
     } catch {
@@ -211,10 +242,28 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
   }
   const title = platform
     ? 'Administração global'
-    : initial.role === 'admin'
+    : rights.view.role === 'admin'
       ? 'Administração da empresa'
       : 'Minha área'
   const visible = access === 'verified' && !leaving
+  useLayoutEffect(() => {
+    // Só revelar a árvore já reconciliada com a autorização recém-verificada.
+    if (!hasVerified) returnFocus.current = null
+    if (privateRoot.current) {
+      privateRoot.current.hidden = !visible
+      privateRoot.current.inert = !visible
+      if (visible) {
+        const previous = returnFocus.current
+        returnFocus.current = null
+        if (
+          previous &&
+          privateRoot.current.contains(previous) &&
+          document.activeElement === document.body
+        )
+          previous.focus({ preventScroll: true })
+      }
+    }
+  }, [visible, rights, hasVerified])
   return (
     <>
       {access === 'unavailable' && <AccessUnavailable retry={() => setAttempt(attempt + 1)} />}
@@ -224,15 +273,20 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
         </main>
       )}
       {hasVerified && (
-        <div key={rights.version} hidden={!visible} inert={!visible}>
+        <div ref={privateRoot} key={rights.version} hidden={!visible} inert={!visible}>
           {renderContent ? (
-            renderContent(() => void logout(), logoutState === 'failed', rights.permissions)
+            renderContent(
+              () => void logout(),
+              logoutState === 'failed',
+              rights.permissions,
+              rights.view,
+            )
           ) : (
             <AccessLayout
-              label={platform ? 'Plataforma' : (initial.company_name ?? 'Acesso')}
+              label={platform ? 'Plataforma' : (rights.view.company_name ?? 'Acesso')}
               heading={title}
               description={
-                platform ? 'Acesso à plataforma' : (initial.employee_name ?? 'Acesso à empresa')
+                platform ? 'Acesso à plataforma' : (rights.view.employee_name ?? 'Acesso à empresa')
               }
               back={login}
             >

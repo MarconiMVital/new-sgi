@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { TextField, CommandFeedback, focusInvalid } from '@/components/directory/fields'
+import { keepDialogFocus } from '@/components/ui/dialog-focus'
+import { TextField, CommandFeedback, showInvalid } from '@/components/directory/fields'
 import { PlatformError, errorMessage } from '@/components/platform/request'
 import {
   cancelFile,
@@ -72,6 +73,7 @@ function AttachmentDialog({
 }: AttachmentProps & { onClose: () => void }) {
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
   const attempt = useRef<Attempt | undefined>(undefined)
   const active = useRef<AbortController | undefined>(undefined)
   const [file, setFile] = useState<File>()
@@ -84,6 +86,7 @@ function AttachmentDialog({
     const element = dialog.current!
     const previous = document.activeElement
     element.showModal()
+    cancel.current?.focus()
     return () => {
       active.current?.abort()
       const old = attempt.current
@@ -117,11 +120,13 @@ function AttachmentDialog({
       fields.name = 'Informe o nome do documento em até 160 caracteres.'
     const invalid = selectedFileIssue(purpose, file)
     if (invalid) fields.file = invalid
-    setErrors(fields)
     if (!file || Object.keys(fields).length) {
-      focusInvalid(form, fields)
+      showInvalid(form, fields, setErrors)
       return
     }
+    setErrors({})
+    // Os controles de envio e arquivo ficam indisponíveis durante a inspeção.
+    cancel.current?.focus()
     const current: Attempt = attempt.current ?? {
       reserveKey: crypto.randomUUID(),
       completionKey: crypto.randomUUID(),
@@ -179,8 +184,7 @@ function AttachmentDialog({
             const input = form.elements.namedItem('file')
             if (input instanceof HTMLInputElement) input.value = ''
             setFile(undefined)
-            setErrors({ file: message })
-            requestAnimationFrame(() => focusInvalid(form, { file: message }))
+            showInvalid(form, { file: message }, setErrors)
             return
           }
         }
@@ -195,6 +199,7 @@ function AttachmentDialog({
       className="file-dialog"
       ref={dialog}
       aria-labelledby={id + '-title'}
+      onKeyDown={keepDialogFocus}
       onCancel={(e) => {
         e.preventDefault()
         onClose()
@@ -261,7 +266,7 @@ function AttachmentDialog({
             <progress id={id + '-progress'} max={file.size} value={bytes} />
           </div>
         )}
-        <p role="status" className="file-status">
+        <p role="status" aria-atomic="true" className="file-status">
           {stage === 'checking'
             ? 'Verificando inspeção…'
             : stage === 'pending'
@@ -269,14 +274,16 @@ function AttachmentDialog({
               : ''}
         </p>
         <CommandFeedback issue={issue ? { message: issue } : undefined} />
-        <Button type="submit" disabled={busy}>
-          {stage === 'pending'
-            ? 'Verificar inspeção'
-            : issue
-              ? 'Tentar novamente'
-              : 'Salvar documento'}
+        <Button type="submit" busy={busy}>
+          {busy
+            ? 'Processando…'
+            : stage === 'pending'
+              ? 'Verificar inspeção'
+              : issue
+                ? 'Tentar novamente'
+                : 'Salvar documento'}
         </Button>
-        <Button variant="soft" onClick={onClose}>
+        <Button ref={cancel} variant="soft" onClick={onClose}>
           Cancelar
         </Button>
       </form>

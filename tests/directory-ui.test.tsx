@@ -5,12 +5,13 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { DirectoryScreen, DirectoryWorkspace } from '@/components/directory/workspace'
 import { openDirectory, type DirectoryPage } from '@/components/directory/page'
 import Page from '@/app/workspace/[...path]/page'
-import { pageSession } from '@/lib/auth/page'
+import { workspaceSession } from '@/lib/auth/page'
 import type { DirectoryAccess } from '@/lib/directory/contracts'
 import { UnitForm, EmployeeForm } from '@/components/directory/forms'
 import { CommandFeedback } from '@/components/directory/fields'
+import { upgradeListLocation } from '@/components/ui/list-navigation'
 
-vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
+vi.mock('@/lib/auth/page', () => ({ workspaceSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw Error(url)
@@ -107,7 +108,10 @@ afterEach(() => {
 })
 
 test('URLs internas exigem sessão e reconhecem somente os destinos do cadastro', async () => {
-  vi.mocked(pageSession).mockResolvedValue(scope)
+  vi.mocked(workspaceSession).mockResolvedValue({
+    view: { ...scope, role: 'admin' },
+    permissions: { admin: true, lead: false, actions: [] },
+  })
   for (const [path, mode] of [
     [[], 'list'],
     [['units', 'new'], 'new'],
@@ -126,9 +130,9 @@ test('URLs internas exigem sessão e reconhecem somente os destinos do cadastro'
     ['units', uid, 'edit', 'more'],
   ])
     await expect(openDirectory(path)).rejects.toThrow('404')
-  vi.mocked(pageSession).mockResolvedValue(null)
+  vi.mocked(workspaceSession).mockResolvedValue(null)
   await expect(openDirectory([])).rejects.toThrow('/login')
-  vi.mocked(pageSession).mockResolvedValue('unavailable')
+  vi.mocked(workspaceSession).mockResolvedValue('unavailable')
   expect((await openDirectory([])).type.name).toBe('AccessUnavailable')
   expect(
     DirectoryWorkspace({
@@ -184,7 +188,7 @@ test('lista vinculada ao filtro e cursor contempla vazio, falha e retorno ao in�
   show('units')
   expect(await screen.findByRole('link', { name: unit.name })).toHaveAttribute(
     'href',
-    '/workspace/units/' + uid,
+    expect.stringMatching(new RegExp('^/workspace/units/' + uid + '\\?view=')),
   )
   click('Próxima página')
   await screen.findByText('Nenhum registro disponível.')
@@ -224,13 +228,19 @@ test('filial só grava com município escolhido e revisão vigente; criação re
     '/workspace/units',
   )
 })
-test('edição de filial busca município inicial, identifica conflito e preserva o rascunho', async () => {
+test('edição de filial relê o município após conflito e preserva o rascunho', async () => {
   let conflict = true
-  const f = api(admin, (_, req) => {
+  const f = api(admin, (path, req) => {
     if (req.method === 'PATCH' && conflict) {
       conflict = false
       return fail('STALE_REVISION')
     }
+    if (!req.method && !conflict && path === 'units/' + uid)
+      return ok({
+        ...unit,
+        city: { code: '3304557', name: 'Rio de Janeiro', uf: 'RJ' },
+        revision: 4,
+      })
   })
   show('units', 'edit', uid)
   await screen.findByDisplayValue('São Paulo / SP')
@@ -238,14 +248,18 @@ test('edição de filial busca município inicial, identifica conflito e preserv
   await screen.findByText('Altere um campo antes de salvar.')
   input('Nome', 'Nome corrigido')
   click('Salvar unidade')
-  await screen.findByRole('button', { name: 'Reabrir cadastro' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Reabrir cadastro' }))
+  await screen.findByText('Revisão atual 4')
+  expect(button('Salvar unidade')).toBeDisabled()
+  click('Confirmar revisão')
+  expect(screen.getByLabelText('Nome')).toHaveValue('Nome corrigido')
+  expect(screen.getByLabelText('Catálogo de municípios')).toHaveValue('Rio de Janeiro / RJ')
+  expect(f.mock.calls.filter((c) => c[1].method === 'PATCH')).toHaveLength(1)
   click('Salvar unidade')
   await screen.findByRole('heading', { name: 'Unidade salva' })
   const edits = f.mock.calls.filter((c) => c[1].method === 'PATCH')
   expect(JSON.parse(String(edits[0]?.[1].body))).toEqual({ revision: 3, name: 'Nome corrigido' })
-  expect(new Headers(edits[0]?.[1].headers).get('Idempotency-Key')).toBe(
-    new Headers(edits[1]?.[1].headers).get('Idempotency-Key'),
-  )
+  expect(JSON.parse(String(edits[1]?.[1].body))).toEqual({ revision: 4, name: 'Nome corrigido' })
 })
 
 test.each([true, false])(
@@ -314,6 +328,40 @@ test('consulta e edição preservam o setor anterior e não alteram o login', as
   await screen.findByRole('link', { name: person.full_name })
   expect(screen.getByRole('link', { name: 'Cadastrar colaborador' })).toBeInTheDocument()
 })
+
+test.each([
+  ['units', uid, 'Editar filial', 'Nome', 'Salvar unidade', 'Ver unidades'],
+  [
+    'employees',
+    eid,
+    'Editar colaborador',
+    'Nome completo',
+    'Salvar colaborador',
+    'Ver colaboradores',
+  ],
+] as const)(
+  'edição de %s mantém a referência de retorno da lista',
+  async (area, id, editName, label, saveName, backName) => {
+    api()
+    const query = '?view=' + crypto.randomUUID()
+    const root = '/workspace/' + area
+    const detail = root + '/' + id
+    const back = root + query + '#entry-' + id
+    window.history.replaceState(null, '', detail + query)
+    show(area, 'detail', id)
+    const edit = await screen.findByRole('link', { name: editName })
+    expect(edit).toHaveAttribute('href', detail + '/edit' + query)
+    cleanup()
+    window.history.replaceState(null, '', edit.getAttribute('href')!)
+    show(area, 'edit', id)
+    const name = await screen.findByLabelText(label)
+    if (area === 'employees')
+      expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveAttribute('href', back)
+    fireEvent.change(name, { target: { value: 'Nome de teste' } })
+    click(saveName)
+    expect(await screen.findByRole('link', { name: backName })).toHaveAttribute('href', back)
+  },
+)
 
 test('só filial apresenta edição; dados legados não inventam município', async () => {
   api()
@@ -394,19 +442,25 @@ test('RH apenas com escrita corrige os dados que acabou de salvar usando a revis
 test('o retorno do detalhe conserva busca, página e posição no resultado', async () => {
   api()
   window.history.replaceState(null, '', '/workspace/units/' + uid + '?q=Unidade&cursor=segunda')
+  upgradeListLocation(scope.context)
   show('units', 'detail', uid)
   const back = await screen.findByRole('link', { name: 'Ver unidades' })
-  const path = '/workspace/units?q=Unidade&cursor=segunda#entry-' + uid
+  expect(location.search).toMatch(/^\?view=[a-f0-9-]+$/)
+  const path = '/workspace/units' + location.search + '#entry-' + uid
   expect(back).toHaveAttribute('href', path)
   cleanup()
   window.history.replaceState(null, '', path)
   show('units')
   const row = await screen.findByRole('link', { name: unit.name })
   expect(row).toHaveFocus()
-  expect(row).toHaveAttribute('href', '/workspace/units/' + uid + '?q=Unidade&cursor=segunda')
+  expect(row).toHaveAttribute(
+    'href',
+    expect.stringMatching(new RegExp('^/workspace/units/' + uid + '\\?view=')),
+  )
+  expect(row.getAttribute('href')).not.toContain('Unidade')
 })
 
-test('a recusa de setor desativado durante a edição foca o seletor e conserva o nome', async () => {
+test('uma referência de setor inválida com 422 foca o seletor e conserva o nome', async () => {
   api(rh, (_path, req) =>
     req.method === 'PATCH'
       ? Response.json(
@@ -428,6 +482,112 @@ test('a recusa de setor desativado durante a edição foca o seletor e conserva 
   expect(screen.getByLabelText('Setor')).toHaveFocus()
   expect(screen.getByDisplayValue('Nome preservado')).toBeInTheDocument()
 })
+
+test('unidade indisponível com 422 relê as opções e aceita a substituição no rascunho', async () => {
+  let rejected = false
+  const mock = api(admin, (path, req) => {
+    if (path.startsWith('selectors/units') && rejected)
+      return ok([{ id: eid, name: 'Filial vigente' }])
+    if (req.method === 'POST' && !rejected) {
+      rejected = true
+      return Response.json(
+        {
+          error: {
+            code: 'VALIDATION_FAILED',
+            fields: [{ path: 'unit_id', code: 'invalid_value' }],
+          },
+        },
+        { status: 422 },
+      )
+    }
+  })
+  show('employees', 'new')
+  await screen.findByRole('option', { name: finance.name })
+  input('Nome completo', 'Pessoa de teste')
+  input('Unidade', uid)
+  input('Setor', did)
+  input('E-mail corporativo', 'unidade@sgi.example')
+  click('Salvar colaborador')
+  await screen.findByRole('option', { name: 'Filial vigente' })
+  expect(screen.getByLabelText('Unidade')).toHaveFocus()
+  expect(screen.getByLabelText('Setor')).toHaveValue(did)
+  expect(button('Salvar colaborador')).toBeDisabled()
+  input('Unidade', eid)
+  click('Salvar colaborador')
+  await screen.findByRole('heading', { name: 'Colaborador cadastrado' })
+  expect(JSON.parse(String(mock.mock.calls.at(-1)?.[1].body))).toMatchObject({
+    unit_id: eid,
+    department_id: did,
+    full_name: 'Pessoa de teste',
+  })
+})
+
+test.each(['new', 'edit'] as const)(
+  'setor desativado durante %s permite corrigir apenas o seletor e salvar após 409',
+  async (mode) => {
+    const obsolete = { id: eid, name: 'Setor anterior', is_finance: false }
+    const replacement = { id: uid, name: 'Setor vigente', is_finance: false }
+    let rejected = false
+    const mock = api(rh, (path, req) => {
+      if (path.startsWith('selectors/departments'))
+        return ok([finance, rejected ? replacement : obsolete])
+      if (req.method && !rejected) {
+        rejected = true
+        return Response.json(
+          {
+            error: {
+              code: 'STATE_CONFLICT',
+              fields: [{ path: 'department_id', code: 'invalid_value' }],
+            },
+          },
+          { status: 409 },
+        )
+      }
+    })
+    show('employees', mode, mode === 'edit' ? eid : undefined)
+    await screen.findByRole('option', { name: obsolete.name })
+    input('Nome completo', 'Nome preservado')
+    input('Unidade', uid)
+    input('Setor', obsolete.id)
+    click('Salvar cadastro')
+    const sector = await screen.findByRole('combobox', {
+      name: 'Setor',
+      description: 'Selecione um setor ativo da empresa.',
+    })
+    expect(sector).toHaveFocus()
+    expect(sector).toHaveValue('')
+    expect(screen.getByLabelText('Nome completo')).toHaveValue('Nome preservado')
+    expect(screen.getByLabelText('Unidade')).toHaveValue(uid)
+    expect(screen.queryByRole('button', { name: 'Reabrir cadastro' })).toBeNull()
+    expect(screen.queryByText(/solicite a revisão a alguém/)).toBeNull()
+    expect(button('Salvar cadastro')).toBeDisabled()
+    fireEvent.submit(sector.closest('form')!)
+    await screen.findByRole('option', { name: replacement.name })
+    expect(screen.queryByRole('option', { name: obsolete.name })).toBeNull()
+    input('Setor', replacement.id)
+    expect(sector).toHaveAttribute('aria-invalid', 'false')
+    expect(mock.mock.calls.filter(([, req]) => req.method)).toHaveLength(1)
+    click('Salvar cadastro')
+    await screen.findByRole('heading', {
+      name: mode === 'edit' ? 'Cadastro atualizado' : 'Colaborador cadastrado',
+    })
+    const commands = mock.mock.calls.filter(([, req]) => req.method).map(([, req]) => req)
+    expect(commands).toHaveLength(2)
+    expect(commands[1]?.method).toBe(mode === 'edit' ? 'PATCH' : 'POST')
+    expect(JSON.parse(String(commands[1]?.body))).toMatchObject({
+      full_name: 'Nome preservado',
+      department_id: replacement.id,
+      ...(mode === 'edit' ? { revision: person.revision } : { unit_id: uid }),
+    })
+    expect(new Headers(commands[0]?.headers).get('Idempotency-Key')).not.toBe(
+      new Headers(commands[1]?.headers).get('Idempotency-Key'),
+    )
+    const detailReads = mock.mock.calls.filter(
+      ([url, req]) => !req.method && url.includes('/employees/'),
+    )
+    expect(detailReads).toHaveLength(mode === 'edit' ? 1 : 0)
+  },
+)
 
 test('setor protegido mantém ação desabilitada com o motivo e somente Admin pode desativar um setor comum', async () => {
   Object.defineProperties(HTMLDialogElement.prototype, {
@@ -463,6 +623,7 @@ test('setor protegido mantém ação desabilitada com o motivo e somente Admin p
     }
   })
   window.history.replaceState(null, '', '/workspace/departments?q=Setor&cursor=segunda')
+  upgradeListLocation(scope.context)
   show('departments')
   const protectedRow = await screen.findByRole('row', { name: /Financeiro/ })
   const protectedAction = within(protectedRow).getByRole('button', { name: 'Desativar' })
@@ -484,10 +645,14 @@ test('setor protegido mantém ação desabilitada com o motivo e somente Admin p
   fireEvent.click(trigger)
   click('Desativar setor')
   await screen.findByRole('button', { name: 'Reabrir cadastro' })
+  expect(button('Desativar setor')).toBeDisabled()
+  click('Reabrir cadastro')
+  const refreshed = await screen.findByRole('row', { name: /Projetos/ })
+  fireEvent.click(within(refreshed).getByRole('button', { name: 'Desativar' }))
   click('Desativar setor')
-  expect(await screen.findByText('Setor desativado.')).toHaveFocus()
+  expect(await screen.findByText('Setor desativado.')).not.toHaveFocus()
   expect(screen.getByLabelText('Buscar por nome')).toHaveValue('Setor')
-  expect(window.location.search).toBe('?q=Setor&cursor=segunda')
+  expect(window.location.search).toMatch(/^\?view=[a-f0-9-]+$/)
   const row = await screen.findByRole('row', { name: /Projetos/ })
   expect(row).toHaveTextContent('Inativo')
   const writes = mock.mock.calls.filter(([, request]) => request.method === 'POST')
@@ -540,9 +705,12 @@ test('busca global de referências conserva seleção e percorre resultados com 
   await screen.findByRole('option', { name: other.name })
   expect(screen.getByLabelText('Unidade')).toHaveValue(uid)
   fireEvent.keyDown(search, { key: 'ArrowDown' })
-  expect(screen.getByLabelText('Unidade')).toHaveFocus()
-  input('Unidade', other.id)
-  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(search).toHaveFocus()
+  expect(screen.getByRole('option', { name: other.name })).toHaveAttribute('aria-selected', 'true')
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(screen.getByLabelText('Unidade')).toHaveValue(other.id)
+  click('Buscar unidade')
+  fireEvent.keyDown(screen.getByLabelText('Buscar unidade por nome'), { key: 'Escape' })
   expect(button('Buscar unidade')).toHaveFocus()
   expect(screen.getByLabelText('Unidade')).toHaveValue(other.id)
   expect(f.mock.calls.some(([path]) => path.includes('q=Nor'))).toBe(true)
@@ -563,7 +731,7 @@ test.each([true, false])('transferência explicita o efeito da titularidade (%s)
     expect(screen.getByText(/encerrará a designação/)).toBeVisible()
     expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveAttribute(
       'href',
-      '/workspace/employees',
+      '/workspace/employees#entry-' + eid,
     )
     input('Unidade', uid)
     expect(screen.queryByText(/encerrará a designação/)).toBeNull()
@@ -600,16 +768,67 @@ test('trocar de setor revalida e-mail sem apagar os erros de outros campos', asy
 
 test('requer nova leitura quando a designação muda durante a transferência', async () => {
   const location = { id: did, name: 'Outra unidade' }
+  let writes = 0
   const apiMock = api(admin, (path, req) => {
     if (path.startsWith('selectors/units')) return ok([{ id: uid, name: unit.name }, location])
-    if (req.method === 'PATCH') return fail('LEAD_CONFLICT')
+    if (req.method === 'PATCH')
+      return ++writes === 1
+        ? fail('LEAD_CONFLICT')
+        : ok({ id: eid, revision: 4, lead_vacated: true })
+    if (writes && path === 'employees/' + eid + '?view=employment')
+      return ok({
+        ...person,
+        revision: 3,
+        department_active: true,
+        lead_impact: true,
+        corporate_email: 'atual@sgi.example',
+      })
   })
   show('employees', 'edit', eid)
   await screen.findByRole('option', { name: location.name })
+  input('Nome completo', 'Nome editado')
   input('Unidade', did)
   click('Salvar colaborador')
   expect(await screen.findByRole('button', { name: 'Reabrir cadastro' })).toBeVisible()
   expect(button('Salvar colaborador')).toBeDisabled()
   expect(screen.queryByText('A função de Gestor Geral ficou sem titular.')).toBeNull()
   expect(apiMock.mock.calls.filter(([, req]) => req.method === 'PATCH')).toHaveLength(1)
+  click('Reabrir cadastro')
+  expect(await screen.findByText('Titular')).toBeVisible()
+  click('Confirmar revisão')
+  expect(writes).toBe(1)
+  expect(screen.getByLabelText('Nome completo')).toHaveValue('Nome editado')
+  expect(screen.getByLabelText('E-mail corporativo')).toHaveValue('atual@sgi.example')
+  click('Confirmar transferência')
+  await screen.findByRole('heading', { name: 'Cadastro atualizado' })
+  const edits = apiMock.mock.calls.filter(([, req]) => req.method === 'PATCH')
+  expect(JSON.parse(String(edits[1]?.[1].body))).toEqual({
+    revision: 3,
+    full_name: 'Nome editado',
+    expected_lead: true,
+    unit_id: did,
+  })
+})
+
+test('escrita sem leitura conserva correção de colaborador e bloqueia revisão fora do escopo', async () => {
+  const f = api({ ...member, employee_write: true }, (_, req) =>
+    req.method === 'PATCH' ? fail('STALE_REVISION') : undefined,
+  )
+  show('employees', 'new')
+  await screen.findByRole('option', { name: finance.name })
+  input('Nome completo', 'Ana Lima')
+  input('Unidade', uid)
+  input('Setor', did)
+  input('E-mail corporativo', 'ana@sgi.example')
+  click('Salvar cadastro')
+  fireEvent.click(await screen.findByRole('button', { name: 'Corrigir cadastro' }))
+  input('Nome completo', 'Ana Silva')
+  click('Salvar cadastro')
+  expect(await screen.findByText(/solicite a revisão a alguém/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Reabrir cadastro' })).toBeNull()
+  expect(button('Salvar cadastro')).toBeDisabled()
+  expect(screen.getByLabelText('Nome completo')).toHaveValue('Ana Silva')
+  fireEvent.submit(screen.getByLabelText('Nome completo').closest('form')!)
+  expect(f.mock.calls.filter(([, req]) => req.method === 'PATCH')).toHaveLength(1)
+  expect(f.mock.calls.some(([url, req]) => !req.method && url.includes('/employees/'))).toBe(false)
 })

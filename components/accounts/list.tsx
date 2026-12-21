@@ -1,6 +1,9 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
+import { listReturnHref, useListFocus, useListNavigation } from '@/components/ui/list-navigation'
+import { SuccessNotice } from '@/components/ui/feedback'
+import { ConfirmDialog } from '@/components/permissions/common'
 import { Button } from '@/components/ui/button'
 import { Loading, useRead, usePlatformCommand } from '@/components/platform/data'
 import { TaskLink } from '@/components/platform/form'
@@ -17,19 +20,31 @@ const rowsSchema = account.array()
 const root = '/workspace/accounts'
 
 export function AccountList({ context }: { context: string }) {
-  const [filters, setFilters] = useState('')
-  const [cursor, setCursor] = useState('')
-  const params = new URLSearchParams(filters)
-  if (cursor) params.set('cursor', cursor)
+  const { params, update, detailQuery, remember, position } = useListNavigation(context, root, [
+    'q',
+    'unit_id',
+    'group_id',
+    'cursor',
+  ])
+  const cursor = params.get('cursor')
+  const filters = params.has('q') || params.has('unit_id') || params.has('group_id')
+  function setCursor(value: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set('cursor', value)
+    else next.delete('cursor')
+    update(next)
+  }
   const rows = useRead(context, 'accounts' + (params.size ? '?' + params : ''), rowsSchema, true)
+  useListFocus(!!rows.data, position)
   const options = useRead(context, 'accounts/options', accountOptions, true)
   return (
     <>
       <section className="platform-card">
         <h2>Contas</h2>
-        <details className="accounts-filters">
+        <details className="accounts-filters" open={filters || undefined}>
           <summary>Filtrar contas</summary>
           <form
+            key={[params.get('q'), params.get('unit_id'), params.get('group_id')].join('/')}
             className="directory-filter"
             onSubmit={(e) => {
               e.preventDefault()
@@ -37,14 +52,17 @@ export function AccountList({ context }: { context: string }) {
               for (const [key, v] of new FormData(e.currentTarget)) {
                 if (typeof v === 'string' && v.trim()) query.set(key, v.trim())
               }
-              setCursor('')
-              setFilters(query.toString())
+              update(query)
             }}
           >
-            <TextField name="q" label="Nome" type="search" />
+            <TextField name="q" label="Nome" type="search" initial={params.get('q')} />
             <label className="auth-field">
               Unidade
-              <select name="unit_id">
+              <select
+                name="unit_id"
+                key={String(!!options.data) + String(params.get('unit_id'))}
+                defaultValue={params.get('unit_id') ?? ''}
+              >
                 <option value="">Todas</option>
                 {options.data?.units.map((u) => (
                   <option value={u.id} key={u.id}>
@@ -55,7 +73,11 @@ export function AccountList({ context }: { context: string }) {
             </label>
             <label className="auth-field">
               Grupo
-              <select name="group_id">
+              <select
+                name="group_id"
+                key={String(!!options.data) + String(params.get('group_id'))}
+                defaultValue={params.get('group_id') ?? ''}
+              >
                 <option value="">Todos</option>
                 {options.data?.groups.map((g) => (
                   <option value={g.id} key={g.id}>
@@ -72,8 +94,7 @@ export function AccountList({ context }: { context: string }) {
                 variant="ghost"
                 type="reset"
                 onClick={() => {
-                  setFilters('')
-                  setCursor('')
+                  update(new URLSearchParams())
                 }}
               >
                 Limpar filtros
@@ -101,7 +122,13 @@ export function AccountList({ context }: { context: string }) {
               {rows.data.map((item) => (
                 <tr key={item.id}>
                   <th scope="row">
-                    <Link href={root + '/' + item.id}>{item.full_name}</Link>
+                    <Link
+                      id={'entry-' + item.id}
+                      href={root + '/' + item.id + detailQuery}
+                      onNavigate={() => remember(item.id)}
+                    >
+                      {item.full_name}
+                    </Link>
                     {item.missing_report_read && (
                       <div className="platform-badge warning">
                         Financeiro sem consulta a relatórios
@@ -168,7 +195,7 @@ export function AccountDetail({
   reload: () => void
 }) {
   const command = usePlatformCommand(context, updateResult, true)
-  const [confirming, setConfirming] = useState(false)
+  const [review, setReview] = useState<ManagedAccount | null>(null)
   const [saved, setSaved] = useState('')
   const active = item.login_enabled
   const change = item.identity_change
@@ -213,85 +240,94 @@ export function AccountDetail({
           )}
         </div>
       )}
-      {saved && <p role="status">{saved}</p>}
-      <CommandFeedback issue={command.issue} />
-      {command.issue?.code === 'LEAD_CONFLICT' && (
+      {saved && <SuccessNotice key={saved}>{saved}</SuccessNotice>}
+      {!review && <CommandFeedback issue={command.issue} />}
+      {review && (
+        <ConfirmDialog
+          title={
+            review.login_enabled
+              ? 'Desativar o acesso desta conta?'
+              : 'Reativar o acesso desta conta?'
+          }
+          label={'Confirmar ' + (review.login_enabled ? 'desativação' : 'reativação')}
+          busy={command.busy}
+          blocked={
+            review.revision !== item.revision ||
+            (!!command.issue?.code &&
+              ['STALE_REVISION', 'LEAD_CONFLICT'].includes(command.issue.code))
+          }
+          onCancel={() => {
+            command.reset()
+            setReview(null)
+          }}
+          issue={
+            <CommandFeedback
+              issue={
+                command.issue ??
+                (review.revision !== item.revision
+                  ? {
+                      code: 'STALE_REVISION',
+                      message: 'O cadastro mudou. Revise os dados antes de confirmar.',
+                    }
+                  : undefined)
+              }
+              onReopen={() => {
+                setReview(null)
+                command.reset()
+                reload()
+              }}
+            />
+          }
+          onConfirm={async () => {
+            const r = await command.send(
+              'accounts/' + review.id,
+              {
+                revision: review.revision,
+                login_enabled: !review.login_enabled,
+                expected_lead: review.lead_impact,
+              },
+              'PATCH',
+            )
+            if (r) {
+              setReview(null)
+              setSaved(
+                r.lead_vacated
+                  ? 'Acesso desativado. A função de Gestor Geral ficou sem titular.'
+                  : 'Situação da conta atualizada.',
+              )
+              reload()
+            }
+          }}
+        >
+          <strong>{review.full_name}</strong>.{' '}
+          {review.login_enabled
+            ? 'As sessões desta conta na empresa serão encerradas.'
+            : 'Um novo login será necessário. Vínculos pendentes ainda exigem primeiro acesso.'}
+          {review.login_enabled &&
+            review.lead_impact &&
+            ' A função de Gestor Geral ficará sem titular nesta empresa.'}
+        </ConfirmDialog>
+      )}
+      <div className="platform-actions">
+        {item.state === 'active' && !open && (
+          <Button asChild>
+            <Link href={root + '/' + item.id + '/change-email'}>Alterar e-mail de acesso</Link>
+          </Button>
+        )}
         <Button
           variant="outline"
           onClick={() => {
-            setConfirming(false)
+            setSaved('')
             command.reset()
-            reload()
+            setReview(item)
           }}
         >
-          Atualizar titularidade
+          {active ? 'Desativar acesso' : 'Reativar acesso'}
         </Button>
-      )}
-      {confirming ? (
-        <div className="platform-notice warning">
-          <strong>
-            {active ? 'Desativar o acesso desta conta?' : 'Reativar o acesso desta conta?'}
-          </strong>
-          <p>
-            {active
-              ? 'As sessões desta conta na empresa serão encerradas.'
-              : 'Um novo login será necessário. Vínculos pendentes ainda exigem primeiro acesso.'}
-          </p>
-          {active && item.lead_impact && (
-            <p>A função de Gestor Geral ficará sem titular nesta empresa.</p>
-          )}
-          <div className="platform-actions">
-            <Button variant="outline" disabled={command.busy} onClick={() => setConfirming(false)}>
-              Cancelar
-            </Button>
-            <Button
-              disabled={command.busy || command.issue?.code === 'LEAD_CONFLICT'}
-              onClick={async () => {
-                const r = await command.send(
-                  'accounts/' + item.id,
-                  {
-                    revision: item.revision,
-                    login_enabled: !active,
-                    expected_lead: item.lead_impact,
-                  },
-                  'PATCH',
-                )
-                if (r) {
-                  setConfirming(false)
-                  setSaved(
-                    r.lead_vacated
-                      ? 'Acesso desativado. A função de Gestor Geral ficou sem titular.'
-                      : 'Situação da conta atualizada.',
-                  )
-                  reload()
-                }
-              }}
-            >
-              Confirmar {active ? 'desativação' : 'reativação'}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="platform-actions">
-          {item.state === 'active' && !open && (
-            <Button asChild>
-              <Link href={root + '/' + item.id + '/change-email'}>Alterar e-mail de acesso</Link>
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            onClick={() => {
-              setSaved('')
-              setConfirming(true)
-            }}
-          >
-            {active ? 'Desativar acesso' : 'Reativar acesso'}
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href={root}>Ver usuários</Link>
-          </Button>
-        </div>
-      )}
+        <Button variant="outline" asChild>
+          <Link href={listReturnHref(root, item.id)}>Ver usuários</Link>
+        </Button>
+      </div>
     </section>
   )
 }

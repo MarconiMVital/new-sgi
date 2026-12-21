@@ -357,6 +357,7 @@ export function Administrators({
         <ConfirmDialog
           title={'Remover ' + removal.full_name + ' da administração?'}
           label="Confirmar remoção"
+          blocked={cmd.issue?.code === 'STALE_REVISION' || cmd.issue?.code === 'LEAD_CONFLICT'}
           busy={cmd.busy}
           onConfirm={() => assign(removal, false)}
           onCancel={() => {

@@ -12,13 +12,38 @@
 .account-desktop-trail > span {
   margin-inline: 8px;
 }
-.auth-field input.account-code {
+.account-code-field {
+  position: relative;
+}
+.auth-field input.account-code,
+.account-code-field > span {
   height: 56px;
   text-align: center;
   font-family: 'IBM Plex Mono', monospace;
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 0.12em;
+}
+.account-code-field > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  pointer-events: none;
+}
+.auth-field input.account-code:not(:focus) {
+  color: transparent;
+}
+.account-code-field:focus-within > span {
+  visibility: hidden;
+}
+@media (forced-colors: active) {
+  .account-code-field > span {
+    display: none;
+  }
+  .auth-field input.account-code:not(:focus) {
+    color: FieldText;
+  }
 }
 .account-text-action {
   min-height: 44px;
