@@ -20,7 +20,7 @@ node --env-file=.env.sgi-dev.local --env-file=.env.sgi-dev.runtime.local \
 scripts/catalogs-dev-check.ts --dev --preflight
 ```
 
-Após a aplicação e conferência das migrations aprovadas, repita o último comando sem `--preflight` para executar o smoke autenticado. Quando o roteiro informar que aguarda o código, o titular fornece pelo mecanismo privado `.env.sgi-dev.catalogs-otp.json`, com modo `0600`, uma propriedade `code` contendo os seis dígitos recebidos. O roteiro aceita apenas um arquivo atualizado depois do início dessa tentativa. Retire esse arquivo temporário ao terminar. Mantenha credenciais e mensagens fora dos artefatos de revisão.
+Após a aplicação e conferência das migrations aprovadas, repita o último comando sem `--preflight` para executar o smoke autenticado. Quando o roteiro informar que aguarda o código, o titular fornece pelo mecanismo privado `.env.sgi-dev.catalogs-otp.json`, com modo `0600`, uma propriedade `code` contendo os seis dígitos recebidos. O roteiro aceita apenas um arquivo atualizado depois do início dessa tentativa. O roteiro consome e remove o arquivo temporário após ler o código da tentativa. Mantenha credenciais e mensagens fora dos artefatos de revisão.
 
 ## Preview da develop
 

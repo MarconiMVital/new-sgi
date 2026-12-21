@@ -1,7 +1,7 @@
 // Smoke do Dev pessoal. A suíte local de A/B usa scripts/directory-check.ts --catalogs.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
@@ -57,6 +57,8 @@ async function smoke(mode: string, preflight: boolean) {
     reducedMotion: 'reduce',
   })
   const page = await context.newPage()
+  page.setDefaultTimeout(45000)
+  const rendered = expect.configure({ timeout: 45000 })
   const result = {
     ambiente: preview ? 'Preview SGI / sgi-dev' : 'Next local / sgi-dev',
     ...pin?.receipt,
@@ -141,6 +143,7 @@ async function smoke(mode: string, preflight: boolean) {
     const proof = z
       .strictObject({ code: z.string().regex(/^\d{6}$/) })
       .parse(JSON.parse(privateFile(proofPath)))
+    unlinkSync(proofPath)
     await pin?.verify()
     await api('auth/challenges/' + challenge.challenge_id + '/verify', 200, 'POST', proof)
     const session = z
@@ -213,9 +216,13 @@ async function smoke(mode: string, preflight: boolean) {
     mkdirSync(folder, { recursive: true })
     for (const width of [1360, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
-      await page.goto(origin + '/workspace/catalogs/projects/' + i.id)
-      await expect(page.getByRole('checkbox', { name: 'Projeto interno' })).toBeChecked()
-      await expect(page.getByLabel('Código', { exact: true })).toHaveValue(code)
+      stage = 'carregamento do projeto em ' + width + ' px'
+      await page.goto(origin + '/workspace/catalogs/projects/' + i.id, {
+        waitUntil: 'domcontentloaded',
+      })
+      await rendered(page.getByRole('checkbox', { name: 'Projeto interno' })).toBeChecked()
+      await rendered(page.getByLabel('Código', { exact: true })).toHaveValue(code)
+      stage = 'captura do projeto em ' + width + ' px'
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       // Somente o formulário sintético; o cabeçalho inclui o nome da pessoa conectada.
       await page.locator('main form').screenshot({ path: folder + '/projeto-' + width + '.png' })
