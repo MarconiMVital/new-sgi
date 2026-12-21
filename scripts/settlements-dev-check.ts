@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { z } from 'zod'
+import { workspaceNotification } from '../lib/fleet/notifications.ts'
 import type { verifyAllowances } from './allowances-dev-check.ts'
 
 interface Journey extends Omit<Parameters<typeof verifyAllowances>[0], 'screen'> {
@@ -269,6 +270,29 @@ export async function verifySettlements(input: Journey) {
     [prior.authorized_cents, prior.used_cents, prior.returned_cents],
     ['15000', '12000', '3000'],
   )
+  const decisions = async () => {
+    const feed = z
+      .object({ data: z.array(workspaceNotification) })
+      .parse(await send(requester, 'notifications?view=workspace-v2&limit=100', 200))
+    return feed.data.filter(
+      (notice) => notice.source === 'allowance' && notice.request_id === requestId,
+    )
+  }
+  await expect
+    .poll(async () => (await decisions()).length, { timeout: 180000, intervals: [3000] })
+    .toBe(2)
+  const notices = await decisions()
+  assert.ok(notices.every((n) => n.source === 'allowance' && n.decision === 'approve'))
+  const noticeId = notices[0]!.id
+  await send(
+    requester,
+    'notifications/' + noticeId + '/read?view=workspace-v2',
+    200,
+    'PUT',
+    {},
+    randomUUID(),
+  )
+  assert.ok((await decisions()).find((n) => n.id === noticeId)?.read_at)
   return {
     request_id: requestId,
     allowance_ids: [first.id, second.id],
@@ -279,6 +303,7 @@ export async function verifySettlements(input: Journey) {
     termino: transport.final_date,
     estado_transporte: transport.status,
     revisoes_segunda_verba: prior.history.length,
+    avisos_internos_de_decisao: notices.length,
   }
 }
 

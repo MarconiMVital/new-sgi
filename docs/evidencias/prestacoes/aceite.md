@@ -34,4 +34,4 @@ O catálogo hospedado confirmou RLS nas tabelas de decisões, complementos, pres
 
 A segunda empresa controlada do Dev não tinha verbas elegíveis. O roteiro hospedado exige 403 da conta dessa empresa sem concessão. A suíte SQL local testa a tentativa por ID entre duas empresas com a permissão concedida e exige `NOT_FOUND`.
 
-O [PR de integração em `develop`](https://github.com/MarconiMVital/new-sgi/pull/18) reúne os resultados do ensaio autenticado da candidata e da repetição na Preview, identificados pelo ambiente e pelo SHA.
+Registrar no [PR de integração em `develop`](https://github.com/MarconiMVital/new-sgi/pull/18) o resultado do ensaio autenticado da candidata e, após o merge, a repetição na Preview. Identificar o ambiente e o SHA de cada execução. Conferir no feed do solicitante dois avisos de aprovação financeira e a leitura de um deles. Correlacionar separadamente os aceites da Brevo com a chegada à caixa controlada.
