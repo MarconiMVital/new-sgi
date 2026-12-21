@@ -137,7 +137,7 @@ function privateFixture(path: string) {
 const envelope = <T>(value: unknown, schema: z.ZodType<T>) =>
   z.object({ data: schema }).parse(value).data as T
 
-async function smoke(mode: string, preflight: boolean) {
+async function smoke(mode: string, preflight: boolean, managerHasReadGrant: boolean) {
   const origin = catalogSmokeOrigin(mode, process.env)
   const preview = mode === '--preview'
   const pin = preview ? await pinAccountPreview(process.env) : null
@@ -371,13 +371,19 @@ async function smoke(mode: string, preflight: boolean) {
     assert.deepEqual(await command(requester, 'requests', form, key), trip)
     const path = 'requests/' + trip.id
     await protectedApi(other.ctx, path, [403, 404])
-    const local = await read(manager, trip.id)
-    assert.equal(local.can_review, false)
+    if (managerHasReadGrant) {
+      const local = await read(manager, trip.id)
+      assert.equal(local.can_review, false)
+    } else {
+      await protectedApi(manager.ctx, path, 403)
+    }
+    const fresh = await read(lead, trip.id)
+    assert.ok(fresh.can_review)
     // O primeiro vínculo do projeto pode avançar a revisão cadastral.
-    const bound = local.projects.find((p) => p.id === office.id)
+    const bound = fresh.projects.find((p) => p.id === office.id)
     assert.ok(bound)
     form.project_revisions[office.id] = bound.revision
-    assert.ok(local.participants.some((p) => p.employee_id === passengerId))
+    assert.ok(fresh.participants.some((p) => p.employee_id === passengerId))
     await protectedApi(
       manager.ctx,
       path + '/decisions',
@@ -386,10 +392,11 @@ async function smoke(mode: string, preflight: boolean) {
       { revision: trip.revision, decision: 'reject', reason: 'Negativa de permissão' },
       randomUUID(),
     )
-    const fresh = await read(lead, trip.id)
-    assert.ok(fresh.can_review)
     stages.push(
-      'Envio com beneficiário elegível, replay, consulta de outra filial, decisão local recusada e isolamento entre empresas.',
+      'Envio com beneficiário elegível, replay, decisão local recusada e isolamento entre empresas.',
+      managerHasReadGrant
+        ? 'Gerente com leitura empresarial consultou pedido de outra filial.'
+        : 'Gerente sem concessão de leitura de pedidos recebeu 403.',
     )
     stage = 'fila e detalhe em desktop e celular'
     // O período específico também torna a amostra navegável quando a empresa acumula muitos pedidos.
@@ -563,5 +570,9 @@ async function smoke(mode: string, preflight: boolean) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  await smoke(process.argv[2] ?? '', process.argv.includes('--preflight'))
+  await smoke(
+    process.argv[2] ?? '',
+    process.argv.includes('--preflight'),
+    !process.argv.includes('--manager-without-request-grant'),
+  )
 }
