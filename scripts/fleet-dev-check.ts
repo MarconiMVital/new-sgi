@@ -431,8 +431,30 @@ try {
         'Leitura como dois gerentes de filial e avisos ao titular dependem da fixture complementar.',
       )
     if (lead) {
+      stage = 'edição de outra unidade pela filial'
+      assert.ok(destination && destination !== writer.session.unit_id)
+      const model = 'Revisado pela filial de origem'
+      const amended = mutation.parse(
+        (
+          await api(
+            writer.ctx,
+            vehiclePath,
+            200,
+            'PATCH',
+            { revision: editable.revision, model },
+            randomUUID(),
+          )
+        ).data,
+      ).data
+      const saved = z
+        .object({ data: z.object({ model: z.string(), unit_id: z.uuid(), revision: z.int() }) })
+        .parse((await api(reader, vehiclePath, 200)).data).data
+      assert.equal(saved.unit_id, destination)
+      assert.equal(saved.model, model)
+      assert.equal(saved.revision, amended.revision)
+      stageResults.push('A conta de B editou o veículo após sua transferência para A.')
       stage = 'avisos para o titular'
-      const expected = documents && canRead ? 4 : 2
+      const expected = documents && canRead ? 5 : 3
       const deadline = Date.now() + 240_000
       let matched: z.infer<typeof notice>[] = []
       while (true) {
