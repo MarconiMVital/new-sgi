@@ -13,6 +13,8 @@ export function workspaceAccess(permissions: SessionPermissions) {
   const review = permissions.lead && requestGrant('request.review', 'lead')
   return {
     allowance_decide: granted('allowance.decide'),
+    settlement_read: granted('settlement.read'),
+    settlement_write: granted('settlement.write'),
     request_read: readRequests,
     request_org: granted('request.read'),
     request_create: requestGrant('request.create', 'self') || direct,
@@ -37,6 +39,9 @@ export function canOpenWorkspace(path: string[], access: ReturnType<typeof works
     case undefined:
       return true
     case 'finance':
+      return access.allowance_decide || access.settlement_read || access.settlement_write
+    case 'settlements':
+      return target === 'new' ? access.settlement_write : access.settlement_read
     case 'allowances':
       return access.allowance_decide
     case 'vehicles':
@@ -69,6 +74,8 @@ export function directoryLinks(
       Pick<
         ReturnType<typeof workspaceAccess>,
         | 'allowance_decide'
+        | 'settlement_read'
+        | 'settlement_write'
         | 'fleet_read'
         | 'fleet_write'
         | 'lead'
@@ -142,11 +149,24 @@ export function directoryLinks(
       label: 'Transporte e uso',
       icon: '/auth/layers.svg',
     })
+  if (a.allowance_decide || a.settlement_read || a.settlement_write)
+    result.push({
+      path: '/workspace/finance',
+      label: 'Painel financeiro',
+      icon: '/directory/overview.svg',
+    })
   if (a.allowance_decide)
-    result.push(
-      { path: '/workspace/finance', label: 'Painel financeiro', icon: '/directory/overview.svg' },
-      { path: '/workspace/allowances', label: 'Verbas individuais', icon: '/auth/layers.svg' },
-    )
+    result.push({
+      path: '/workspace/allowances',
+      label: 'Verbas individuais',
+      icon: '/auth/layers.svg',
+    })
+  if (a.settlement_read || a.settlement_write)
+    result.push({
+      path: a.settlement_read ? '/workspace/settlements' : '/workspace/settlements/new',
+      label: a.settlement_read ? 'Prestações de contas' : 'Registrar prestação',
+      icon: '/auth/layers.svg',
+    })
   if (a.notifications || a.lead)
     result.push({
       path: '/workspace/notifications',

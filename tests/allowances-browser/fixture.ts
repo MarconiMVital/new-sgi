@@ -30,6 +30,7 @@ export const item: AllowanceItem = {
 export const counts: AllowanceCounts = {
   awaiting_finance: 1,
   pending_settlement: 0,
+  recorded_settlement: 0,
   rejected: 0,
   none: 0,
 }

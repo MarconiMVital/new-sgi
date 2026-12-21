@@ -257,7 +257,7 @@ export function AllowanceDecision({
             <h2>{supplement ? 'Após a decisão' : 'Comunicação'}</h2>
             <p>
               {supplement
-                ? 'O uso ainda precisa ser registrado pelo Financeiro.'
+                ? 'O complemento atualiza o total autorizado. O uso é informado na prestação de contas.'
                 : 'O solicitante recebe o motivo no aplicativo e por e-mail. A decisão fica registrada com autor e data.'}
             </p>
           </aside>
@@ -279,7 +279,13 @@ export function AllowanceDecision({
                 {record.final_cents === null ? 'Sem autorização' : money(record.final_cents)}
               </Value>
               <Value label="Situação da logística">Aprovada</Value>
-              <Value label="Prestação">{canSupplement ? 'Pendente' : 'Dispensada'}</Value>
+              <Value label="Prestação">
+                {
+                  { recorded: 'Registrada', pending: 'Pendente', not_required: 'Dispensada' }[
+                    record.settlement_state
+                  ]
+                }
+              </Value>
               {record.reason && <Value label="Motivo">{record.reason}</Value>}
               <Value label="Decisão registrada por">
                 {record.decided_by_name} · {formatInstant(record.decided_at)}

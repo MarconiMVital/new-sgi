@@ -284,6 +284,8 @@ export function RequestDetails({
                   (a.finance_state === 'approved' ? 'Aprovada' : 'Ajustada') +
                   ' · Autorização inicial ' +
                   money(a.final_cents)}
+              {a.settlement_state === 'pending' && ' · Prestação pendente'}
+              {a.settlement_state === 'recorded' && ' · Prestação registrada'}
               {a.finance_state === 'awaiting_finance' && ' · Aguardando Financeiro'}
             </p>
           ))}

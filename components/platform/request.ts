@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { money } from '@/components/requests/model'
 import { allowanceCounts } from '@/lib/allowances/contracts'
 import { moduleIssueFields, type ModuleIssueField } from '@/lib/platform/contracts'
 export const companiesPath = '/platform/companies'
@@ -42,7 +43,9 @@ export async function request<T>(
 ) {
   const headers = new Headers({ 'x-sgi-context': context })
   if (options?.directory && !options.method && /^requests(?:[/?]|$)/.test(path))
-    headers.set('X-SGI-Request-View', '3')
+    headers.set('X-SGI-Request-View', '4')
+  if (options?.directory && /^allowances(?:[/?]|$)/.test(path))
+    headers.set('X-SGI-Allowance-View', '2')
   if (options?.body) headers.set('Content-Type', 'application/json')
   if (options?.key) headers.set('Idempotency-Key', options.key)
   const response = await fetch((options?.directory ? '/api/v1/' : '/api/v1/platform/') + path, {
@@ -60,11 +63,17 @@ export async function request<T>(
           code: z.string(),
           fields: z.unknown().optional(),
           reason: z.string().optional(),
+          missing_cents: z
+            .string()
+            .regex(/^[1-9]\d{0,18}$/)
+            .optional(),
         }),
       })
       .safeParse(value)
     if (!failure.success) throw new PlatformError('UNAVAILABLE')
-    const { code, fields, reason } = failure.data.error
+    const { code, fields, reason, missing_cents } = failure.data.error
+    if (code === 'SUPPLEMENT_REQUIRED' && missing_cents)
+      throw new PlatformError(code, [], 'Faltam ' + money(missing_cents) + ' de autorização.')
     if (code === 'DEPENDENCY_UNAVAILABLE' && reason === 'obligations_unavailable')
       throw new PlatformError('OBLIGATIONS_UNAVAILABLE')
     const directoryErrors: Record<string, string> = {
@@ -144,6 +153,8 @@ export async function request<T>(
                       'ownership',
                       'vehicle_type',
                       'reference_year',
+                      'returned_cents',
+                      'used_cents',
                       'full_name',
                       'unit_id',
                       'department_id',
