@@ -455,7 +455,7 @@ function AuthorizedDirectory({
       logout={logout}
       logoutFailed={logoutFailed}
       tenant={{
-        notifications: !!permissions && workspaceAccess(permissions).lead,
+        notifications: !!permissions && workspaceAccess(permissions).notifications,
         company,
         person: initial.employee_name ?? '',
         role: admin

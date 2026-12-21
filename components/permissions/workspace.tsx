@@ -193,7 +193,7 @@ export function PermissionsScreen({
         logout={logout}
         logoutFailed={logoutFailed}
         tenant={{
-          notifications: access.lead,
+          notifications: access.notifications,
           company,
           breadcrumb,
           person: initial.employee_name ?? '',

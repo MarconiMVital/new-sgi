@@ -69,6 +69,7 @@ export function ReferenceField<T extends UnitOption>({
   purpose,
   kind,
   optionsVersion,
+  withRevision,
   required = true,
   error,
 }: {
@@ -83,6 +84,7 @@ export function ReferenceField<T extends UnitOption>({
   purpose?: string
   kind?: string
   optionsVersion?: number
+  withRevision?: boolean
   required?: boolean
   error?: string
 }) {
@@ -103,6 +105,7 @@ export function ReferenceField<T extends UnitOption>({
     if (restoreFocus) trigger.current?.focus()
   }
   const params = new URLSearchParams({ limit: '100' })
+  if (withRevision) params.set('with_revision', 'true')
   if (kind) params.set('kind', kind)
   if (purpose) params.set('purpose', purpose)
   if (query) params.set('q', query)

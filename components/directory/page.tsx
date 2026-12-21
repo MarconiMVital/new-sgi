@@ -7,6 +7,8 @@ import { workspaceSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
 import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
 import { PermissionsWorkspace, type PermissionsPage } from '@/components/permissions/workspace'
+import { RequestWorkspace } from '@/components/requests/workspace'
+import { requestPage } from '@/components/requests/routes'
 import { FleetWorkspace } from '@/components/fleet/workspace'
 import { fleetPage } from '@/components/fleet/routes'
 import { CatalogWorkspace } from '@/components/catalogs/workspace'
@@ -26,6 +28,11 @@ export async function openDirectory(path: string[]) {
   if (!canOpenWorkspace(path, workspaceAccess(session.permissions))) notFound()
   const initial = session.view
   const [area, target, action] = path
+  if (area === 'requests') {
+    const page = requestPage(path)
+    if (!page) notFound()
+    return <RequestWorkspace key={path.join('/')} initial={initial} page={page} />
+  }
   if (area === 'vehicles' || area === 'notifications') {
     const page = fleetPage(path)
     if (!page) notFound()

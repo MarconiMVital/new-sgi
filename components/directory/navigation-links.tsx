@@ -1,5 +1,5 @@
 import Image from 'next/image'
-import { Truck } from 'lucide-react'
+import { ClipboardList, Truck } from 'lucide-react'
 import Link from 'next/link'
 import type { directoryLinks } from './navigation'
 
@@ -16,12 +16,17 @@ export function NavigationLinks({
       href={link.path}
       className="platform-current directory-nav"
       aria-current={
-        link.path.split('/')[2] === active || (active === 'home' && link.path === '/workspace')
+        (link.path === '/workspace/requests/queue'
+          ? active === 'queue'
+          : link.path.split('/')[2] === active) ||
+        (active === 'home' && link.path === '/workspace')
           ? 'page'
           : undefined
       }
     >
-      {link.path.startsWith('/workspace/vehicles') ? (
+      {link.path.startsWith('/workspace/requests') ? (
+        <ClipboardList size={22} aria-hidden="true" />
+      ) : link.path.startsWith('/workspace/vehicles') ? (
         <Truck size={22} aria-hidden="true" />
       ) : (
         <Image alt="" src={link.icon} width={22} height={22} />

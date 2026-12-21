@@ -6,7 +6,18 @@ export function workspaceAccess(permissions: SessionPermissions) {
     permissions.actions.some((g) => g.permission === code && g.scope === 'org')
   const allows = (code: string) => permissions.admin || granted(code)
   const fleetRead = granted('fleet.read')
+  const requestGrant = (permission: string, scope: string) =>
+    permissions.actions.some((g) => g.permission === permission && g.scope === scope)
+  const readRequests = granted('request.read') || requestGrant('request.read', 'self')
+  const direct = permissions.lead && requestGrant('request.create', 'own_direct')
+  const review = permissions.lead && requestGrant('request.review', 'lead')
   return {
+    request_read: readRequests,
+    request_org: granted('request.read'),
+    request_create: requestGrant('request.create', 'self') || direct,
+    request_review: review,
+    request_direct: direct && review,
+    notifications: (permissions.lead && fleetRead) || readRequests,
     admin: permissions.admin,
     employee_read: allows('employee.read'),
     employee_write: allows('employee.write'),
@@ -25,8 +36,13 @@ export function canOpenWorkspace(path: string[], access: ReturnType<typeof works
       return true
     case 'vehicles':
       return target === 'new' || action === 'edit' ? access.fleet_write : access.fleet_read
+    case 'requests':
+      if (target === 'new') return access.request_create
+      if (action === 'correct') return access.request_create && access.request_read
+      if (target === 'queue') return access.request_review && access.request_read
+      return access.request_read
     case 'notifications':
-      return access.lead
+      return access.notifications
     case 'employees':
       return target === 'new' || action === 'edit' ? access.employee_write : access.employee_read
     case 'catalogs':
@@ -41,7 +57,19 @@ export function canOpenWorkspace(path: string[], access: ReturnType<typeof works
 
 export function directoryLinks(
   a: DirectoryAccess &
-    Partial<Pick<ReturnType<typeof workspaceAccess>, 'fleet_read' | 'fleet_write' | 'lead'>>,
+    Partial<
+      Pick<
+        ReturnType<typeof workspaceAccess>,
+        | 'fleet_read'
+        | 'fleet_write'
+        | 'lead'
+        | 'notifications'
+        | 'request_read'
+        | 'request_org'
+        | 'request_create'
+        | 'request_review'
+      >
+    >,
   managesCatalogs = false,
 ) {
   const result = [{ path: '/workspace', label: 'Visão geral', icon: '/directory/overview.svg' }]
@@ -82,7 +110,23 @@ export function directoryLinks(
       label: a.fleet_read ? 'Registro veicular' : 'Cadastrar veículo',
       icon: '/auth/layers.svg',
     })
-  if (a.lead)
+  if (a.request_read || a.request_create)
+    result.push({
+      path: a.request_read ? '/workspace/requests' : '/workspace/requests/new',
+      label: a.request_read
+        ? a.request_org
+          ? 'Solicitações'
+          : 'Minhas solicitações'
+        : 'Nova solicitação',
+      icon: '/directory/overview.svg',
+    })
+  if (a.request_review && a.request_read)
+    result.push({
+      path: '/workspace/requests/queue',
+      label: 'Fila da matriz',
+      icon: '/auth/layers.svg',
+    })
+  if (a.notifications || a.lead)
     result.push({
       path: '/workspace/notifications',
       label: 'Notificações',
