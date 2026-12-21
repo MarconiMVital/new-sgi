@@ -1,3 +1,4 @@
+import type { TripDetail } from '@/lib/requests/transport'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
 import type { RequestDetail, RequestSummary } from '@/lib/requests/contracts'
 
@@ -20,6 +21,7 @@ export function rights(lead: boolean, org = lead): SessionPermissions {
   if (lead)
     grants.push(
       { permission: 'request.review', scope: 'lead' },
+      { permission: 'trip.usage', scope: 'lead' },
       { permission: 'request.create', scope: 'own_direct' },
     )
   return {
@@ -125,4 +127,43 @@ export function fixtureData(path: string, returned: boolean = false) {
   if (path.endsWith('/requests')) return [summary]
   if (path.endsWith('/' + id)) return detail(returned ? 'returned' : 'pending', returned)
   return null
+}
+
+export function trip(): TripDetail {
+  return {
+    id,
+    revision: 2,
+    departure_date: '2026-12-10',
+    departure_time: '07:30',
+    return_date: null,
+    extended_until: null,
+    final_date: null,
+    effective_end: null,
+    status: 'in_progress',
+    can_review: true,
+    can_use: true,
+    assignments: [
+      {
+        id,
+        stage: 'common',
+        transport: 'company_vehicle',
+        vehicle_id: id,
+        plate: 'ABC-1234',
+        valid_from: '2026-12-10T10:30:00Z',
+        valid_until: null,
+        effective_at: null,
+        replaces_id: null,
+        reason: null,
+        actor_name: 'Rafael Lima',
+        recorded_at: '2026-12-09T10:00:00Z',
+        reserved: true,
+      },
+    ],
+    projects: [
+      { id, code: 'P-104', name: 'Expansão Sul', client_name: 'Vale', internal: false },
+      { id: second, code: 'P-208', name: 'Operação Litoral', client_name: null, internal: true },
+    ],
+    usage: [],
+    events: [],
+  }
 }

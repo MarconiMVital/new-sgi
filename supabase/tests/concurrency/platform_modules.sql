@@ -29,7 +29,6 @@ select platform_session::text,platform_session,platform_actor,'platform',1,now()
 insert into sgi.sessions(handle_digest,provider_session_id,subject,role,credential_version,org_id,account_id,generation)
 select member_session::text,member_session,member_actor,'member',1,company,account_id,1 from race.context;
 
-create view sgi.module_open_trips as select org_id from sgi.requests where false;
 create view sgi.module_open_receipts as select org_id from sgi.requests where false;
 insert into sgi.municipalities(ibge_code,name,uf,source_version) values('1100015','Alta Floresta','RO','Ensaio');
 select sgi.seed_company_catalogs(company) from race.context;

@@ -16,8 +16,8 @@ export function NavigationLinks({
       href={link.path}
       className="platform-current directory-nav"
       aria-current={
-        (link.path === '/workspace/requests/queue'
-          ? active === 'queue'
+        (link.path === '/workspace/requests/queue' || link.path === '/workspace/requests/transport'
+          ? active === link.path.split('/')[3]
           : link.path.split('/')[2] === active) ||
         (active === 'home' && link.path === '/workspace')
           ? 'page'

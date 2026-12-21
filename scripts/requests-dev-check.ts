@@ -31,6 +31,15 @@ const credentials = z.object({
   manager_a: credential,
   manager_b: credential,
 })
+const travel = z.object({
+  id: uid,
+  revision: z.int(),
+  return_date: z.iso.date().nullable(),
+  final_date: z.iso.date().nullable(),
+  status: z.enum(['scheduled', 'in_progress', 'ended']),
+  assignments: z.array(z.object({ id: uid })),
+  usage: z.array(z.object({ vehicle_id: uid, project_id: uid, day: z.iso.date(), km: z.string() })),
+})
 const receipt = z.object({
   id: uid,
   revision: z.int().positive(),
@@ -137,13 +146,19 @@ function privateFixture(path: string) {
 const envelope = <T>(value: unknown, schema: z.ZodType<T>) =>
   z.object({ data: schema }).parse(value).data as T
 
-async function smoke(mode: string, preflight: boolean, managerHasReadGrant: boolean) {
+async function smoke(
+  mode: string,
+  preflight: boolean,
+  managerHasReadGrant: boolean,
+  transportOnly: boolean,
+) {
   const origin = catalogSmokeOrigin(mode, process.env)
   const preview = mode === '--preview'
   const pin = preview ? await pinAccountPreview(process.env) : null
-  const folder = 'artifacts/preview/spec12-' + (pin?.receipt.sha ?? 'pre-merge')
+  const spec = transportOnly ? '13' : '12'
+  const folder = 'artifacts/preview/spec' + spec + '-' + (pin?.receipt.sha ?? 'pre-merge')
   mkdirSync(folder, { recursive: true })
-  const run = 'SPEC12-' + randomUUID()
+  const run = 'SPEC' + spec + '-' + randomUUID()
   const stages: string[] = []
   const captures: string[] = []
   const sessions = new Map<BrowserContext, Member>()
@@ -269,7 +284,6 @@ async function smoke(mode: string, preflight: boolean, managerHasReadGrant: bool
     stages.push('Rotas privadas, projeto e origem conferidos.')
     if (preflight) return
     stage = 'identidade e empresas'
-    const passengerId = uid.parse(process.env.SGI_TEST_PASSENGER_ID)
     const fleet = credentials.parse(privateFixture('.env.sgi-dev.fleet-fixtures.json'))
     const files = z
       .object({ writer: credential, other: credential })
@@ -317,7 +331,10 @@ async function smoke(mode: string, preflight: boolean, managerHasReadGrant: bool
     const matches = authorRows.filter((p) => p.label === authorName)
     assert.equal(matches.length, 1)
     const authorEmployee = matches[0]!.employee_id
-    assert.notEqual(authorEmployee, passengerId)
+    const passengerId = transportOnly
+      ? authorEmployee
+      : uid.parse(process.env.SGI_TEST_PASSENGER_ID)
+    if (!transportOnly) assert.notEqual(authorEmployee, passengerId)
     let cursor: string | null = null
     let found = false
     do {
@@ -398,6 +415,131 @@ async function smoke(mode: string, preflight: boolean, managerHasReadGrant: bool
         ? 'Gerente com leitura empresarial consultou pedido de outra filial.'
         : 'Gerente sem concessão de leitura de pedidos recebeu 403.',
     )
+    if (transportOnly) {
+      stage = 'atribuição, uso diário, revisão e término'
+      const reviewed = {
+        decision: 'approve',
+        revision: trip.revision,
+        assignments: selections,
+        reviewed_allowances: [{ allowance_id: fresh.allowances[0]!.id, reviewed_cents: '10000' }],
+      }
+      const approved = await command(lead, path + '/decisions', reviewed)
+      verifyOperationalApproval(await read(requester, trip.id), passengerId, car.id, false)
+      const transport = () =>
+        protectedApi(lead.ctx, path + '/transport', 200).then((v) => envelope(v, travel))
+      const initial = await transport()
+      assert.equal(initial.id, trip.id)
+      assert.equal(initial.revision, approved.revision)
+      assert.equal(initial.assignments.length, 1)
+      const vehicles = envelope(
+        await protectedApi(lead.ctx, 'selectors/vehicles?purpose=transport&limit=2', 200),
+        z.array(z.object({ id: uid })),
+      )
+      const replacement = vehicles.find((v) => v.id !== car.id)
+      assert.ok(replacement, 'São necessários dois veículos ativos da empresa de ensaio.')
+      await protectedApi(other.ctx, path + '/transport', [403, 404])
+      await protectedApi(
+        requester.ctx,
+        path + '/extension',
+        403,
+        'PUT',
+        { revision: initial.revision, extended_until: '2026-01-15' },
+        randomUUID(),
+      )
+      const body = {
+        revision: initial.revision,
+        assignment_id: initial.assignments[0]!.id,
+        vehicle_id: replacement.id,
+        effective_at: '2026-01-10T12:30:00-03:00',
+        reason: 'Substituição de veículo no ensaio da SPEC 13',
+      }
+      const intent = randomUUID()
+      const replaced = await command(lead, path + '/transport-replacements', body, intent)
+      assert.deepEqual(
+        await command(lead, path + '/transport-replacements', body, intent),
+        replaced,
+      )
+      let revision = replaced.revision
+      for (const [vehicle, km] of [
+        [car.id, '30'],
+        [replacement.id, '80'],
+        [car.id, '35'],
+      ] as const) {
+        const update = envelope(
+          await protectedApi(
+            lead.ctx,
+            path + '/usage/2026-01-10/' + vehicle,
+            200,
+            'PUT',
+            { revision, entries: [{ project_id: office.id, km }] },
+            randomUUID(),
+          ),
+          receipt,
+        )
+        revision = update.revision
+      }
+      const usage = await transport()
+      assert.equal(usage.usage.length, 2)
+      for (const [vehicle, km] of [
+        [car.id, 35],
+        [replacement.id, 80],
+      ] as const)
+        assert.equal(
+          Number(
+            usage.usage.find(
+              (u) =>
+                u.vehicle_id === vehicle &&
+                u.project_id === office.id &&
+                u.day === form.departure_date,
+            )?.km,
+          ),
+          km,
+        )
+      await screen(lead, '/workspace/requests/' + trip.id + '/usage', 'uso', (p) =>
+        p.getByRole('button', { name: 'Salvar quilômetros' }),
+      )
+      const done = envelope(
+        await protectedApi(
+          lead.ctx,
+          path + '/final-date',
+          200,
+          'PUT',
+          { revision, final_date: '2026-01-11' },
+          randomUUID(),
+        ),
+        receipt,
+      )
+      await protectedApi(
+        lead.ctx,
+        path + '/final-date',
+        409,
+        'PUT',
+        { revision, final_date: '2026-01-12' },
+        randomUUID(),
+      )
+      const end = await transport()
+      assert.equal(end.revision, done.revision)
+      assert.equal(end.status, 'ended')
+      assert.equal(end.final_date, '2026-01-11')
+      assert.equal(end.return_date, null)
+      const last = await read(requester, trip.id)
+      assert.deepEqual(
+        last.allowances,
+        fresh.allowances.map((v) => ({
+          ...v,
+          reviewed_cents: '10000',
+          finance_state: 'awaiting_finance',
+        })),
+      )
+      assert.equal(last.events.filter((e) => e.event === 'approved').length, 1)
+      await screen(lead, '/workspace/requests/' + trip.id, 'encerrada', (p) =>
+        p.getByText('Encerrada', { exact: true }).first(),
+      )
+      stages.push(
+        'Viagem de Pessoas com verba individual. Uma aprovação, substituição idempotente, 30 km em A e 80 em B, correção de A para 35, término e revisão antiga recusada. Verba em avaliação preservada.',
+      )
+      return
+    }
     stage = 'fila e detalhe em desktop e celular'
     // O período específico também torna a amostra navegável quando a empresa acumula muitos pedidos.
     await screen(lead, '/workspace/requests/queue?from=2026-01-10&to=2026-01-10', 'fila', (p) =>
@@ -531,7 +673,12 @@ async function smoke(mode: string, preflight: boolean, managerHasReadGrant: bool
     const source =
       error instanceof Error ? /requests-dev-check\.ts:(\d+):\d+/.exec(error.stack ?? '') : null
     console.error(
-      'SPEC 12 · Interrompido em ' + stage + safe + (source ? ' · linha ' + source[1] : ''),
+      'SPEC ' +
+        spec +
+        ' · Interrompido em ' +
+        stage +
+        safe +
+        (source ? ' · linha ' + source[1] : ''),
     )
   } finally {
     try {
@@ -574,5 +721,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.argv[2] ?? '',
     process.argv.includes('--preflight'),
     !process.argv.includes('--manager-without-request-grant'),
+    process.argv.includes('--transport'),
   )
 }

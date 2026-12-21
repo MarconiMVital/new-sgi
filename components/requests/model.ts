@@ -1,3 +1,4 @@
+import type { TransportKind } from '@/lib/requests/transport'
 import type { RequestDetail } from '@/lib/requests/contracts'
 import type { UnitOption } from '@/lib/directory/contracts'
 
@@ -30,7 +31,17 @@ export const eventLabels = {
 }
 export const stepNames = ['Viagem e projetos', 'Equipe e veículo', 'Hospedagem e verba', 'Revisão']
 export type Stage = keyof typeof stageLabels
-export type Assignments = Partial<Record<Stage, UnitOption | null>>
+export const transportLabels: Record<TransportKind, string> = {
+  company_vehicle: 'Veículo da empresa',
+  rental: 'Aluguel',
+  bus: 'Ônibus',
+  requester_vehicle: 'Veículo particular do solicitante',
+}
+export interface AssignmentChoice {
+  transport: TransportKind
+  vehicle: UnitOption | null
+}
+export type Assignments = Partial<Record<Stage, AssignmentChoice>>
 export type Amounts = Record<string, string>
 export interface Draft {
   origin: UnitOption | null
@@ -163,8 +174,8 @@ export function draftBody(d: Draft) {
 export function assignmentBody(stages: Stage[], vehicles: Assignments) {
   return stages.map((stage) => ({
     stage,
-    transport: 'company_vehicle' as const,
-    vehicle_id: vehicles[stage]?.id,
+    transport: vehicles[stage]?.transport ?? 'company_vehicle',
+    ...(vehicles[stage]?.vehicle && { vehicle_id: vehicles[stage].vehicle.id }),
   }))
 }
 export function dateLabel(value: string | null) {

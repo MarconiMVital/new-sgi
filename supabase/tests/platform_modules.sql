@@ -212,14 +212,11 @@ begin
   assert not pg_temp.a34_allowed(reviewer.provider,reviewer.subject,'request.review');
 end $$;
 
--- As obrigações dos produtores futuros são simuladas. A suíte requests.sql cobre a projeção real da 12.
+-- Somente os produtores futuros são simulados. requests.sql e trips.sql exercitam os produtores operacionais.
 create table sgi.module_work_fixture(
   org_id uuid not null, category text not null, state text, used_cents bigint, authorized_cents bigint,
-  returned_cents bigint, effective_end date, resolved_version_id uuid
+  returned_cents bigint, resolved_version_id uuid
 );
-create view sgi.module_open_trips as select org_id from sgi.module_work_fixture
-  where category='trip' and state='approved' and
-    (effective_end is null or effective_end >= (now() at time zone 'America/Sao_Paulo')::date);
 create view sgi.module_open_receipts as select org_id from sgi.module_work_fixture
   where category='receipt' and state='awaiting_receipt';
 create view sgi.module_open_decisions as select org_id from sgi.module_work_fixture
@@ -232,9 +229,9 @@ create view sgi.module_open_revisions as select org_id from sgi.module_work_fixt
 do $$
 declare
   x module_test_context;
-  categories text[] := array['trip','receipt','decision','settlement','revision'];
-  states text[] := array['approved','awaiting_receipt','awaiting_finance','pending','required'];
-  capabilities text[] := array['logistics','logistics','logistics_expenses','logistics_expenses','allocation'];
+  categories text[] := array['receipt','decision','settlement','revision'];
+  states text[] := array['awaiting_receipt','awaiting_finance','pending','required'];
+  capabilities text[] := array['logistics','logistics_expenses','logistics_expenses','allocation'];
   position int;
   result jsonb; snapshot jsonb; key uuid; old_revision integer;
   removed text[]; category text;
@@ -262,8 +259,6 @@ begin
     (x.a,'decision','rejected',null,null,null);
   insert into sgi.module_work_fixture(org_id,category,state,resolved_version_id)
     values (x.a,'revision','required',gen_random_uuid()),(x.a,'revision','optional',null);
-  insert into sgi.module_work_fixture(org_id,category,state,effective_end)
-    values(x.a,'trip','approved',(now() at time zone 'America/Sao_Paulo')::date-1);
   assert pg_temp.save_modules(x.a,'{}')->'capability_codes'='[]'::jsonb;
   assert exists(select from sgi.module_work_fixture where org_id=x.a and used_cents=8500 and authorized_cents-used_cents-returned_cents=1500);
   assert (select count(*) from sgi.activations where org_id=x.a and not enabled)=8;

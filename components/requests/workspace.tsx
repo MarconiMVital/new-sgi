@@ -16,6 +16,10 @@ import { SuccessNotice } from '@/components/ui/feedback'
 import type { Scope } from '@/lib/auth/contracts'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
 import { requestDetail, type RequestResult } from '@/lib/requests/contracts'
+import { TripList } from './trip-list'
+import { TripEditor } from './trip-editor'
+import { tripDetail } from '@/lib/requests/transport'
+import { TripOverview, TripReceipt } from './trip-overview'
 import { RequestDetails } from './detail'
 import { RequestsList } from './list'
 import { financeLabels, reference, stepNames } from './model'
@@ -54,18 +58,37 @@ export function RequestScreen({
   const queue = page.mode === 'queue'
   const self =
     permissions?.actions.some((g) => g.permission === 'request.read' && g.scope === 'self') ?? false
+  const tripMode =
+    page.mode === 'transport' || page.mode === 'usage' || page.mode === 'return-date'
+      ? page.mode
+      : null
+  const [tripTitle, setTripTitle] = useState('')
+  const [writtenRevision, setWrittenRevision] = useState(0)
   const path =
     'id' in page
-      ? ['requests', page.id, ...(page.mode === 'correct' ? ['correct'] : [])]
-      : page.mode === 'list'
-        ? ['requests']
-        : ['requests', page.mode]
+      ? ['requests', page.id, ...(page.mode === 'detail' ? [] : [page.mode])]
+      : page.mode === 'trips'
+        ? ['requests', 'transport']
+        : page.mode === 'list'
+          ? ['requests']
+          : ['requests', page.mode]
   const allowed = canOpenWorkspace(path, access)
   const record = useRead(
     context,
-    allowed && 'id' in page && !saved ? 'requests/' + page.id : null,
+    allowed && !tripMode && 'id' in page && !saved ? 'requests/' + page.id : null,
     requestDetail,
     true,
+  )
+  const showTrip =
+    allowed &&
+    'id' in page &&
+    (tripMode || (page.mode === 'detail' && record.data?.state === 'approved'))
+  const trip = useRead(
+    context,
+    showTrip ? 'requests/' + page.id + '/transport' : null,
+    tripDetail,
+    true,
+    writtenRevision,
   )
   const wizard = page.mode === 'new' || page.mode === 'correct'
   const direct = page.mode === 'new' && access.request_direct
@@ -132,6 +155,50 @@ export function RequestScreen({
         </div>
       </>
     )
+  } else if (page.mode === 'trips') {
+    title = 'Transporte e uso'
+    content = <TripList context={context} />
+  } else if (tripMode && 'id' in page) {
+    title =
+      tripTitle ||
+      (tripMode === 'transport'
+        ? 'Substituir veículo'
+        : tripMode === 'usage'
+          ? 'Uso por projeto'
+          : trip.data?.effective_end
+            ? 'Alterar retorno'
+            : 'Informar data final')
+    description =
+      reference(page.id) +
+      (tripMode === 'usage' ? ' · Registre os km por veículo, dia e projeto.' : '')
+    content =
+      writtenRevision > 0 && trip.data ? (
+        <TripReceipt
+          mode={tripMode}
+          revision={writtenRevision}
+          data={trip.data}
+          back={
+            tripMode === 'usage' || !access.request_read
+              ? requestsRoot + '/transport'
+              : requestsRoot + '/' + page.id
+          }
+        />
+      ) : trip.data ? (
+        <TripEditor
+          mode={tripMode}
+          data={trip.data}
+          context={context}
+          onTitle={(label) => {
+            flushSync(() => setTripTitle(label))
+            heading.current?.focus()
+          }}
+          onRefresh={setWrittenRevision}
+          retry={trip.retry}
+          back={access.request_read ? requestsRoot + '/' + page.id : requestsRoot + '/transport'}
+        />
+      ) : (
+        <Loading error={trip.error} retry={trip.retry} />
+      )
   } else if ('id' in page && !record.data) {
     title = page.mode === 'correct' ? 'Corrigir solicitação' : 'Solicitação'
     content = <Loading error={record.error} retry={record.retry} />
@@ -174,6 +241,15 @@ export function RequestScreen({
       <RequestDetails
         d={record.data}
         context={context}
+        transportOverview={
+          showTrip ? (
+            trip.data ? (
+              <TripOverview data={trip.data} />
+            ) : (
+              <Loading error={trip.error} retry={trip.retry} />
+            )
+          ) : undefined
+        }
         review={access.request_review}
         onSaved={complete}
       />
@@ -202,6 +278,17 @@ export function RequestScreen({
   return (
     <Frame
       title={title}
+      task={
+        (!!tripMode && tripMode !== 'usage') ||
+        (page.mode === 'detail' && record.data?.state === 'approved')
+      }
+      back={
+        page.mode === 'detail'
+          ? requestsRoot
+          : access.request_read && 'id' in page
+            ? requestsRoot + '/' + page.id
+            : requestsRoot + '/transport'
+      }
       headingRef={heading}
       description={description}
       logout={logout}
@@ -220,7 +307,7 @@ export function RequestScreen({
         notifications: access.notifications,
         navigation: (
           <NavigationLinks
-            active={queue ? 'queue' : 'requests'}
+            active={page.mode === 'trips' || tripMode ? 'transport' : queue ? 'queue' : 'requests'}
             links={directoryLinks(access, access.clients || access.projects)}
           />
         ),

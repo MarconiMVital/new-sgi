@@ -301,3 +301,167 @@ test('erros e limites preservam a resposta privada e os campos corrigíveis', as
   read.mockRejectedValue(new AccessError('RATE_LIMITED', 30))
   expect((await call('')).headers.get('Retry-After')).toBe('30')
 })
+
+test('aprovação e criação direta aceitam as quatro escolhas e vinculam UUID somente à frota', () => {
+  for (const transport of ['company_vehicle', 'rental', 'bus', 'requester_vehicle']) {
+    const choice = {
+      stage: 'common',
+      transport,
+      ...(transport === 'company_vehicle' ? { vehicle_id: emp } : {}),
+    }
+    const assignments = [choice]
+    expect(createRequest.safeParse({ ...trip, assignments, reviewed_allowances: [] }).success).toBe(
+      true,
+    )
+    expect(
+      decideRequest.safeParse({
+        decision: 'approve',
+        revision: 1,
+        assignments,
+        reviewed_allowances: [],
+      }).success,
+    ).toBe(true)
+    const invalid =
+      transport === 'company_vehicle'
+        ? { stage: 'common', transport }
+        : { ...choice, vehicle_id: emp }
+    expect(createRequest.safeParse({ ...trip, assignments: [invalid] }).success).toBe(false)
+  }
+})
+test('gateway da viagem valida escopo do recurso e preserva revisão, instante e decimais', async () => {
+  const tripResult = { ...result, state: 'approved' }
+  returned = tripResult
+  const prefix = '/' + id + '/'
+  const selection = {
+    revision: 1,
+    assignment_id: key,
+    vehicle_id: emp,
+    effective_at: '2026-12-20T12:00:00-03:00',
+    reason: 'Troca na etapa',
+  }
+  const entries = [{ project_id: project, km: '30.125' }]
+  const usage = { revision: 1, entries }
+  const day = '2026-12-20'
+  for (const [operation, method, suffix, body, input] of [
+    ['replace', 'POST', 'transport-replacements', selection, selection],
+    ['usage', 'PUT', 'usage/' + day + '/' + emp, usage, { ...usage, day, vehicle_id: emp }],
+    [
+      'extend',
+      'PUT',
+      'extension',
+      { revision: 1, extended_until: day },
+      { revision: 1, extended_until: day },
+    ],
+    [
+      'finish',
+      'PUT',
+      'final-date',
+      { revision: 1, final_date: day },
+      { revision: 1, final_date: day },
+    ],
+  ] as const) {
+    expect((await call(prefix + suffix, method, body)).status).toBe(200)
+    expect(rows.mock.lastCall?.[0]).toContain('sgi.trip_command')
+    expect(rows.mock.lastCall?.[1]).toEqual([
+      actor.sid,
+      actor.subject,
+      'trips.' + operation,
+      id,
+      JSON.stringify(input),
+      key,
+    ])
+    expect((await call(prefix + suffix, method, body, { Cookie: '' })).status).toBe(401)
+  }
+  for (const bad of ['-1', '0.0001', '1,0', '1e3', '1000000000', false]) {
+    expect(
+      (
+        await call(prefix + 'usage/' + day + '/' + emp, 'PUT', {
+          revision: 1,
+          entries: [{ project_id: project, km: bad }],
+        })
+      ).status,
+    ).toBe(422)
+  }
+  expect(
+    (
+      await call(prefix + 'usage/' + day + '/' + emp, 'PUT', {
+        revision: 1,
+        entries: [...entries, ...entries],
+      })
+    ).status,
+  ).toBe(422)
+  expect((await call(prefix + 'usage/2026-02-30/' + emp, 'PUT', usage)).status).toBe(422)
+  expect((await call(prefix + 'usage/' + day + '/invalid', 'PUT', usage)).status).toBe(422)
+  expect(
+    (await call(prefix + 'transport-replacements', 'POST', { ...selection, reason: ' ' })).status,
+  ).toBe(422)
+  expect((await call(prefix + 'usage/' + day + '/' + emp, 'PUT', { ...usage, day })).status).toBe(
+    400,
+  )
+})
+test('leitor versionado e detalhe operacional validam a representação antes da resposta', async () => {
+  returned = {
+    ...detail,
+    assignments: [
+      {
+        stage: 'common',
+        transport: 'rental',
+        vehicle_id: null,
+        plate: null,
+        make: null,
+        model: null,
+      },
+    ],
+  }
+  expect((await call('/' + id)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.request_detail_v2')
+  expect(rows.mock.lastCall?.[1]).toEqual([actor.sid, actor.subject, id])
+  returned = {
+    id,
+    revision: 2,
+    departure_date: '2026-12-20',
+    departure_time: '09:00',
+    return_date: null,
+    extended_until: null,
+    final_date: null,
+    effective_end: null,
+    status: 'in_progress',
+    can_review: true,
+    can_use: true,
+    assignments: [],
+    usage: [],
+    projects: [],
+    events: [],
+  }
+  expect((await call('/' + id + '/transport')).status).toBe(200)
+  expect(rows.mock.lastCall?.[1][2]).toBe('trips.get')
+  returned = result
+  expect((await call('/' + id + '/transport')).status).toBe(503)
+})
+
+test('seletor de viagens usa projeção mínima, paginação própria e o total autorizado', async () => {
+  const option = {
+    id,
+    departure_date: trip.departure_date,
+    origin_label: 'São Paulo',
+    destination_label: 'Campinas',
+    can_use: true,
+    can_review: false,
+  }
+  returned = { total: 2, items: [option, { ...option, id: project }] }
+  const first = await call('/transport-options?limit=1')
+  expect(first.status).toBe(200)
+  const page = await first.json()
+  expect(page.data).toEqual([option])
+  expect(page.meta.total).toBe(2)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.trip_options')
+  returned = { total: 2, items: [{ ...option, id: project }] }
+  expect((await call('/transport-options?limit=1&cursor=' + page.meta.next_cursor)).status).toBe(
+    200,
+  )
+  expect(JSON.parse(rows.mock.lastCall?.[1][2])).toEqual({ after: id, limit: 2 })
+  expect((await call('?limit=1&cursor=' + page.meta.next_cursor)).status).toBe(400)
+  expect((await call('/transport-options?scope=org')).status).toBe(400)
+  returned = { total: 1, items: [{ ...option, finance_state: 'awaiting_finance' }] }
+  expect((await call('/transport-options')).status).toBe(503)
+})

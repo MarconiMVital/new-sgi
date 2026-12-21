@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { keepDialogFocus } from '@/components/ui/dialog-focus'
@@ -21,6 +21,7 @@ import {
   signedCents,
   stageKeys,
   stageLabels,
+  transportLabels,
   type Amounts,
   type Assignments,
 } from './model'
@@ -208,17 +209,20 @@ export function RequestDetails({
   d,
   context,
   review,
+  transportOverview,
   onSaved,
 }: {
   d: RequestDetail
   context: string
   review: boolean
+  transportOverview?: ReactNode
   onSaved: (r: RequestResult) => void
 }) {
   const view = new URLSearchParams(window.location.search).get('view')
   const backToQueue = review && (!view || !!getListPosition(view, context, requestsRoot + '/queue'))
   return (
     <div className="request-form">
+      {transportOverview}
       <section className="platform-card">
         <h2>Solicitação</h2>
         <dl className="platform-fields request-details">
@@ -253,13 +257,14 @@ export function RequestDetails({
         <TripSummary d={draftFrom(d)} />
         {d.notes && <p>Observações · {d.notes}</p>}
       </section>
-      {d.assignments.length > 0 && (
+      {!transportOverview && d.assignments.length > 0 && (
         <section className="platform-card">
           <h2>Transporte definido pelo gestor</h2>
           {d.assignments.map((a) => (
             <p key={a.stage}>
-              {stageLabels[a.stage]} · Veículo da empresa ·{' '}
-              {[a.plate, a.make, a.model].filter(Boolean).join(' · ')}
+              {[stageLabels[a.stage], transportLabels[a.transport], a.plate, a.make, a.model]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           ))}
         </section>
@@ -288,6 +293,13 @@ export function RequestDetails({
             </p>
             {e.reason && <p>Motivo · {e.reason}</p>}
             <TripSummary d={draftFrom(e.snapshot)} />
+            {e.snapshot.assignments.map((a) => (
+              <p key={a.stage}>
+                {[stageLabels[a.stage], transportLabels[a.transport], a.plate]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            ))}
             {e.snapshot.notes && <p>Observações · {e.snapshot.notes}</p>}
           </details>
         ))}
