@@ -1,0 +1,108 @@
+'use client'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { useRead, Loading, usePlatformCommand } from '@/components/platform/data'
+import { CommandFeedback } from '@/components/directory/fields'
+import { Button } from '@/components/ui/button'
+import { fleetNotificationList, fleetNotification } from '@/lib/fleet/notifications'
+import { formatInstant } from '@/lib/format'
+import { fleetRoot } from './routes'
+
+const states = {
+  waiting_for_lead: 'Aguardando titular',
+  pending: 'Pendente',
+  sending: 'Em processamento',
+  accepted: 'Aceito pela Brevo',
+  failed: 'Falha no envio',
+  uncertain: 'Em conciliação',
+  ineligible: 'Destinatário inelegível',
+}
+
+export function FleetNotifications({ context, read }: { context: string; read: boolean }) {
+  const [cursor, setCursor] = useState('')
+  const feed = useRead(
+    context,
+    'notifications' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
+    fleetNotificationList,
+    true,
+  )
+  const command = usePlatformCommand(context, fleetNotification, true)
+  const refresh = feed.retry
+  useEffect(() => {
+    const revalidate = () => {
+      if (!document.hidden) refresh()
+    }
+    const timer = window.setInterval(revalidate, 30000)
+    window.addEventListener('focus', revalidate)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', revalidate)
+    }
+  }, [refresh])
+  if (!feed.data || feed.error) return <Loading error={feed.error} retry={refresh} />
+  return (
+    <div className="platform-form">
+      {!feed.data.length && (
+        <section className="platform-card">
+          <p>Nenhuma notificação.</p>
+        </section>
+      )}
+      {feed.data.map((n) => (
+        <section key={n.id} className="fleet-notice">
+          <div className="platform-card">
+            <h2>Alteração na filial</h2>
+            <p>
+              {formatInstant(n.occurred_at)} · {n.read_at ? 'Lida' : 'Não lida'}
+            </p>
+            <div className="platform-actions">
+              {read && (
+                <Button asChild>
+                  <Link href={fleetRoot + '/' + n.vehicle_id}>Ver veículo</Link>
+                </Button>
+              )}
+              {!n.read_at && (
+                <Button
+                  variant="outline"
+                  busy={command.busy}
+                  onClick={async () => {
+                    if (await command.send('notifications/' + n.id + '/read', {}, 'PUT')) refresh()
+                  }}
+                >
+                  Marcar como lida
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="platform-card">
+            <h2>Canais de aviso</h2>
+            <dl className="platform-fields">
+              <div>
+                <dt>Aplicativo</dt>
+                <dd>Entregue no aplicativo</dd>
+              </div>
+              <div>
+                <dt>E-mail</dt>
+                <dd>{states[n.email_state]}</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+      ))}
+      {(cursor || feed.next) && (
+        <div className="platform-actions">
+          {cursor && (
+            <Button variant="outline" onClick={() => setCursor('')}>
+              Avisos mais recentes
+            </Button>
+          )}
+          {feed.next && (
+            <Button variant="outline" onClick={() => setCursor(feed.next!)}>
+              Avisos anteriores
+            </Button>
+          )}
+        </div>
+      )}
+      <CommandFeedback issue={command.issue} onReopen={refresh} />
+    </div>
+  )
+}

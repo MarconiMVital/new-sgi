@@ -73,6 +73,8 @@ export async function request<T>(
       ACCOUNT_LINKED: 'Já existe uma conta vinculada a este colaborador ou endereço nesta empresa.',
       PROJECT_IN_USE:
         'O cliente e a classificação estão protegidos após a primeira utilização. Cadastre outro projeto para alterá-los.',
+      PLATE_TAKEN: 'Uma placa igual já está cadastrada na frota ativa.',
+      PERIOD_OVERLAP: 'Os períodos deste projeto se sobrepõem.',
       PROJECT_CODE_TAKEN: 'Já existe um projeto com este código nesta classificação e cliente.',
       LAST_ADMIN: 'A empresa precisa manter pelo menos um administrador ativo.',
       LEAD_CONFLICT: 'A titularidade mudou. Reabra os dados antes de confirmar.',
@@ -87,28 +89,51 @@ export async function request<T>(
           z.strictObject({ path: z.literal('department_id'), code: z.literal('invalid_value') }),
         ])
         .safeParse(fields).success
-    const invalidFields = inactiveDepartment
-      ? ['department_id']
-      : options?.directory && code === 'VALIDATION_FAILED'
+    const staleProjects =
+      code === 'PROJECT_CHANGED'
         ? z
             .array(
               z.object({
-                path: z.enum([
-                  'name',
-                  'label',
-                  'client_id',
-                  'code',
-                  'city',
-                  'full_name',
-                  'unit_id',
-                  'department_id',
-                  'corporate_email',
-                ]),
+                path: z.templateLiteral(['projects.', z.uuid()]),
+                code: z.literal('stale_revision'),
               }),
             )
             .safeParse(fields)
-            .data?.map((field) => field.path)
+            .data?.map((f) => f.path)
         : undefined
+    const invalidFields =
+      staleProjects ??
+      (code === 'PLATE_TAKEN'
+        ? ['plate']
+        : inactiveDepartment
+          ? ['department_id']
+          : options?.directory && code === 'VALIDATION_FAILED'
+            ? z
+                .array(
+                  z.object({
+                    path: z.enum([
+                      'name',
+                      'label',
+                      'client_id',
+                      'code',
+                      'city',
+                      'plate',
+                      'make',
+                      'model',
+                      'municipality',
+                      'ownership',
+                      'vehicle_type',
+                      'reference_year',
+                      'full_name',
+                      'unit_id',
+                      'department_id',
+                      'corporate_email',
+                    ]),
+                  }),
+                )
+                .safeParse(fields)
+                .data?.map((field) => field.path)
+            : undefined)
     throw new PlatformError(
       code,
       moduleIssueFields(code, fields),
@@ -121,7 +146,12 @@ export async function request<T>(
   return z
     .object({
       data: schema,
-      meta: z.object({ next_cursor: z.string().nullable().optional() }).optional(),
+      meta: z
+        .object({
+          next_cursor: z.string().nullable().optional(),
+          total: z.int().nonnegative().optional(),
+        })
+        .optional(),
     })
     .parse(value)
 }

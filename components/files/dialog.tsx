@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { keepDialogFocus } from '@/components/ui/dialog-focus'
@@ -18,15 +19,20 @@ import {
 import { privateAccessCheck } from '@/lib/auth/browser'
 import './files.css'
 
-interface DraftDocument {
+export interface DraftDocument {
+  kind?: 'crlv' | 'other'
+  reference_year?: number
   id: string
   draft_handle: string
   name: string
 }
 interface AttachmentProps {
+  triggerId?: string
   context: string
   purpose: FilePurpose
   parentRef?: string
+  vehicleMetadata?: boolean
+  replacing?: { name: string; kind: 'crlv' | 'other'; reference_year: number | null }
   onReady: (document: DraftDocument) => void
 }
 interface Attempt {
@@ -55,11 +61,15 @@ export function AttachmentPicker(props: AttachmentProps) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button id={props.triggerId} variant="outline" onClick={() => setOpen(true)}>
         <Plus aria-hidden="true" />
-        Adicionar documento
+        {props.replacing ? 'Nova versão' : 'Adicionar documento'}
       </Button>
-      {open && <AttachmentDialog key={props.context} {...props} onClose={() => setOpen(false)} />}
+      {open &&
+        createPortal(
+          <AttachmentDialog key={props.context} {...props} onClose={() => setOpen(false)} />,
+          document.body,
+        )}
     </>
   )
 }
@@ -69,6 +79,8 @@ function AttachmentDialog({
   purpose,
   parentRef,
   onReady,
+  vehicleMetadata,
+  replacing,
   onClose,
 }: AttachmentProps & { onClose: () => void }) {
   const id = useId()
@@ -76,6 +88,7 @@ function AttachmentDialog({
   const cancel = useRef<HTMLButtonElement>(null)
   const attempt = useRef<Attempt | undefined>(undefined)
   const active = useRef<AbortController | undefined>(undefined)
+  const [kind, setKind] = useState<'crlv' | 'other'>(replacing?.kind ?? 'other')
   const [file, setFile] = useState<File>()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [issue, setIssue] = useState<string>()
@@ -112,12 +125,17 @@ function AttachmentDialog({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    event.stopPropagation()
     if (active.current) return
     const form = event.currentTarget
-    const name = String(new FormData(form).get('name') ?? '').trim()
+    const input = new FormData(form)
+    const name = String(input.get('name') ?? '').trim()
+    const year = String(input.get('reference_year') ?? '').trim()
     const fields: Record<string, string> = {}
     if (!name || name.length > 160)
       fields.name = 'Informe o nome do documento em até 160 caracteres.'
+    if (vehicleMetadata && ((kind === 'crlv' && !year) || (year && !/^[1-9]\d{3}$/.test(year))))
+      fields.reference_year = 'Informe o exercício com quatro dígitos.'
     const invalid = selectedFileIssue(purpose, file)
     if (invalid) fields.file = invalid
     if (!file || Object.keys(fields).length) {
@@ -163,7 +181,12 @@ function AttachmentDialog({
       if (control.signal.aborted) return
       if (approved) {
         attempt.current = undefined
-        onReady({ id: reservation.id, draft_handle: reservation.draft_handle, name })
+        onReady({
+          id: reservation.id,
+          draft_handle: reservation.draft_handle,
+          name,
+          ...(vehicleMetadata && { kind, ...(year && { reference_year: Number(year) }) }),
+        })
         onClose()
       } else {
         setStage('pending')
@@ -206,17 +229,42 @@ function AttachmentDialog({
       }}
     >
       <h2 className="type-section" id={id + '-title'}>
-        Adicionar documento
+        {replacing ? 'Nova versão do documento' : 'Adicionar documento'}
       </h2>
       <form onSubmit={save} noValidate>
         <TextField
           id={id + '-name'}
           name="name"
           label="Nome do documento"
+          initial={replacing?.name}
           required
           readOnly={busy || stage === 'pending'}
           error={errors.name}
         />
+        {vehicleMetadata && (
+          <>
+            <label className="auth-field">
+              Tipo de documento
+              <select
+                value={kind}
+                disabled={!!replacing || busy || stage === 'pending'}
+                onChange={(e) => setKind(e.target.value === 'crlv' ? 'crlv' : 'other')}
+              >
+                <option value="other">Outro documento</option>
+                <option value="crlv">CRLV digital</option>
+              </select>
+            </label>
+            <TextField
+              name="reference_year"
+              id={id + '-year'}
+              label={kind === 'crlv' ? 'Exercício' : 'Ano de referência (opcional)'}
+              initial={replacing?.reference_year?.toString()}
+              required={kind === 'crlv'}
+              readOnly={busy || stage === 'pending'}
+              error={errors.reference_year}
+            />
+          </>
+        )}
         <div className="auth-field">
           <label htmlFor={id + '-file'}>Arquivo</label>
           <p className="type-caption" id={id + '-hint'}>

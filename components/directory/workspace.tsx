@@ -20,7 +20,7 @@ import {
 import type { Scope } from '@/lib/auth/contracts'
 import { EffectivePermissions } from '@/components/permissions/workspace'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
-import { directoryLinks } from './navigation'
+import { directoryLinks, workspaceAccess } from './navigation'
 import type { DirectoryPage } from './page'
 import { accountLabels, EmployeeForm, kindLabel, UnitForm, type Saved } from './forms'
 import { DepartmentList, DepartmentForm } from './departments'
@@ -227,7 +227,10 @@ function AuthorizedDirectory({
     ({ permission, scope }) =>
       scope === 'org' && (permission === 'client.manage' || permission === 'project.manage'),
   )
-  const menu = directoryLinks(access, managesCatalogs)
+  const menu = directoryLinks(
+    { ...(permissions && workspaceAccess(permissions)), ...access },
+    managesCatalogs,
+  )
   const denied =
     area !== 'home' &&
     (area === 'employees' ? (mode === 'new' || mode === 'edit' ? !write : !read) : !admin)
@@ -250,7 +253,9 @@ function AuthorizedDirectory({
                 ? 'Bloco do Admin'
                 : managesCatalogs
                   ? 'Cadastros'
-                  : 'Cadastro de colaboradores'}
+                  : access.employee_read || access.employee_write
+                    ? 'Cadastro de colaboradores'
+                    : 'Acessos'}
             </h2>
             <div className="platform-links">
               {menu.slice(1).map((link) => (
@@ -450,6 +455,7 @@ function AuthorizedDirectory({
       logout={logout}
       logoutFailed={logoutFailed}
       tenant={{
+        notifications: !!permissions && workspaceAccess(permissions).lead,
         company,
         person: initial.employee_name ?? '',
         role: admin

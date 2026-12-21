@@ -1,4 +1,5 @@
 import Image from 'next/image'
+import { Truck } from 'lucide-react'
 import Link from 'next/link'
 import type { directoryLinks } from './navigation'
 
@@ -20,7 +21,11 @@ export function NavigationLinks({
           : undefined
       }
     >
-      <Image alt="" src={link.icon} width={22} height={22} />
+      {link.path.startsWith('/workspace/vehicles') ? (
+        <Truck size={22} aria-hidden="true" />
+      ) : (
+        <Image alt="" src={link.icon} width={22} height={22} />
+      )}
       {link.label}
     </Link>
   ))
