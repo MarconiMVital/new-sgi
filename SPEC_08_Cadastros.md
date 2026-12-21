@@ -25,16 +25,18 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
-- [ ] [**A38**](./PRD.md#a38) · Salvar P-104 para dois clientes distintos e para um único projeto interno é permitido. Repetir o código normalizado no mesmo cliente ou entre internos falha.
-- [ ] [**A38**](./PRD.md#a38) · Marcar Projeto interno após escolher cliente remove o vínculo. Desmarcar e tentar salvar sem cliente falha. A combinação de interno e cliente também falha fora do formulário.
+Os itens marcados têm evidência na aplicação e/ou no PostgreSQL do emulador. A suíte de duas conexões validou o contrato de primeira associação e o desfazimento; o vínculo real de veículo, pedido e uso por viagem será exercitado nas SPECs 11–13. As 63 e 80 combinações passaram pelo validador de persistência em uma fixture SQL isolada. A consulta do Rateio tem aceite próprio. [Contratos e recuperação](./docs/cadastros.md) · [Comparação visual e ensaio local](./docs/evidencias/cadastros/README.md) · [Ensaio hospedado](./docs/evidencias/cadastros/ensaio-dev.md)
+
+- [x] [**A38**](./PRD.md#a38) · Salvar P-104 para dois clientes distintos e para um único projeto interno é permitido. Repetir o código normalizado no mesmo cliente ou entre internos falha.
+- [x] [**A38**](./PRD.md#a38) · Marcar Projeto interno após escolher cliente remove o vínculo. Desmarcar e tentar salvar sem cliente falha. A combinação de interno e cliente também falha fora do formulário.
 - [ ] [**A38**](./PRD.md#a38) · Após atribuir o projeto à viagem, não é possível trocar cliente ou classificação, mesmo removendo a atribuição. Uma disputa entre primeira utilização e edição não deixa vínculos inconsistentes.
 - [ ] [**A38**](./PRD.md#a38) · A lista mostra P-104 com nome e cliente ou “Interno”. Escolher um dos homônimos na logística e no veículo preserva o identificador exato na consulta e no rateio.
 - [ ] [**A39**](./PRD.md#a39) · Selecionar cidades do catálogo como origem e destino da viagem grava os códigos de ambas. Informar um código inexistente impede o envio.
-- [ ] [**A39**](./PRD.md#a39) · Uma busca de município homônimo apresenta UF distinta. Escolher uma opção grava o código correspondente e a consulta funciona sem chamada ao Maps.
-- [ ] [**A39**](./PRD.md#a39) · A alteração de tipo ou propriedade em A não afeta B. Uma opção desativada continua legível no histórico, sem aparecer em novo cadastro.
-- [ ] [TRD § 6.2](./TRD.md#sgi-6-2) · Conceder somente gestão de clientes não autoriza editar projeto, catálogo veicular ou município nacional.
-- [ ] [**A39**](./PRD.md#a39) · Conferir a carga inicial e salvar as 63 combinações de nove tipos e sete modalidades. Repetir a carga não duplica opções.
-- [ ] [**A39**](./PRD.md#a39) · Acrescentar um tipo e uma modalidade. Todas as 80 combinações de dez tipos e oito modalidades ficam disponíveis. Desativar uma opção restringe somente novas seleções e preserva os registros existentes.
+- [x] [**A39**](./PRD.md#a39) · Uma busca de município homônimo apresenta UF distinta. Escolher uma opção grava o código correspondente e a consulta funciona sem chamada ao Maps.
+- [x] [**A39**](./PRD.md#a39) · A alteração de tipo ou propriedade em A não afeta B. Uma opção desativada continua legível no histórico, sem aparecer em novo cadastro.
+- [x] [TRD § 6.2](./TRD.md#sgi-6-2) · Conceder somente gestão de clientes não autoriza editar projeto, catálogo veicular ou município nacional.
+- [x] [**A39**](./PRD.md#a39) · Conferir a carga inicial e salvar as 63 combinações de nove tipos e sete modalidades. Repetir a carga não duplica opções.
+- [x] [**A39**](./PRD.md#a39) · Acrescentar um tipo e uma modalidade. Todas as 80 combinações de dez tipos e oito modalidades ficam disponíveis. Desativar uma opção restringe somente novas seleções e preserva os registros existentes.
 
 ## 4. Open Questions
 

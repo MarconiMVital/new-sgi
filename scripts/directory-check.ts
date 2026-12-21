@@ -7,6 +7,7 @@ import { parseEnv } from 'node:util'
 import { chromium, expect, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { checkCatalogScreens } from './catalogs-visual.ts'
 import { localStack } from './auth-local.ts'
 import { checkPermissionScreens } from './permissions-visual.ts'
 import { checkAccountScreens } from './accounts-visual.ts'
@@ -22,6 +23,7 @@ const idp = createClient(stack.api, stack.admin, {
   auth: { persistSession: false, autoRefreshToken: false },
 }).auth.admin
 const org = randomUUID(),
+  otherOrg = randomUUID(),
   hq = randomUUID(),
   code = 'D' + org.replaceAll('-', '').slice(0, 10).toUpperCase()
 const output = process.argv.includes('--evidence')
@@ -155,11 +157,16 @@ async function recoverFixture(page: Page, actor: Awaited<ReturnType<typeof creat
   // O próximo código da mesma identidade respeita a janela do provedor.
   await waitForResend(actor.subject)
 }
-async function login(page: Page, actor: Awaited<ReturnType<typeof createActor>>, admin: boolean) {
+async function login(
+  page: Page,
+  actor: Awaited<ReturnType<typeof createActor>>,
+  admin: boolean,
+  company = { code, org },
+) {
   const seen = new Set(admin ? (await mailbox(actor.email)).map((m) => m.ID) : [])
   const response = await page.request.post(origin + '/api/v1/auth/login', {
     headers: { Origin: origin },
-    data: { company_code: code, email: actor.email, password: actor.pass },
+    data: { company_code: company.code, email: actor.email, password: actor.pass },
   })
   assert.equal(response.status(), admin ? 202 : 200, 'Autenticação real no provedor local')
   if (admin) {
@@ -188,7 +195,7 @@ async function login(page: Page, actor: Awaited<ReturnType<typeof createActor>>,
   const { context, org_id } = z
     .object({ context: z.uuid(), org_id: z.uuid() })
     .parse(await session.json())
-  assert.equal(org_id, org)
+  assert.equal(org_id, company.org)
   return context
 }
 async function visual(page: Page, state: string) {
@@ -352,6 +359,7 @@ try {
     await tx`select sgi.seed_company_catalogs(${org})`
     await tx`insert into sgi.units(id,org_id,name,kind,city) values(${hq},${org},'Matriz','headquarters','3550308')`
   })
+  const checkingCatalogs = process.argv.includes('--catalogs')
   const checkingPermissions = process.argv.includes('--permissions')
   const box = await fixtureMailbox(true)
   const admin = await createActor(box.email, true, box.id)
@@ -375,8 +383,45 @@ try {
     memberBox?.id && recoverFixture(rhPage, rh),
   ])
   phase = 'login administrativo'
-  await login(adminPage, admin, true)
-  if (checkingPermissions) {
+  const adminSession = await login(adminPage, admin, true)
+  if (checkingCatalogs) {
+    phase = 'cadastros autenticados em duas empresas sintéticas'
+    const otherCode = 'D' + otherOrg.replaceAll('-', '').slice(0, 10).toUpperCase()
+    const otherAccount = randomUUID(),
+      otherUnit = randomUUID(),
+      otherEmployee = randomUUID(),
+      otherGroup = randomUUID()
+    await sql.begin(async (tx) => {
+      await tx`insert into sgi.companies(id,company_code,name) values(${otherOrg},${otherCode},'Empresa de validação')`
+      await tx`select sgi.seed_company_catalogs(${otherOrg})`
+      await tx`insert into sgi.units(id,org_id,name,kind,city) values(${otherUnit},${otherOrg},'Matriz','headquarters','3550308')`
+      await tx`insert into sgi.employees(id,org_id,unit_id,name) values(${otherEmployee},${otherOrg},${otherUnit},'Gestora de RH de teste')`
+      await tx`insert into sgi.accounts(id,org_id,employee_id,subject,state,verified_at)
+        values(${otherAccount},${otherOrg},${otherEmployee},${rh.subject},'active',now())`
+      await tx`insert into sgi.groups(id,org_id,name) values(${otherGroup},${otherOrg},'Cadastro de clientes')`
+      await tx`insert into sgi.memberships(org_id,group_id,account_id) values(${otherOrg},${otherGroup},${otherAccount})`
+      await tx`insert into sgi.grants(org_id,group_id,permission_code,scope)
+        values(${otherOrg},${otherGroup},'client.manage','org')`
+      await tx`insert into sgi.grants(org_id,group_id,permission_code,scope)
+        select org_id,group_id,'project.manage','org' from sgi.memberships where org_id=${org} and account_id=${rh.account} and revoked_at is null`
+    })
+    const secondPage = await browser.newPage({ locale: 'pt-BR' })
+    const projectContext = await login(rhPage, rh, false)
+    const clientContext = await login(secondPage, rh, false, { code: otherCode, org: otherOrg })
+    await checkCatalogScreens(
+      adminPage,
+      rhPage,
+      secondPage,
+      origin,
+      { admin: adminSession, projects: projectContext, clients: clientContext },
+      (stage) => {
+        phase = 'cadastros · ' + stage
+      },
+    )
+    console.log(
+      'SPEC 08 conferida em duas empresas no emulador, com três sessões e evidência em docs/evidencias/cadastros.',
+    )
+  } else if (checkingPermissions) {
     phase = 'permissões internas e designações da SPEC 07'
     await sql`insert into sgi.activations(org_id,capability_id,enabled)
       select ${org},id,true from sgi.capabilities`
@@ -472,6 +517,6 @@ try {
 } finally {
   await browser.close()
   // A caixa dedicada e seu histórico permanecem no emulador para o próximo ensaio.
-  await sql`update sgi.companies set status='suspended',generation=generation+1 where id=${org}`
+  await sql`update sgi.companies set status='suspended',generation=generation+1 where id in (${org},${otherOrg})`
   await sql.end()
 }
