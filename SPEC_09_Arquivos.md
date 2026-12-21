@@ -22,6 +22,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+Os contratos da fundação têm evidência no emulador. A inspeção positiva hospedada aguarda provedor aprovado e o primeiro documento veicular real entra com a SPEC 11. [Implementação, ensaios e limites](./docs/arquivos.md)
+
 ### Seleção e validação
 
 - [ ] [**A54**](./PRD.md#a54) · Antes da escolha, o formulário informa tipos e limite. O seletor abre pelo teclado e exibe nome, progresso e resultado sem revelar o caminho privado.

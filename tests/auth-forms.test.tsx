@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { notifySessionChange, sessionChannel } from '@/lib/auth/browser'
+import { notifySessionChange, privateAccessCheck, sessionChannel } from '@/lib/auth/browser'
 import { AuthForm } from '@/components/auth/form'
 import { Workspace } from '@/components/auth/workspace'
 import { PlatformWorkspace } from '@/components/platform/workspace'
@@ -178,12 +178,15 @@ test('dados do workspace ficam ocultos offline e reaparecem só depois da revali
   expect(person).not.toBeVisible()
   click('Tentar novamente')
   await waitFor(() => expect(person).toBeVisible())
+  const hideFiles = vi.fn()
+  window.addEventListener(privateAccessCheck, hideFiles, { once: true })
   online = false
   act(() => {
     window.dispatchEvent(new Event('offline'))
     window.dispatchEvent(new Event('focus'))
   })
   expect(person).not.toBeVisible()
+  expect(hideFiles.mock.calls[0]?.[0].detail).toBe(view.context)
   online = true
   act(() => window.dispatchEvent(new Event('online')))
   await waitFor(() => expect(person).toBeVisible())

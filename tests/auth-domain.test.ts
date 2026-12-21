@@ -26,7 +26,10 @@ const email = 'conta@sgi.example',
 const sid = randomUUID()
 const who = { sid, subject }
 const testProvider = {
-  identity: vi.fn(async () => who),
+  identity: vi.fn(async (onVerified?: (token: string) => void) => {
+    onVerified?.('jwt-sintetico')
+    return who
+  }),
   seal: () => 'cofre',
   signIn: vi.fn(async () => who),
   verify: vi.fn(async (type: NativeKind, address: string, otp: string) => {
@@ -60,7 +63,9 @@ beforeAll(async () => {
  create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;`)
   for (const name of readdirSync('supabase/migrations')
     .sort()
-    .filter((x) => !x.endsWith('_sgi_jobs.sql')))
+    // O emulador de Auth não contém o serviço de Storage. As migrations de arquivos
+    // são exercitadas no PostgreSQL com Storage e Cron reais em test:db.
+    .filter((x) => !x.endsWith('_sgi_jobs.sql') && !x.includes('_private_file_')))
     await pg.exec(readFileSync('supabase/migrations/' + name, 'utf8'))
 }, 30000)
 beforeEach(async () => {
@@ -167,6 +172,10 @@ test('recupera, encerra a sessão e revalida origem e contexto da atividade', as
   if (s.kind !== 'session') throw new Error('Sessão ausente')
   const info = await sessions.read(s.token, false)
   expect(info.view.org_id).toBe(org)
+  expect((await sessions.fileSession(digest(s.token), info.view.context)).accessToken).toBe(
+    'jwt-sintetico',
+  )
+  expect(info).not.toHaveProperty('accessToken')
   expect(await sessions.active(sid, subject)).toBe(true)
   await expect(sessions.read(s.token, false, true, randomUUID())).rejects.toMatchObject({
     code: 'AUTH_REQUIRED',

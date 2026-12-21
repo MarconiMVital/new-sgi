@@ -7,7 +7,7 @@ import { AccessError, type NativeKind } from './contracts'
 export function provider(sealed?: string | null) {
   const store = openStore(sealed)
   const auth = createSessionClient(store).auth
-  async function identity() {
+  async function identity(onVerifiedToken?: (token: string) => void) {
     // getSession só lê o cofre local. getUser valida o token no Auth antes de usar os claims.
     const local = await auth.getSession()
     const token = local.data.session?.access_token
@@ -19,6 +19,7 @@ export function provider(sealed?: string | null) {
       const claims = z
         .object({ session_id: z.uuid(), sub: z.literal(data.user.id) })
         .parse(JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')))
+      onVerifiedToken?.(token)
       return { subject: claims.sub, sid: claims.session_id }
     } catch {
       throw new AccessError('AUTH_REQUIRED')

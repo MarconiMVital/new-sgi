@@ -17,9 +17,14 @@ function required(): never {
   throw new AccessError('AUTH_REQUIRED')
 }
 export function makeSessions(db: Database, connect = provider) {
-  async function read(token: string, platform: boolean, activity = false, expected?: string) {
-    const hash = digest(token),
-      lease = randomUUID()
+  async function readByDigest(
+    hash: string,
+    platform: boolean,
+    activity: boolean,
+    expected?: string,
+    onVerifiedToken?: (token: string) => void,
+  ) {
+    const lease = randomUUID()
     const eligible = `s.handle_digest=$1 and (s.role='platform')=$2 and ($3::uuid is null or s.id=$3)
        and s.revoked_at is null and s.vault is not null
        and exists(select from sgi.session_scope(s.provider_session_id,s.subject))`
@@ -48,7 +53,7 @@ export function makeSessions(db: Database, connect = provider) {
     if (!record) throw new AccessError('UNAVAILABLE')
     try {
       const client = connect(record.vault),
-        who = await client.identity()
+        who = await client.identity(onVerifiedToken)
       if (who.subject !== record.subject || who.sid !== record.provider_session_id) required()
       const [raw] = await db.rows<Scope>(
         `with updated as (
@@ -67,6 +72,18 @@ export function makeSessions(db: Database, connect = provider) {
         [hash, lease],
       )
     }
+  }
+  function read(token: string, platform: boolean, activity = false, expected?: string) {
+    return readByDigest(digest(token), platform, activity, expected)
+  }
+  // Somente o transporte privado precisa do JWT conferido. A sessão pública retorna apenas a projeção.
+  async function fileSession(hash: string, expected?: string) {
+    let accessToken: string | undefined
+    const session = await readByDigest(hash, false, false, expected, (value) => {
+      accessToken = value
+    })
+    if (!accessToken) required()
+    return { ...session, accessToken }
   }
   async function logout(token: string, platform: boolean, expected: string) {
     const [row] = await db.transaction(async (q) => {
@@ -150,5 +167,15 @@ export function makeSessions(db: Database, connect = provider) {
     )
     return rows.length === 1
   }
-  return { read, logout, active, rights, rightsRevision, suspended, changeStatus, provision }
+  return {
+    read,
+    fileSession,
+    logout,
+    active,
+    rights,
+    rightsRevision,
+    suspended,
+    changeStatus,
+    provision,
+  }
 }

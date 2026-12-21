@@ -13,3 +13,5 @@ export function notifySessionChange(platform: boolean) {
     channel.close()
   }
 }
+
+export const privateAccessCheck = 'sgi:private-access-check'
