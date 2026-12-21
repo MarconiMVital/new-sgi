@@ -165,7 +165,7 @@ begin
   exception when raise_exception then if sqlerrm<>'ACTION_FORBIDDEN' then raise; end if; end;
   update sgi.projects set label='Projeto renomeado' where projects.id=tenant.project;
   perform pg_temp.deny_request('requester','requests.create',null,pg_temp.people_form()||
-    jsonb_build_object('project_revisions',jsonb_build_object(tenant.project,selection)),gen_random_uuid(),'PROJECT_CHANGED');
+    jsonb_build_object('project_revisions',jsonb_build_object(upper(tenant.project::text),selection)),gen_random_uuid(),'PROJECT_CHANGED');
 
   -- Restauração sintética de uma revisão legada sem projeto, com metadados e autoria originais.
   insert into sgi.requests(org_id,requester_id,created_by,unit_id,kind,creation_mode,state,origin,destination,
