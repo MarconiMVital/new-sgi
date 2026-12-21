@@ -26,6 +26,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
+O recorte de Pessoas cobre veículo da empresa, atribuição inicial e verba individual até a entrada em avaliação. A [matriz de aceite](./docs/evidencias/solicitacoes/aceite.md) registra a parte exercitada de cada critério, os ambientes e as integrações que dependem das SPECs 13 a 16. O [contrato de solicitações](./docs/solicitacoes.md) descreve a autoria, os comandos e as fronteiras com transporte e finanças.
+
 ### Preenchimento
 
 - [ ] [**A34**](./PRD.md#a34) · Enviar Pessoas com um colaborador sem conta e verba válida cria um pedido pendente. O passageiro não recebe acesso ao pedido.
