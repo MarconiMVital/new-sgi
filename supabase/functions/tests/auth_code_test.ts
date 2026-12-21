@@ -50,6 +50,24 @@ async function run(o: Options = {}) {
     if (r.url.endsWith('sgi_begin_provision')) {
       return Response.json(o.claim === false ? [] : [{ email: recipient, known: o.known ?? false }])
     }
+    if (r.url.endsWith('sgi_change_destination')) {
+      return Response.json([{ email: recipient, known: true }])
+    }
+    if (r.url.endsWith('sgi_claim_change_code')) {
+      return Response.json([{ email: recipient, subject: job, native_kind: 'magiclink' }])
+    }
+    if (r.url.endsWith('/admin/generate_link')) {
+      return Response.json({
+        id: job,
+        email: recipient,
+        verification_type: 'magiclink',
+        hashed_token: 'sintético',
+        email_otp: '000019',
+      })
+    }
+    if (r.url === 'https://api.brevo.com/v3/smtp/email') {
+      return Response.json({ messageId: 'aceite-sintético' }, { status: 201 })
+    }
     if (r.url.includes('/rpc/')) return Response.json(true)
     if (o.fail) throw new Error('Tempo esgotado')
     return Response.json({}, { status: o.status ?? 200 })
@@ -180,4 +198,29 @@ Deno.test('a conta adicional no Dev entra na projeção, no provisionamento e no
     invalid.requests.find((r) => r.url.endsWith('sgi_sync_account_recipients'))?.body
       .recipient_digests === null,
   )
+})
+
+Deno.test('a troca de login no Dev confirma o mesmo alias exato admitido na reserva', async () => {
+  const env = {
+    SGI_ALLOWED_RECIPIENTS: 'base@sgi.example',
+    SGI_EXTRA_ALLOWED_RECIPIENTS: recipient,
+    BREVO_ACCESS_FROM: 'acesso@sgi.example',
+    BREVO_API_KEY: 'sintética',
+  }
+  for (const allowed of [true, false]) {
+    const result = await run({
+      mode: 'development',
+      kind: 'change_login',
+      env: { ...env, SGI_EXTRA_ALLOWED_RECIPIENTS: allowed ? recipient : 'outra@sgi.example' },
+    })
+    check(result.status === 204)
+    const mails = result.requests.filter((r) => r.url === 'https://api.brevo.com/v3/smtp/email')
+    check(mails.length === (allowed ? 1 : 0))
+    if (allowed) {
+      check(JSON.stringify(mails[0]?.body.to) === JSON.stringify([{ email: recipient }]))
+      check(result.requests.some((r) => r.url.endsWith('sgi_prepare_change_mail')))
+    }
+    const settled = result.requests.find((r) => r.url.endsWith('sgi_finish_change_mail'))
+    check(settled?.body.outcome === (allowed ? 'accepted' : 'failed'))
+  }
 })
