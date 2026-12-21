@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { checkCatalogScreens } from './catalogs-visual.ts'
 import { localStack } from './auth-local.ts'
 import { checkPermissionScreens } from './permissions-visual.ts'
+import { checkInterfaceScreens } from './interface-visual.ts'
 import { checkAccountScreens } from './accounts-visual.ts'
 import { checkPlatformVisual } from './platform-visual.ts'
 
@@ -421,6 +422,14 @@ try {
     console.log(
       'SPEC 08 conferida em duas empresas no emulador, com três sessões e evidência em docs/evidencias/cadastros.',
     )
+  } else if (process.argv.includes('--interface')) {
+    await sql`insert into sgi.grants(org_id,group_id,permission_code,scope)
+      select org_id,group_id,'project.manage','org' from sgi.memberships where org_id=${org} and account_id=${rh.account} and revoked_at is null`
+    await login(rhPage, rh, false)
+    await checkInterfaceScreens(adminPage, rhPage, origin, adminSession, (stage) => {
+      phase = 'interface · ' + stage
+    })
+    console.log('SPEC 10: shell, lista, formulário e retorno verificados no emulador.')
   } else if (checkingPermissions) {
     phase = 'permissões internas e designações da SPEC 07'
     await sql`insert into sgi.activations(org_id,capability_id,enabled)
@@ -508,6 +517,8 @@ try {
   console.error('Falha no ensaio local durante ' + phase + '.')
   // Erros do Playwright podem incluir valores de inputs, links e HTML do titular.
   if (error instanceof Error) {
+    const source = error.stack?.match(/interface-visual\.ts:\d+:\d+/)
+    if (source) console.error(source[0])
     const safe = error.message.match(
       /^(Alvo de toque pequeno|A página ultrapassou a largura|Acessibilidade) em [a-z0-9-]+ a [0-9]+ px\.|^Gravação da tela [a-z]+ [A-Z_]*|^OTP do ensaio não recebido pelo Mailpit\.|^O ensaio requer uma caixa sintética dedicada/,
     )

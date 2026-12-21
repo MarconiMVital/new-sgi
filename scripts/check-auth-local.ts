@@ -1,3 +1,4 @@
+import { checkWorkspaceLogout } from './workspace-history.ts'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -33,9 +34,14 @@ let phase = 'preparação'
 
 function client(platformScope = false) {
   const jar = new Map<string, string>()
-  async function call(path: string, data?: object, headers: Record<string, string> = {}) {
+  async function call(
+    path: string,
+    data?: object,
+    headers: Record<string, string> = {},
+    method = data ? 'POST' : 'GET',
+  ) {
     const r = await fetch(origin + '/api/v1/' + (platformScope ? 'platform/' : '') + path, {
-      method: data ? 'POST' : 'GET',
+      method,
       redirect: 'manual',
       headers: {
         'Content-Type': 'application/json',
@@ -188,6 +194,7 @@ async function loginInBrowser(
   address: string,
   password: string,
 ) {
+  phase = 'formulário de login da empresa'
   await page.goto(origin + '/login')
   await page.getByLabel('Código da empresa').fill(company.code)
   await page.getByLabel('E-mail', { exact: true }).fill(address)
@@ -195,23 +202,23 @@ async function loginInBrowser(
   const me = () => page.waitForResponse((r) => r.url() === origin + '/api/v1/me')
   async function workspace(response: Awaited<ReturnType<typeof me>>) {
     assert.equal(response.status(), 200, 'Primeira validação protegida')
+    phase = 'conteúdo autenticado do membro'
+    await page.getByRole('heading', { name: 'Minha área' }).waitFor()
+    // A resposta observada na troca de documento pode ser abandonada pelo Chromium.
+    // Confirmar o conteúdo servido ao navegador e a sessão usando o mesmo cookie HttpOnly.
+    const live = await page.request.get(origin + '/api/v1/me', { timeout: 10000 })
+    assert.equal(live.status(), 200)
     const view = z
       .object({ org_id: z.uuid(), company_name: z.string(), context: z.uuid() })
-      .parse(await response.json())
+      .parse(await live.json())
     assert.equal(view.org_id, company.id)
     assert.equal(view.company_name, company.name)
-    assert.ok(
-      (await response.request().headerValue('cookie'))
-        ?.split('; ')
-        .some((v) => v.startsWith('sgi_session=')),
-      'Cookie interno na requisição protegida',
-    )
-    await page.getByRole('heading', { name: 'Minha área' }).waitFor()
     await page.locator('header').getByText(company.name, { exact: true }).waitFor()
     await page.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
     assert.equal(new URL(page.url()).pathname, '/workspace')
     return view.context
   }
+  phase = 'primeira validação de sessão após o login'
   const [login, first] = await Promise.all([
     page.waitForResponse((r) => r.url() === origin + '/api/v1/auth/login'),
     me(),
@@ -224,6 +231,7 @@ async function loginInBrowser(
   assert.ok(operational.length === 1 && cookie?.httpOnly && cookie.secure)
   assert.equal(cookie.path, '/')
   assert.equal(cookie.sameSite, 'Lax')
+  phase = 'reload e leitura simultânea da sessão'
   const [afterReload, concurrent] = await Promise.all([
     me(),
     page.request.get(origin + '/api/v1/me', { headers: { 'x-sgi-context': context } }),
@@ -232,6 +240,7 @@ async function loginInBrowser(
   assert.equal(concurrent.status(), 200, 'Leitura concorrente durante o reload')
   assert.equal(z.object({ context: z.uuid() }).parse(await concurrent.json()).context, context)
   assert.equal(await workspace(afterReload), context, 'Mesmo contexto após recarregar')
+  phase = 'sessão nas larguras intermediárias'
   for (const width of [390, 767, 768, 1024, 1199, 1200, 1360]) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 })
     await page.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
@@ -313,7 +322,11 @@ async function runWorkspace(page: Page) {
   phase = 'workspace do fixture ativo e logout'
   await assertGuest(page)
   await loginInBrowser(page, company, email, pass)
-  await logoutInBrowser(page)
+  phase = 'logout, aba irmã e histórico'
+  await checkWorkspaceLogout(page, origin, company.name, undefined, (step) => {
+    phase = step
+  })
+  await assertGuest(page)
   phase = 'sessão do fixture expirada por inatividade'
   await loginInBrowser(page, company, email, pass)
   const response = await page.request.get(origin + '/api/v1/me')
@@ -480,6 +493,208 @@ async function run(page: Page) {
     'Auth local aprovado com GoTrue, PostgreSQL, Cron, Edge e Mailpit. Ativação, segundo vínculo, OTPs administrativos, isolamento, suspensão, logout e recuperação global conferidos.',
   )
 }
+async function runRevocations(firstTab: Page) {
+  const [globalBox, adminBox] = z.tuple([z.email(), z.email()]).parse(recipients.slice(4, 6))
+  const global = client(true)
+  const internal = client()
+  const a = await tenant()
+  const b = await tenant()
+  const scope = z.object({ context: z.uuid(), org_id: z.uuid() })
+  const groupPath = '/workspace/catalogs/projects'
+  const sample = { code: 'A29', label: 'Projeto interno A29', is_internal: true }
+  const authHeaders = (context: string) => ({
+    Origin: origin,
+    'x-sgi-context': context,
+    'Idempotency-Key': randomUUID(),
+  })
+  async function actor(company: typeof a, administrative = false) {
+    const email = administrative ? adminBox : 'a29-' + randomUUID() + '@sgi.example'
+    const pass = password()
+    const subject = await user(email, pass)
+    const account = randomUUID()
+    const group = randomUUID()
+    const employee = await company.employee()
+    await sql.begin(async (tx) => {
+      await tx`insert into sgi.accounts (id,org_id,employee_id,subject,state,verified_at)
+        values(${account},${company.id},${employee},${subject},'active',now())`
+      if (administrative) {
+        await tx`insert into sgi.authority_assignments values (${company.id},${account},'company_admin')`
+      } else {
+        await tx`insert into sgi.groups(id,org_id,name) values (${group},${company.id},'Equipe A29')`
+        await tx`insert into sgi.grants(org_id,group_id,permission_code,scope)
+          values (${company.id},${group},'project.manage','org')`
+        await tx`insert into sgi.memberships(org_id,group_id,account_id)
+          values (${company.id},${group},${account})`
+      }
+    })
+    return { email, pass, account, group, company }
+  }
+  async function enter(page: Page, who: Awaited<ReturnType<typeof actor>>) {
+    const signed = await page.request.post(origin + '/api/v1/auth/login', {
+      headers: { Origin: origin },
+      data: { company_code: who.company.code, email: who.email, password: who.pass },
+    })
+    assert.equal(signed.status(), 200)
+    const me = await page.request.get(origin + '/api/v1/me')
+    const view = scope.parse(await me.json())
+    assert.equal(view.org_id, who.company.id)
+    await page.goto(origin + groupPath, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('heading', { name: 'Projetos da empresa' }).waitFor()
+    return view.context
+  }
+  phase = 'plataforma e Admin do ensaio A29 com OTP no Mailpit'
+  const globalPass = password()
+  const platformId = await user(globalBox, globalPass)
+  await sql`insert into sgi.platform_principals(subject) values(${platformId})`
+  const second = await browser.newPage()
+  const other = await browser.newPage()
+  try {
+    const adminA = await actor(a, true)
+    const memberA = await actor(a)
+    const memberB = await actor(b)
+    for (const [caller, address, credentials] of [
+      [global, globalBox, { email: globalBox, password: globalPass }],
+      [
+        internal,
+        adminA.email,
+        { email: adminA.email, password: adminA.pass, company_code: a.code },
+      ],
+    ] as const) {
+      const opened = await caller.call('auth/login', credentials)
+      assert.equal(opened.status, 202)
+      assert.equal((await verified(caller, opened.data.challenge_id, address)).kind, 'session')
+    }
+    const platformContext = z.uuid().parse((await global.call('me')).data.context)
+    const adminContext = scope.parse((await internal.call('me')).data).context
+    phase = 'três sessões operacionais com direitos conferidos'
+    const a1 = await enter(firstTab, memberA)
+    const a2 = await enter(second, memberA)
+    const b1 = await enter(other, memberB)
+    assert.notEqual(a1, a2)
+    phase = 'remoção da última fonte de acesso sem logout'
+    const group = 'groups/' + memberA.group
+    const detail = await internal.call(group, undefined, authHeaders(adminContext))
+    const revision = z.object({ revision: z.number() }).parse(detail.data.data).revision
+    const removed = await internal.call(
+      group + '/members/' + memberA.account,
+      { revision },
+      authHeaders(adminContext),
+      'DELETE',
+    )
+    assert.equal(removed.status, 200)
+    const removedAt = performance.now()
+    const lost = await Promise.all(
+      [firstTab, second].map(async (page) => {
+        await page.getByRole('heading', { name: 'Acesso indisponível' }).waitFor({ timeout: 10000 })
+        assert.equal(await page.getByRole('heading', { name: 'Projetos da empresa' }).count(), 0)
+        return Math.round(performance.now() - removedAt)
+      }),
+    )
+    for (const [page, context] of [
+      [firstTab, a1],
+      [second, a2],
+    ] as const) {
+      const me = await page.request.get(origin + '/api/v1/me')
+      const live = scope
+        .extend({ permissions: z.object({ actions: z.array(z.unknown()).length(0) }) })
+        .parse(await me.json())
+      assert.equal(live.context, context)
+      assert.equal(
+        (
+          await page.request.get(origin + '/api/v1/projects', { headers: authHeaders(context) })
+        ).status(),
+        403,
+      )
+    }
+    assert.equal(
+      (await firstTab.goto(origin + groupPath, { waitUntil: 'domcontentloaded' }))?.status(),
+      404,
+    )
+    await firstTab.goto(origin + '/workspace', { waitUntil: 'domcontentloaded' })
+    await firstTab.getByRole('heading', { name: 'Sessão ativa' }).waitFor()
+    console.log(
+      'Última concessão retirada, mesma sessão e negações conferidas. Latência desde a resposta: ' +
+        lost.join(' / ') +
+        ' ms.',
+    )
+    phase = 'suspensão de A com duas sessões e B gravando'
+    const company = 'companies/' + a.id
+    const before = await global.call(company, undefined, authHeaders(platformContext))
+    const companyRevision = z.object({ revision: z.number() }).parse(before.data.data).revision
+    const suspended = await global.call(
+      company + '/suspensions',
+      { revision: companyRevision },
+      authHeaders(platformContext),
+    )
+    assert.equal(suspended.status, 200)
+    const suspendedAt = performance.now()
+    const ended = await Promise.all(
+      [firstTab, second].map(async (page) => {
+        await page.waitForURL('**/session-ended?reason=suspended', {
+          timeout: 10000,
+          waitUntil: 'commit',
+        })
+        return Math.round(performance.now() - suspendedAt)
+      }),
+    )
+    for (const [page, context] of [
+      [firstTab, a1],
+      [second, a2],
+    ] as const) {
+      assert.equal(await page.getByText(a.name, { exact: true }).count(), 0)
+      const headers = authHeaders(context)
+      assert.ok(
+        [401, 403].includes(
+          (await page.request.get(origin + '/api/v1/projects', { headers })).status(),
+        ),
+      )
+      assert.ok(
+        [401, 403].includes(
+          (
+            await page.request.post(origin + '/api/v1/projects', { headers, data: sample })
+          ).status(),
+        ),
+      )
+    }
+    const refused = await client().call('auth/login', {
+      company_code: a.code,
+      email: memberA.email,
+      password: memberA.pass,
+    })
+    assert.equal(refused.data.code, 'COMPANY_SUSPENDED')
+    const written = await other.request.post(origin + '/api/v1/projects', {
+      headers: authHeaders(b1),
+      data: sample,
+    })
+    assert.equal(written.status(), 201)
+    const { id } = z.object({ data: z.object({ id: z.uuid() }) }).parse(await written.json()).data
+    assert.equal(
+      (
+        await other.request.get(origin + '/api/v1/projects/' + id, { headers: authHeaders(b1) })
+      ).status(),
+      200,
+    )
+    assert.equal(
+      (
+        await other.request.post(origin + '/api/v1/auth/logout', {
+          headers: authHeaders(b1),
+          data: {},
+        })
+      ).status(),
+      200,
+    )
+    console.log(
+      'A29 passou em A1/A2 com leitura, escrita e novo login negados e B gravando e lendo o projeto. Latência desde a resposta: ' +
+        ended.join(' / ') +
+        ' ms.',
+    )
+  } finally {
+    await second.close()
+    await other.close()
+    await sql`update sgi.platform_principals set enabled=false where subject=${platformId}`
+  }
+}
+
 async function runPlatform(globalPage: Page) {
   const [globalAddress, addressA, addressB] = z
     .tuple([z.email(), z.email(), z.email()])
@@ -772,7 +987,9 @@ async function visualCheck(page: Page, screen: string) {
     throw error
   }
 }
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  args: process.platform === 'darwin' ? ['--in-process-gpu'] : [],
+})
 const browserContext = await browser.newContext({
   viewport: { width: 390, height: 844 },
   hasTouch: process.argv.includes('--platform') || process.argv.includes('--modules'),
@@ -781,6 +998,9 @@ const browserContext = await browser.newContext({
 const page = await browserContext.newPage()
 page.setDefaultTimeout(15000)
 const checks: string[] = []
+const progress = process.env.SGI_TRACE_STAGES
+  ? setInterval(() => console.log('Etapa do ensaio: ' + phase), 5000)
+  : undefined
 page.on('response', (response) => {
   const path = new URL(response.url()).pathname
   if (
@@ -800,6 +1020,7 @@ page.on('response', (response) => {
 try {
   if (process.argv.includes('--platform') || process.argv.includes('--modules'))
     await runPlatform(page)
+  else if (process.argv.includes('--a29')) await runRevocations(page)
   else if (process.argv.includes('--prepared')) await runPrepared(page)
   else if (process.argv.includes('--workspace')) await runWorkspace(page)
   else await run(page)
@@ -807,7 +1028,7 @@ try {
   const source =
     e instanceof Error
       ? e.stack?.match(
-          /(?:platform-modules-check|platform-visual|check-auth-local)\.ts:\d+:\d+/,
+          /(?:platform-modules-check|platform-visual|workspace-history|check-auth-local)\.ts:\d+:\d+/,
         )?.[0]
       : undefined
   console.error(
@@ -824,6 +1045,7 @@ try {
   )
   process.exitCode = 1
 } finally {
+  clearInterval(progress)
   await browser.close()
   await sql.end()
 }

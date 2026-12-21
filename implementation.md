@@ -84,11 +84,13 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 
 [10 · Interface](./SPEC_10_Interface.md) · [Biblioteca SGI 0.3](./TRD.md#sgi-18) · [Índice de telas](./TRD.md#sgi-16-3)
 
-- [ ] Aplicar os 67 tokens e oito estilos de texto em autenticação, menu, painel de ações, tabelas, cartões, filtros, seletores, upload, diálogos e estados de espera, falha e sucesso.
-- [ ] Conferir todos os fluxos em pt-BR, em 390 × 844 e 1.360 × 900, incluindo os limites 767, 768, 1.199 e 1.200 px. Testar zoom, contraste, teclado, foco, leitor de tela, toque de 44 px e redução de movimento.
-- [ ] Priorizar a experiência do solicitante. Preservar filtros e edição recuperável, impedir duplicação de ações, limpar dados protegidos ao revogar uma sessão. Diferenciar zero de ausência.
+- [x] Aplicar os 67 tokens e oito estilos de texto em autenticação, menu, painel de ações, tabelas, cartões, filtros, seletores, upload, diálogos e estados de espera, falha e sucesso.
+- [x] Conferir todos os fluxos em pt-BR, em 390 × 844 e 1.360 × 900, incluindo os limites 767, 768, 1.199 e 1.200 px. Testar zoom, contraste, teclado, foco, leitor de tela, toque de 44 px e redução de movimento.
+- [x] Priorizar a experiência do solicitante. Preservar filtros e edição recuperável, impedir duplicação de ações, limpar dados protegidos ao revogar uma sessão. Diferenciar zero de ausência.
 
 **Saída** — comparar as telas às referências aprovadas no Figma. Registrar adaptações e demonstrar uso com as fontes locais e sem atalhos de protótipo.
+
+A [matriz da SPEC 10](./docs/evidencias/interface/README.md) registra os percursos implementados, as comparações desktop/celular, a revogação entre sessões e os testes com Orca e teclado iOS. As integrações de viagem, veículo e verba seguem a sequência 11 → 12 → 13 e 15→16.
 
 ## Stage 4 — Funcionalidades da v1
 
