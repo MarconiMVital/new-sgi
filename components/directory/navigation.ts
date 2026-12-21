@@ -1,5 +1,5 @@
 import type { DirectoryAccess } from '@/lib/directory/contracts'
-export function directoryLinks(a: DirectoryAccess) {
+export function directoryLinks(a: DirectoryAccess, managesCatalogs = false) {
   const result = [{ path: '/workspace', label: 'Visão geral', icon: '/directory/overview.svg' }]
   if (a.admin)
     result.push({ path: '/workspace/units', label: 'Unidades', icon: '/auth/layers.svg' })
@@ -32,5 +32,11 @@ export function directoryLinks(a: DirectoryAccess) {
         icon: '/directory/settings.svg',
       },
     )
+  if (a.admin || managesCatalogs)
+    result.push({
+      path: '/workspace/catalogs',
+      label: 'Cadastros da empresa',
+      icon: '/auth/layers.svg',
+    })
   return result
 }

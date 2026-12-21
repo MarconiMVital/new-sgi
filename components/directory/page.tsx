@@ -6,6 +6,8 @@ import { pageSession } from '@/lib/auth/page'
 import { AccessUnavailable } from '@/components/auth/workspace'
 import { AccountsWorkspace, type AccountsPage } from '@/components/accounts/workspace'
 import { PermissionsWorkspace, type PermissionsPage } from '@/components/permissions/workspace'
+import { CatalogWorkspace } from '@/components/catalogs/workspace'
+import { catalogPage } from '@/components/catalogs/routes'
 import { DirectoryWorkspace } from './workspace'
 
 export interface DirectoryPage {
@@ -19,6 +21,11 @@ export async function openDirectory(path: string[]) {
   if (initial === 'unavailable') return <AccessUnavailable />
   if (!initial) redirect('/login')
   const [area, target, action] = path
+  if (area === 'catalogs') {
+    const page = catalogPage(path.slice(1))
+    if (!page) notFound()
+    return <CatalogWorkspace key={path.join('/')} initial={initial} page={page} />
+  }
   if (area === 'groups' || area === 'administration') {
     let view: PermissionsPage
     if (area === 'administration') {

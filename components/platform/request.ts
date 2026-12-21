@@ -71,6 +71,9 @@ export async function request<T>(
       RECIPIENT_NOT_ALLOWED:
         'Este ambiente não permite entrega para esse endereço. Confira a caixa autorizada.',
       ACCOUNT_LINKED: 'Já existe uma conta vinculada a este colaborador ou endereço nesta empresa.',
+      PROJECT_IN_USE:
+        'O cliente e a classificação estão protegidos após a primeira utilização. Cadastre outro projeto para alterá-los.',
+      PROJECT_CODE_TAKEN: 'Já existe um projeto com este código nesta classificação e cliente.',
       LAST_ADMIN: 'A empresa precisa manter pelo menos um administrador ativo.',
       LEAD_CONFLICT: 'A titularidade mudou. Reabra os dados antes de confirmar.',
       PROTECTED_RESOURCE: 'Este cadastro é protegido.',
@@ -83,6 +86,9 @@ export async function request<T>(
               z.object({
                 path: z.enum([
                   'name',
+                  'label',
+                  'client_id',
+                  'code',
                   'city',
                   'full_name',
                   'unit_id',

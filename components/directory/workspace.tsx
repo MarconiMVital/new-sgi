@@ -218,7 +218,10 @@ function AuthorizedDirectory({
   let title = '',
     description: string | undefined,
     content: ReactNode
-  const menu = directoryLinks(access)
+  const managesCatalogs = permissions?.actions.some(
+    ({ permission }) => permission === 'client.manage' || permission === 'project.manage',
+  )
+  const menu = directoryLinks(access, managesCatalogs)
   const denied =
     area !== 'home' &&
     (area === 'employees' ? (mode === 'new' || mode === 'edit' ? !write : !read) : !admin)
@@ -236,7 +239,13 @@ function AuthorizedDirectory({
       <div className="platform-form">
         {menu.length > 1 && (
           <section className="platform-card">
-            <h2>{admin ? 'Bloco do Admin' : 'Cadastro de colaboradores'}</h2>
+            <h2>
+              {admin
+                ? 'Bloco do Admin'
+                : managesCatalogs
+                  ? 'Cadastros'
+                  : 'Cadastro de colaboradores'}
+            </h2>
             <div className="platform-links">
               {menu.slice(1).map((link) => (
                 <TaskLink key={link.path} href={link.path}>
