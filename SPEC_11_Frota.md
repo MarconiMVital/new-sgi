@@ -12,6 +12,7 @@
 4. Registrar as versões em `vehicle_documents` com nome, arquivo e ano de referência quando aplicável. Preservar as anteriores no histórico mesmo após transferência.
 5. Filtrar os veículos ativos por placa, unidade, município, projeto, cliente ou classificação interna. Considerar os mesmos direitos nos resultados e nas contagens.
 6. Exigir modalidade de propriedade ativa. O tipo é opcional. Quando informado, aceitar qualquer modalidade ativa para qualquer tipo ativo da empresa. Alterar um campo não substitui nem restringe o outro. Aplicar a quarentena da § 12.2 aos novos documentos.
+7. Aplicar RN10 pela unidade da conta autora no commit. Uma conta de filial que conclui uma alteração avisa o Gestor Geral inclusive ao editar o veículo de outra unidade ou transferir B→A. Uma conta da matriz registra apenas a auditoria. Conservar as obrigações de aplicativo e e-mail durante vacância.
 
 ## 2. Permissions
 
@@ -21,6 +22,8 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 - Revalidar a unidade atual para cada gravação de serviço com escopo local. O cadastro do veículo não concede `fleet.delete`, `service.write` ou `meter.write`.
 
 ## 3. Acceptance Criteria
+
+Consultar a [matriz de execução por ambiente](docs/evidencias/frota/aceite.md) e os [contratos da frota](docs/frota.md). O fechamento dos itens de release depende do smoke autenticado na Preview integrada.
 
 - [ ] [**A31**](./PRD.md#a31) · Com apenas Registro Veicular habilitado, cadastrar um veículo com unidade e propriedade, sem projeto, e consultar o documento. Ausência de unidade ou propriedade impede salvar.
 - [ ] [**A39**](./PRD.md#a39) · Alterar o município sugerido do veículo não muda a unidade. Transferir o veículo de B para A conserva o município escolhido e registra as duas unidades na sequência correta.
