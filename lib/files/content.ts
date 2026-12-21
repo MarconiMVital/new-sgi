@@ -54,6 +54,7 @@ export async function contentResponse(
     'Content-Type': object.media_type,
     'Content-Security-Policy': "sandbox; default-src 'none'",
     'Content-Length': String(object.size_bytes),
+    'X-SGI-File-Size': String(object.size_bytes),
     'Accept-Ranges': 'bytes',
   })
   if (req.method === 'HEAD') return new Response(null, { headers })

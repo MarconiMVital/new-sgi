@@ -165,7 +165,9 @@ test('reautoriza as conclusões e preserva pendência, recusa e cancelamento', a
 test('entrega só a faixa autorizada do original ou prévia e revalida entre duas leituras', async () => {
   sqlResult = object
   const url = '/' + id + '/content'
-  expect((await req(url, 'HEAD')).headers.get('content-length')).toBe('4')
+  const metadata = await req(url, 'HEAD')
+  expect(metadata.headers.get('content-length')).toBe('4')
+  expect(metadata.headers.get('x-sgi-file-size')).toBe('4')
   send.mockResolvedValueOnce(
     new Response('12', {
       status: 206,
