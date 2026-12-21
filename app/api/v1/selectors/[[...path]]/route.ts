@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { settlementRoute } from '@/lib/settlements/http'
 import { catalogRoute } from '@/lib/catalogs/http'
 import { directoryRoute } from '@/lib/directory/http'
 import { fleetRoute } from '@/lib/fleet/http'
@@ -8,6 +9,7 @@ import { permissionRoute } from '@/lib/permissions/http'
 export const dynamic = 'force-dynamic'
 async function handle(req: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   const path = (await context.params).path ?? []
+  if (path.length === 1 && path[0] === 'allowances') return settlementRoute(req, 'options')
   if (
     path.length === 1 &&
     (path[0] === 'vehicles' ||

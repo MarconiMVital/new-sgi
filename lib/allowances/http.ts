@@ -12,6 +12,9 @@ import {
   allowanceDetail,
   allowancePage,
   allowanceQuery,
+  legacyAllowanceQuery,
+  legacyAllowancePage,
+  legacyAllowanceDetail,
   allowanceSupplement,
 } from './contracts'
 
@@ -37,10 +40,14 @@ export async function allowanceRoute(req: NextRequest, parts: string[]) {
     const write = method === 'POST'
     const { session, params } = await requestAccess(req, write, 'allowance')
     if (op !== 'list' && params.size) throw new AccessError('INVALID_INPUT')
-    const filter = op === 'list' ? allowanceQuery.parse(Object.fromEntries(params)) : null
+    const current = req.headers.get('x-sgi-allowance-view') === '2'
+    const filter =
+      op === 'list'
+        ? (current ? allowanceQuery : legacyAllowanceQuery).parse(Object.fromEntries(params))
+        : null
     const cursor = filter
       ? pageCursor(
-          'allowance-list',
+          current ? 'allowance-list-v2' : 'allowance-list',
           session.view.context,
           { category: filter.category, limit: filter.limit },
           filter.cursor,
@@ -55,17 +62,20 @@ export async function allowanceRoute(req: NextRequest, parts: string[]) {
         await readJsonBody(req),
       )
     const [row] = await db.rows<{ result: unknown }>(
-      'select sgi.allowance_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+      current
+        ? 'select sgi.allowance_command_v2($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+        : 'select sgi.allowance_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
       [session.sid, session.subject, 'allowances.' + op, id, JSON.stringify(input), key],
     )
     if (filter && cursor) {
-      const parsed = allowancePage.safeParse(row?.result)
+      const parsed = (current ? allowancePage : legacyAllowancePage).safeParse(row?.result)
       if (!parsed.success) throw new Error('DEPENDENCY_UNAVAILABLE')
       const { items, total, counts, pending_cents } = parsed.data
+      const countsByCategory: Partial<Record<string, number>> = counts
       if (
         items.length > filter.limit + 1 ||
         items.length > total ||
-        total !== counts[filter.category]
+        total !== countsByCategory[filter.category]
       )
         throw new Error('DEPENDENCY_UNAVAILABLE')
       const data = items.slice(0, filter.limit)
@@ -81,7 +91,7 @@ export async function allowanceRoute(req: NextRequest, parts: string[]) {
         { headers: privateHeaders },
       )
     }
-    const parsed = allowanceDetail.safeParse(row?.result)
+    const parsed = (current ? allowanceDetail : legacyAllowanceDetail).safeParse(row?.result)
     if (!parsed.success || parsed.data.id !== id) throw new Error('DEPENDENCY_UNAVAILABLE')
     return NextResponse.json(
       { data: parsed.data, meta: { request_id: requestId }, error: null },

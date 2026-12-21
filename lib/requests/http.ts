@@ -10,7 +10,9 @@ import { privateHeaders } from '@/lib/files/content'
 import {
   createRequest,
   decideRequest,
-  requestDetail,
+  v4RequestDetail,
+  v3RequestDetail,
+  v3RequestList,
   legacyRequestDetail,
   legacyRequestList,
   requestList,
@@ -39,20 +41,47 @@ const routes = {
   ':id/extension': { PUT: 'extend' },
   ':id/final-date': { PUT: 'finish' },
 } as const
+const readers = {
+  original: {
+    cursor: 'request-list',
+    items: legacyRequestList,
+    detail: legacyRequestDetail,
+    sql: 'select sgi.request_detail_v2($1,$2,$3) as result',
+  },
+  '3': {
+    cursor: 'request-list-v3',
+    items: v3RequestList,
+    detail: v3RequestDetail,
+    sql: 'select sgi.request_detail_v3($1,$2,$3) as result',
+  },
+  '4': {
+    cursor: 'request-list-v4',
+    items: requestList,
+    detail: v4RequestDetail,
+    sql: 'select sgi.request_detail_v4($1,$2,$3) as result',
+  },
+}
 function readList(
   query: Record<string, string>,
   context: string,
   tripOptions: boolean,
-  financeView: boolean,
+  view: keyof typeof readers,
 ) {
   const { cursor, ...filters } = (tripOptions ? tripOptionsQuery : requestQuery).parse(query)
+  if (
+    !tripOptions &&
+    'finance_state' in filters &&
+    filters.finance_state === 'recorded_settlement' &&
+    view !== '4'
+  )
+    throw new AccessError('INVALID_INPUT')
   const { after, sign } = pageCursor(
-    tripOptions ? 'trip-options' : financeView ? 'request-list-v3' : 'request-list',
+    tripOptions ? 'trip-options' : readers[view].cursor,
     context,
     filters,
     cursor,
   )
-  const items = tripOptions ? z.array(tripOption) : financeView ? requestList : legacyRequestList
+  const items = tripOptions ? z.array(tripOption) : readers[view].items
   return {
     input: { ...filters, after, limit: filters.limit + 1 },
     read(value: unknown) {
@@ -100,10 +129,11 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
       })
     const write = has(writes, operation)
     const { session, params } = await requestAccess(req, write, 'request')
-    const financeView = req.headers.get('x-sgi-request-view') === '3'
+    const version = req.headers.get('x-sgi-request-view')
+    const view = version === '3' || version === '4' ? version : 'original'
     const list =
       operation === 'list' || options
-        ? readList(Object.fromEntries(params), session.view.context, options, financeView)
+        ? readList(Object.fromEntries(params), session.view.context, options, view)
         : null
     if (!list && params.size) throw new AccessError('INVALID_INPUT')
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
@@ -131,12 +161,13 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
       key,
     ]
     if (operation === 'get') {
-      sql = financeView
-        ? 'select sgi.request_detail_v3($1,$2,$3) as result'
-        : 'select sgi.request_detail_v2($1,$2,$3) as result'
+      sql = readers[view].sql
       args = [...caller, target ?? null]
-    } else if (operation === 'list' && financeView) {
-      sql = 'select sgi.request_list_v3($1,$2,$3::text::jsonb) as result'
+    } else if (operation === 'list' && (view === '3' || view === '4')) {
+      sql =
+        view === '4'
+          ? 'select sgi.request_list_v4($1,$2,$3::text::jsonb) as result'
+          : 'select sgi.request_list_v3($1,$2,$3::text::jsonb) as result'
       args = [...caller, JSON.stringify(payload)]
     } else if (options) {
       sql = 'select sgi.trip_options($1,$2,$3::text::jsonb) as result'
@@ -151,13 +182,7 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
       )
     }
     const schema =
-      operation === 'transport'
-        ? tripDetail
-        : write
-          ? requestResult
-          : financeView
-            ? requestDetail
-            : legacyRequestDetail
+      operation === 'transport' ? tripDetail : write ? requestResult : readers[view].detail
     const result = schema.safeParse(row?.result)
     if (!result.success || (target && result.data.id !== target))
       throw new Error('DEPENDENCY_UNAVAILABLE')

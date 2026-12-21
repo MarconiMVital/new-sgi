@@ -224,3 +224,26 @@ test('a resposta separa autorização original, soma dos complementos, reprovaç
   ])
     expect(allowanceDetail.safeParse({ ...approved, ...patch }).success).toBe(false)
 })
+test('apenas a versão de prestação entrega a quinta categoria e grava nas verbas registradas', async () => {
+  const current = { 'X-SGI-Allowance-View': '2' }
+  result = { ...list, total: 1, items: [item], counts: { ...list.counts, recorded_settlement: 1 } }
+  expect((await call('?category=recorded_settlement', 'GET', undefined, current)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.allowance_command_v2')
+  expect((await call('?category=recorded_settlement')).status).toBe(422)
+  expect((await call('')).status).toBe(503)
+  result = {
+    ...detail,
+    finance_state: 'approved',
+    settlement_state: 'recorded',
+    final_cents: '10000',
+    total_cents: '10000',
+    decided_at: '2026-02-02T15:00:00Z',
+    decided_by_name: 'Avaliadora',
+  }
+  expect((await call('/' + id, 'GET', undefined, current)).status).toBe(200)
+  expect((await call('/' + id)).status).toBe(503)
+  const body = { revision: 2, amount_cents: '1000' }
+  expect((await call('/' + id + '/supplements', 'POST', body, current)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('sgi.allowance_command_v2')
+  expect(rows.mock.lastCall?.[1][2]).toBe('allowances.supplement')
+})

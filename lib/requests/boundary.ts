@@ -6,7 +6,7 @@ import { sessions } from '@/lib/auth/http'
 import { db } from '@/lib/auth/database'
 import { limit } from '@/lib/auth/records'
 import { privateHeaders } from '@/lib/files/content'
-import { createRequest } from './contracts'
+import { positiveCents, createRequest } from './contracts'
 import { matches, verifier } from '@/lib/auth/vault'
 
 const errors = {
@@ -15,6 +15,7 @@ const errors = {
   VALIDATION_FAILED: [422, 'Confira os campos indicados.'],
   ACTION_FORBIDDEN: [403, 'Esta ação não está disponível.'],
   FEATURE_DISABLED: [403, 'A seção necessária está desativada.'],
+  SUPPLEMENT_REQUIRED: [409, 'O uso excede a autorização. Confira o complemento necessário.'],
   PROJECT_CHANGED: [409, 'Os dados do projeto mudaram. Selecione o projeto novamente.'],
   STALE_REVISION: [409, 'A revisão mudou. Confira os dados antes de confirmar.'],
   STATE_CONFLICT: [409, 'A situação atual do registro impede esta alteração.'],
@@ -23,6 +24,9 @@ const errors = {
 } as const
 const fieldNames = new Set([
   ...Object.keys(createRequest.shape),
+  'used_cents',
+  'returned_cents',
+  'return_note',
   'amount_cents',
   'final_cents',
   'revision',
@@ -42,6 +46,7 @@ export function has<T extends object>(obj: T, key: PropertyKey): key is keyof T 
 
 export function failure(req: NextRequest, error: unknown, requestId: string) {
   let code: string, status: number, message: string
+  let missing_cents: string | undefined
   let fields: { path: string; code: string }[] | undefined
   if (error instanceof AccessError) ({ code, status, message } = error)
   else {
@@ -60,6 +65,8 @@ export function failure(req: NextRequest, error: unknown, requestId: string) {
         fieldNames.has(error.detail)
       )
         fields = [{ path: error.detail, code: 'invalid_value' }]
+      if (key === 'SUPPLEMENT_REQUIRED' && 'detail' in error)
+        missing_cents = positiveCents.safeParse(error.detail).data
       if (key === 'PROJECT_CHANGED') fields = [{ path: 'project_ids', code: 'stale_revision' }]
     }
     code = key
@@ -71,14 +78,18 @@ export function failure(req: NextRequest, error: unknown, requestId: string) {
   return req.method === 'HEAD'
     ? new NextResponse(null, { status, headers })
     : NextResponse.json(
-        { data: null, meta: { request_id: requestId }, error: { code, message, fields } },
+        {
+          data: null,
+          meta: { request_id: requestId },
+          error: { code, message, fields, missing_cents },
+        },
         { status, headers },
       )
 }
 export async function requestAccess(
   req: NextRequest,
   write: boolean,
-  area: 'request' | 'allowance',
+  area: 'request' | 'allowance' | 'settlement',
 ) {
   const origin = process.env.SGI_APP_ORIGIN
   if (
