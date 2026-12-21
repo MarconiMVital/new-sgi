@@ -19,6 +19,7 @@ const actor = z.strictObject({
   password: z.string().min(8),
 })
 const clients: APIRequestContext[] = []
+const authenticated = new Map<APIRequestContext, string>()
 const api = async (
   client: APIRequestContext,
   path: string,
@@ -69,10 +70,13 @@ try {
     assert.notEqual(accounts.writer.company_code, accounts.other.company_code)
     const second = await newClient()
     async function login(client: APIRequestContext, identity: z.infer<typeof actor>) {
+      await pin?.verify()
       await api(client, 'auth/login', 200, undefined, identity)
-      return z
+      const session = z
         .object({ context: z.uuid(), org_id: z.uuid(), role: z.literal('member') })
         .parse(await api(client, 'me', 200))
+      authenticated.set(client, session.context)
+      return session
     }
     stage = 'sessões A e B'
     const a = await login(first, accounts.writer),
@@ -153,8 +157,8 @@ try {
         await api(first, 'files/' + data.id + '/content?variant=preview', 404, a.context)
       }
     } finally {
-      await api(first, 'files/' + data.id + '/cancellation', 200, a.context, {}, randomUUID())
       await pin?.verify()
+      await api(first, 'files/' + data.id + '/cancellation', 200, a.context, {}, randomUUID())
     }
   }
   await pin?.verify()
@@ -173,5 +177,15 @@ try {
   console.error('SPEC 09 · ensaio interrompido em ' + stage + safe)
   process.exitCode = 1
 } finally {
+  const ended = await Promise.allSettled(
+    Array.from(authenticated, async ([client, context]) => {
+      await pin?.verify()
+      await api(client, 'auth/logout', 200, context, {})
+    }),
+  )
+  if (ended.some((result) => result.status === 'rejected')) {
+    console.error('Não foi possível confirmar o encerramento de todas as sessões do ensaio.')
+    process.exitCode = 1
+  }
   await Promise.all(clients.map((c) => c.dispose()))
 }
