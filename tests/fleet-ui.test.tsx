@@ -470,7 +470,7 @@ test('aviso próprio abre o alvo e marca apenas o item selecionado', async () =>
 test('o solicitante abre a própria correção e perde a ação após o reenvio', async () => {
   let correct = true
   api((p) => {
-    if (p === 'notifications?view=workspace')
+    if (p === 'notifications?view=workspace-v2')
       return ok([
         {
           id,
@@ -495,4 +495,32 @@ test('o solicitante abre a própria correção e perde a ação após o reenvio'
     expect(screen.queryByRole('link', { name: 'Corrigir solicitação' })).toBeNull(),
   )
   expect(screen.getByRole('heading', { name: 'Solicitação devolvida' })).toBeInTheDocument()
+})
+
+test('a decisão financeira informa o motivo como texto e abre a solicitação própria', async () => {
+  api((path) => {
+    if (path === 'notifications?view=workspace-v2')
+      return ok([
+        {
+          source: 'allowance',
+          id,
+          request_id: second,
+          decision: 'reject',
+          beneficiary: 'Sofia',
+          reason: 'Despesa <coberta> pela empresa.',
+          email_state: 'pending',
+          read_at: null,
+          occurred_at: '2026-12-21T10:00:00Z',
+        },
+      ])
+  })
+  show({ mode: 'notifications' }, rights(['request.read']))
+  await screen.findByRole('heading', { name: 'Verba reprovada' })
+  expect(screen.getByText('Despesa <coberta> pela empresa.')).toBeInTheDocument()
+  expect(screen.getByText('Sofia')).toBeInTheDocument()
+  expect(screen.getByText('Aprovada')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Ver solicitação' })).toHaveAttribute(
+    'href',
+    '/workspace/requests/' + second,
+  )
 })

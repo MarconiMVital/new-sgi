@@ -19,6 +19,12 @@ const states = {
   ineligible: 'Destinatário inelegível',
 }
 
+const decisionTitles = {
+  approve: 'Verba aprovada',
+  adjust: 'Verba ajustada',
+  reject: 'Verba reprovada',
+}
+
 const legacyNotification = fleetNotification.transform((n) => ({ ...n, source: 'fleet' as const }))
 const noticeList = z.array(workspaceNotification)
 const legacyList = z.array(legacyNotification)
@@ -34,7 +40,7 @@ export function FleetNotifications({
 }) {
   const [cursor, setCursor] = useState('')
   const params = new URLSearchParams()
-  if (combined) params.set('view', 'workspace')
+  if (combined) params.set('view', 'workspace-v2')
   if (cursor) params.set('cursor', cursor)
   const feed = useRead<z.infer<typeof workspaceNotification>[]>(
     context,
@@ -70,11 +76,40 @@ export function FleetNotifications({
       {feed.data.map((n) => (
         <section key={n.id} className="fleet-notice">
           <div className="platform-card">
-            <h2>{n.source === 'fleet' ? 'Alteração na filial' : 'Solicitação devolvida'}</h2>
+            <h2>
+              {n.source === 'allowance'
+                ? decisionTitles[n.decision]
+                : n.source === 'fleet'
+                  ? 'Alteração na filial'
+                  : 'Solicitação devolvida'}
+            </h2>
             <p>
               {formatInstant(n.occurred_at)} · {n.read_at ? 'Lida' : 'Não lida'}
             </p>
+            {n.source === 'allowance' && (
+              <dl className="platform-fields">
+                <div>
+                  <dt>Beneficiário</dt>
+                  <dd>{n.beneficiary}</dd>
+                </div>
+                <div>
+                  <dt>Situação da viagem</dt>
+                  <dd>Aprovada</dd>
+                </div>
+                {n.reason && (
+                  <div>
+                    <dt>Motivo informado</dt>
+                    <dd>{n.reason}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
             <div className="platform-actions">
+              {n.source === 'allowance' && (
+                <Button asChild>
+                  <Link href={'/workspace/requests/' + n.request_id}>Ver solicitação</Link>
+                </Button>
+              )}
               {n.source === 'fleet' && read && (
                 <Button asChild>
                   <Link href={fleetRoot + '/' + n.vehicle_id}>Ver veículo</Link>
@@ -94,7 +129,7 @@ export function FleetNotifications({
                   onClick={async () => {
                     if (
                       await command.send(
-                        'notifications/' + n.id + '/read' + (combined ? '?view=workspace' : ''),
+                        'notifications/' + n.id + '/read' + (combined ? '?view=workspace-v2' : ''),
                         {},
                         'PUT',
                       )

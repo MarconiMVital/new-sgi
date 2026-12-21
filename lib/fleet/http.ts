@@ -55,7 +55,7 @@ const paged = {
   },
   'notifications.list': { query: listParams, item: fleetNotification },
   'workspace.list': {
-    query: listParams.extend({ view: z.literal('workspace') }),
+    query: listParams.extend({ view: z.enum(['workspace', 'workspace-v2']) }),
     item: workspaceNotification,
   },
 }
@@ -251,7 +251,8 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     const params = req.nextUrl.searchParams
     if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
     const query = Object.fromEntries(params)
-    const combinedInbox = area === 'notifications' && query.view === 'workspace'
+    const combinedInbox =
+      area === 'notifications' && (query.view === 'workspace' || query.view === 'workspace-v2')
     if (combinedInbox) operation = write ? 'workspace.read' : 'workspace.list'
     const page = has(paged, operation) ? readPage(operation, query, session.view.context) : null
     if (!page) {
@@ -259,7 +260,7 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
         z.strictObject({ view: z.literal('edit') }).parse(query)
         operation = 'vehicles.edit'
       } else if (operation === 'workspace.read')
-        z.strictObject({ view: z.literal('workspace') }).parse(query)
+        z.strictObject({ view: z.enum(['workspace', 'workspace-v2']) }).parse(query)
       else empty.parse(query)
     }
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
@@ -268,9 +269,11 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     const [row] =
       area === 'notifications'
         ? await db.rows<{ result: unknown }>(
-            combinedInbox
-              ? 'select sgi.workspace_notifications($1,$2,$3,$4,$5) as result'
-              : 'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
+            query.view === 'workspace-v2'
+              ? 'select sgi.workspace_notifications_v2($1,$2,$3,$4,$5) as result'
+              : combinedInbox
+                ? 'select sgi.workspace_notifications($1,$2,$3,$4,$5) as result'
+                : 'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
             [
               ...actor,
               write ? 'read' : 'list',

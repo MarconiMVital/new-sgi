@@ -10,7 +10,7 @@
     "lineWidth": 100
   },
   "tasks": {
-    "test": "deno fmt --check && deno lint && deno check --frozen file-transfer/index.ts file-worker/index.ts auth-code/index.ts platform-notifications/index.ts fleet-notifications/index.ts request-notifications/index.ts report-pdf/index.ts report-xlsx/index.ts tests/*.ts && deno test --frozen tests/ && deno run --frozen --allow-read=../../lib/fixtures/report.json tests/sample.ts --check",
+    "test": "deno fmt --check && deno lint && deno check --frozen file-transfer/index.ts file-worker/index.ts auth-code/index.ts platform-notifications/index.ts fleet-notifications/index.ts request-notifications/index.ts allowance-notifications/index.ts report-pdf/index.ts report-xlsx/index.ts tests/*.ts && deno test --frozen tests/ && deno run --frozen --allow-read=../../lib/fixtures/report.json tests/sample.ts --check",
     "bench": "deno run --frozen --allow-write=../../artifacts --allow-read=../../artifacts --allow-run=deno tests/benchmark.ts",
     "sample": "deno run --frozen --allow-write=../../lib/fixtures tests/sample.ts"
   },
