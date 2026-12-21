@@ -35,12 +35,10 @@ function resource(path: string) {
 
 function configuration(env: FileEnvironment) {
   const { base, local } = fileProject(env)
-  const origin = new URL(z.url().parse(env.get('SGI_APP_ORIGIN')))
-  if (
-    local
-      ? origin.protocol !== 'http:' || !localHosts.includes(origin.hostname)
-      : origin.origin !== alias
-  ) throw new TransferError(503)
+  const origin = new URL(local ? z.url().parse(env.get('SGI_APP_ORIGIN')) : alias)
+  if (local && (origin.protocol !== 'http:' || !localHosts.includes(origin.hostname))) {
+    throw new TransferError(503)
+  }
   const endpoint = new URL(
     env.get('SGI_FILE_ACCESS_URL') ?? '/api/v1/files/transfer-access',
     origin,

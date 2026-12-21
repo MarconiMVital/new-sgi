@@ -299,6 +299,69 @@ Deno.test('TUS mantém path interno e JWT no servidor e reautoriza POST, HEAD e 
   assert(reads >= 9)
 })
 
+Deno.test('ingresso Dev usa o alias da develop e entrega a credencial apenas à porta exata do BFF', async () => {
+  const alias = 'https://new-sgi-git-develop-osiris-7bfb.vercel.app'
+  const global = 'https://outro-servico.sgi.example'
+  const ref = 'voiwimgnyneiakdcksot', project = 'https://' + ref + '.supabase.co'
+  const bff = alias + '/api/v1/files/transfer-access'
+  const location = '/storage/v1/upload/resumable/abc'
+  const settings = {
+    SGI_ENV: 'development',
+    SGI_APP_ORIGIN: global,
+    SGI_DEV_PROJECT_REF: ref,
+    SUPABASE_URL: project,
+    SGI_FILE_VERCEL_PROTECTION_BYPASS: 'protecao-sintetica',
+  }
+  const seen: Request[] = []
+  const send: typeof fetch = (input, init) => {
+    const req = new Request(input, init)
+    seen.push(req)
+    if (req.url === bff) {
+      return Promise.resolve(Response.json({
+        object_key: 'abc',
+        media_type: 'image/png',
+        size_bytes: 71,
+        location,
+        access_token: 'jwt-sintetico',
+      }))
+    }
+    return Promise.resolve(new Response(null, { headers: { 'upload-offset': '0' } }))
+  }
+  const head = (origin: string, extra: Record<string, string> = {}) =>
+    fileTransfer(env({ ...settings, ...extra }), send)(
+      new Request(project + '/functions/v1/file-transfer/' + id, {
+        method: 'HEAD',
+        headers: { origin, authorization: 'Bearer ' + ticket, 'tus-resumable': '1.0.0' },
+      }),
+    )
+  for (const origin of [global, org, alias + '.outro.example']) {
+    const denied = await head(origin)
+    assert.equal(denied.status, 403)
+    assert.equal(denied.headers.get('access-control-allow-origin'), null)
+  }
+  for (
+    const dest of [global + '/api/v1/files/transfer-access', alias + '/outra-rota', bff + '?x']
+  ) {
+    assert.equal((await head(alias, { SGI_FILE_ACCESS_URL: dest })).status, 503)
+  }
+  assert.equal(seen.length, 0)
+  const ok = await head(alias)
+  assert.equal(ok.status, 200)
+  assert.equal(ok.headers.get('access-control-allow-origin'), alias)
+  assert.deepEqual(seen.map((req) => [req.method, req.url, req.redirect]), [
+    ['POST', bff, 'error'],
+    ['HEAD', project + location, 'error'],
+  ])
+  const [broker, storage] = seen
+  assert(broker && storage)
+  assert.equal(broker.headers.get('x-sgi-transfer-secret'), 't'.repeat(32))
+  assert.equal(broker.headers.get('x-vercel-protection-bypass'), 'protecao-sintetica')
+  assert.deepEqual(await broker.json(), { id, ticket, operation: 'get' })
+  assert.equal(storage.headers.get('authorization'), 'Bearer jwt-sintetico')
+  assert.equal(storage.headers.get('x-sgi-transfer-secret'), null)
+  assert.equal(storage.headers.get('x-vercel-protection-bypass'), null)
+})
+
 Deno.test('prévia opcional de imagem reduz dimensões, preserva o original e reautoriza a publicação', async () => {
   const pic = new PNG({ width: 640, height: 480 })
   pic.data.fill(170)
