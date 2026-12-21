@@ -137,3 +137,26 @@
     }
   }
 }
+.trip-grid {
+  align-items: start;
+}
+.request-form .platform-card p,
+.trip-grid aside {
+  overflow-wrap: anywhere;
+}
+.trip-grid input:read-only {
+  background: var(--sgi-cor-tint);
+}
+@media (max-width: 767px) {
+  .request-form.trip-grid .platform-card,
+  .trip-form .platform-card {
+    padding: var(--sgi-espaco-12);
+    gap: var(--sgi-espaco-12);
+  }
+}
+.trip-select-row {
+  border-top: 1px solid var(--sgi-cor-line);
+  padding-block: var(--sgi-espaco-16);
+  display: grid;
+  gap: var(--sgi-espaco-8);
+}

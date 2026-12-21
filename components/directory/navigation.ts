@@ -16,6 +16,7 @@ export function workspaceAccess(permissions: SessionPermissions) {
     request_org: granted('request.read'),
     request_create: requestGrant('request.create', 'self') || direct,
     request_review: review,
+    trip_usage: permissions.lead && requestGrant('trip.usage', 'lead'),
     request_direct: direct && review,
     notifications: (permissions.lead && fleetRead) || readRequests,
     admin: permissions.admin,
@@ -38,6 +39,9 @@ export function canOpenWorkspace(path: string[], access: ReturnType<typeof works
       return target === 'new' || action === 'edit' ? access.fleet_write : access.fleet_read
     case 'requests':
       if (target === 'new') return access.request_create
+      if (target === 'transport') return access.trip_usage || access.request_review
+      if (action === 'usage') return access.trip_usage
+      if (action === 'transport' || action === 'return-date') return access.request_review
       if (action === 'correct') return access.request_create && access.request_read
       if (target === 'queue') return access.request_review && access.request_read
       return access.request_read
@@ -68,6 +72,7 @@ export function directoryLinks(
         | 'request_org'
         | 'request_create'
         | 'request_review'
+        | 'trip_usage'
       >
     >,
   managesCatalogs = false,
@@ -124,6 +129,12 @@ export function directoryLinks(
     result.push({
       path: '/workspace/requests/queue',
       label: 'Fila da matriz',
+      icon: '/auth/layers.svg',
+    })
+  if (a.trip_usage || a.request_review)
+    result.push({
+      path: '/workspace/requests/transport',
+      label: 'Transporte e uso',
       icon: '/auth/layers.svg',
     })
   if (a.notifications || a.lead)

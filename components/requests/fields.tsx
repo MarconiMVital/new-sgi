@@ -13,6 +13,8 @@ import {
   stageLabels,
   type Amounts,
   type Assignments,
+  type AssignmentChoice,
+  transportLabels,
   type Stage,
 } from './model'
 
@@ -24,7 +26,7 @@ export const passengers = passengerOption
 export const projects = requestProjectOption
   .transform((p) => ({ id: p.id, name: projectName(p), revision: p.revision }))
   .array()
-const vehicles = transportOption
+export const vehicles = transportOption
   .transform((v) => ({ id: v.id, name: [v.plate, v.make, v.model].filter(Boolean).join(' · ') }))
   .array()
 
@@ -195,7 +197,11 @@ export function reviewErrors(
 ) {
   const errors: Record<string, string> = {}
   for (const stage of stages)
-    if (!selected[stage]) errors['vehicle-' + stage] = 'Selecione um veículo ativo da frota.'
+    if (
+      (selected[stage]?.transport ?? 'company_vehicle') === 'company_vehicle' &&
+      !selected[stage]?.vehicle
+    )
+      errors['vehicle-' + stage] = 'Selecione um veículo ativo da frota.'
   for (const line of lines)
     if (!signedCents(amounts[line.id] ?? ''))
       errors['review-' + line.id] = 'Informe um valor positivo em reais.'
@@ -214,7 +220,7 @@ export function ReviewFields({
   context: string
   stages: Stage[]
   selected: Assignments
-  onChoose: (stage: Stage, v: UnitOption | null) => void
+  onChoose: (stage: Stage, v: AssignmentChoice) => void
   lines: ReviewLine[]
   amounts: Amounts
   onAmount: (id: string, v: string) => void
@@ -224,21 +230,46 @@ export function ReviewFields({
     <>
       <section className="platform-card">
         <h2>Transporte definido pelo gestor</h2>
-        <p>Veículo da empresa</p>
-        {stages.map((stage) => (
-          <ReferenceField
-            key={stage}
-            context={context}
-            name={'vehicle-' + stage}
-            label={'Veículo da frota · ' + stageLabels[stage]}
-            purpose="transport"
-            path="vehicles"
-            schema={vehicles}
-            selected={selected[stage] ?? null}
-            onSelect={(v) => onChoose(stage, v)}
-            error={errors['vehicle-' + stage]}
-          />
-        ))}
+        {stages.map((stage) => {
+          const choice = selected[stage] ?? { transport: 'company_vehicle', vehicle: null }
+          return (
+            <div className="request-pair" key={stage}>
+              <label className="auth-field">
+                Transporte · {stageLabels[stage]}
+                <select
+                  value={choice.transport}
+                  onChange={(event) => {
+                    const kind = event.target.value
+                    if (Object.hasOwn(transportLabels, kind))
+                      onChoose(stage, {
+                        transport: kind as AssignmentChoice['transport'],
+                        vehicle: null,
+                      })
+                  }}
+                >
+                  {Object.entries(transportLabels).map(([code, label]) => (
+                    <option value={code} key={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {choice.transport === 'company_vehicle' && (
+                <ReferenceField
+                  context={context}
+                  name={'vehicle-' + stage}
+                  label={'Veículo da frota · ' + stageLabels[stage]}
+                  purpose="transport"
+                  path="vehicles"
+                  schema={vehicles}
+                  selected={choice.vehicle}
+                  onSelect={(vehicle) => onChoose(stage, { ...choice, vehicle })}
+                  error={errors['vehicle-' + stage]}
+                />
+              )}
+            </div>
+          )
+        })}
       </section>
       {lines.length > 0 && (
         <section className="platform-card">

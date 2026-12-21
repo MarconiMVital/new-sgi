@@ -4,7 +4,7 @@ import { build } from 'vite'
 import { resolve, join } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { fixtureData, id } from '../requests-browser/fixture'
+import { fixtureData, id, second, trip, detail } from '../requests-browser/fixture'
 const origin = 'http://127.0.0.1:3198'
 const root = origin + '/workspace/requests'
 let output: string
@@ -32,9 +32,67 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (output) await rm(output, { recursive: true, force: true })
 })
-async function mount(page: Page) {
+async function mount(page: Page, approved?: ReturnType<typeof trip>) {
   await page.route(origin + '/**', async (route) => {
     const path = new URL(route.request().url()).pathname
+    if (approved && path.startsWith('/api/v1/')) {
+      if (['PUT', 'POST'].includes(route.request().method())) {
+        const body = route.request().postDataJSON()
+        approved.revision++
+        const at = '2026-12-10T14:00:00Z'
+        if (path.endsWith('transport-replacements')) {
+          const previous = approved.assignments[0]!
+          previous.valid_until = at
+          previous.reserved = false
+          approved.assignments.push({
+            ...previous,
+            id: second,
+            vehicle_id: second,
+            plate: 'KLM-8834',
+            valid_from: at,
+            valid_until: null,
+            effective_at: at,
+            replaces_id: previous.id,
+            reason: body.reason,
+            reserved: true,
+          })
+          approved.events.push({
+            revision: approved.revision,
+            operation: 'trips.replace',
+            actor_name: 'Rafael Lima',
+            at,
+            changes: { assignment_id: second },
+          })
+        } else if (path.includes('/usage/')) {
+          const [, day, vehicle] = path.split('/usage/').join('/').split('/').slice(-3)
+          approved.usage = body.entries.map((e: { km: string; project_id: string }) => ({
+            ...e,
+            day,
+            vehicle_id: vehicle,
+          }))
+          approved.events.push({
+            revision: approved.revision,
+            operation: 'trips.usage',
+            actor_name: 'Rafael Lima',
+            at,
+            changes: { day: day!, vehicle_id: vehicle! },
+          })
+        } else {
+          approved.final_date = approved.effective_end = body.final_date
+          approved.status = 'ended'
+        }
+        return route.fulfill({
+          json: { data: { id, revision: approved.revision, state: 'approved' } },
+        })
+      }
+
+      if (path.endsWith('/' + id)) return route.fulfill({ json: { data: detail('approved') } })
+      if (path.endsWith('/transport')) return route.fulfill({ json: { data: approved } })
+      if (path.endsWith('/vehicles'))
+        return route.fulfill({
+          json: { data: [{ id: second, plate: 'KLM-8834', make: 'Renault', model: 'Master' }] },
+        })
+    }
     if (route.request().method() === 'POST' && path.endsWith('/resubmissions'))
       return route.fulfill({ json: { data: { id, revision: 3, state: 'pending' } } })
     if (path.startsWith('/api/v1/'))
@@ -132,4 +190,79 @@ for (const width of [1360, 390])
     else await submit.click()
     await expect(page.getByRole('heading', { name: 'Pedido reenviado' })).toBeVisible()
     await capture('reenviado')
+  })
+
+for (const width of [1360, 390])
+  test('compara transporte, uso e retorno em ' + width, async ({ page }, info) => {
+    const d = trip()
+    await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'))
+    await mount(page, d)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const visit = async (path: string) => page.goto(root + '/' + id + path + '?lead')
+    const capture = async (name: string) => {
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      expect(
+        (
+          await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+        ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+      ).toEqual([])
+      await page.screenshot({ path: info.outputPath(name + '-' + width + '.png') })
+    }
+    await visit('')
+    await expect(page.getByRole('link', { name: 'Uso por projeto' })).toBeVisible()
+    await capture('trip-detail')
+    await visit('/transport')
+    await page.getByLabel('Novo veículo', { exact: true }).selectOption(second)
+    await page.getByLabel('Data e hora da troca (São Paulo)').fill('2026-12-10T11:00')
+    const reason = page.getByLabel('Motivo obrigatório')
+    await reason.fill('Pneu danificado durante o trajeto.')
+    await capture('trip-change')
+    if (width === 1360) {
+      await reason.focus()
+      for (const w of [1199, 1200, 1024, 768, 767, 390, 1360]) {
+        await page.setViewportSize({ width: w, height: w === 390 ? 844 : 900 })
+        await expect(reason).toBeFocused()
+        await expect(reason).toHaveValue('Pneu danificado durante o trajeto.')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(w)
+      }
+    }
+    await page.getByRole('button', { name: 'Confirmar troca' }).click()
+    await expect(page.getByRole('heading', { name: 'Troca registrada' })).toBeVisible()
+    await capture('trip-change-done')
+    await visit('/usage')
+    await page.getByLabel('Dia de uso').fill('2026-12-10')
+    await page.getByLabel('Veículo atribuído').selectOption(id)
+    await page.getByLabel('P-104 · Expansão Sul · Vale (km)').fill('80')
+    await page.getByLabel('P-208 · Operação Litoral · Interno (km)').fill('20')
+    await capture('trip-usage')
+    await page.getByRole('button', { name: 'Salvar quilômetros' }).click()
+    await expect(page.getByText('100 km distribuídos · 2 projetos')).toBeVisible()
+    await capture('trip-usage-done')
+    await visit('/return-date')
+    await page.getByLabel('Data final').fill('2026-12-12')
+    await capture('trip-return')
+    await page.getByLabel('Data final').fill('2026-12-01')
+    await page.getByRole('button', { name: 'Confirmar data' }).click()
+    await expect(page.getByLabel('Data final')).toHaveAttribute('aria-invalid', 'true')
+    await capture('trip-return-error')
+    await page.getByLabel('Data final').fill('2026-12-12')
+    await page.getByRole('button', { name: 'Confirmar data' }).click()
+    await expect(page.getByRole('heading', { name: 'Término registrado' })).toBeVisible()
+    await capture('trip-return-done')
+    d.status = 'in_progress'
+    d.final_date = null
+    d.effective_end = d.return_date = '2026-12-13'
+    for (const [day, title, name] of [
+      ['2026-12-14', 'Prorrogar viagem?', 'extension'],
+      ['2026-12-12', 'Antecipar retorno?', 'early'],
+    ] as const) {
+      await visit('/return-date')
+      await page.getByLabel('Data final').fill(day)
+      const review = page.getByRole('button', { name: 'Revisar alteração' })
+      if (width === 390) await review.tap()
+      else await review.click()
+      await expect(page.getByRole('heading', { name: title })).toBeFocused()
+      await capture('trip-' + name)
+    }
   })
