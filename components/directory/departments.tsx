@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { usePlatformCommand } from '@/components/platform/data'
@@ -9,9 +9,11 @@ import {
   mutationResult,
   type Department,
 } from '@/lib/directory/contracts'
-import { applyServerFields, CommandFeedback, focusInvalid, TextField } from './fields'
+import { applyServerFields, CommandFeedback, showInvalid, TextField } from './fields'
 import type { Saved } from './forms'
 import { DirectoryList } from './list'
+import { ConfirmDialog } from '@/components/permissions/common'
+import { SuccessNotice } from '@/components/ui/feedback'
 
 const departments = department.array()
 
@@ -30,8 +32,7 @@ export function DepartmentForm({
     const data = createDepartment.safeParse({ name: new FormData(form).get('name') })
     if (!data.success) {
       const fields = { name: 'Informe o nome do setor, com até 200 caracteres.' }
-      setErrors(fields)
-      focusInvalid(form, fields)
+      showInvalid(form, fields, setErrors)
       return
     }
     setErrors({})
@@ -65,27 +66,15 @@ function Deactivation({
   item,
   close,
   done,
+  reopen,
 }: {
   context: string
   item: Department
   close: () => void
+  reopen: () => void
   done: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null),
-    cancel = useRef<HTMLButtonElement>(null)
   const command = usePlatformCommand(context, mutationResult, true)
-  const title = useId(),
-    description = useId()
-  useEffect(() => {
-    const current = dialog.current
-    current?.showModal()
-    cancel.current?.focus()
-    return () => current?.close()
-  }, [])
-  function cancelAction() {
-    dialog.current?.close()
-    close()
-  }
   async function confirm() {
     if (
       await command.send('departments/' + item.id + '/deactivations', { revision: item.revision })
@@ -93,41 +82,25 @@ function Deactivation({
       done()
   }
   return (
-    <dialog
-      className="directory-dialog"
-      ref={dialog}
-      aria-labelledby={title}
-      aria-describedby={description}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!command.busy) cancelAction()
-      }}
+    <ConfirmDialog
+      title="Desativar setor?"
+      label={command.busy ? 'Desativando…' : 'Desativar setor'}
+      busy={command.busy}
+      blocked={command.issue?.code === 'STALE_REVISION'}
+      issue={<CommandFeedback issue={command.issue} onReopen={reopen} />}
+      onCancel={close}
+      onConfirm={confirm}
     >
-      <h2 id={title}>Desativar setor?</h2>
-      <p id={description}>
-        <strong>{item.name}</strong> deixará de aparecer em novas atribuições. Os colaboradores e o
-        histórico mantêm o vínculo existente.
-      </p>
-      <CommandFeedback issue={command.issue} />
-      <div className="platform-actions">
-        <Button ref={cancel} variant="outline" disabled={command.busy} onClick={cancelAction}>
-          Cancelar
-        </Button>
-        <Button className="platform-danger" disabled={command.busy} onClick={confirm}>
-          {command.busy ? 'Desativando…' : 'Desativar setor'}
-        </Button>
-      </div>
-    </dialog>
+      <strong>{item.name}</strong> deixará de aparecer em novas atribuições. Os colaboradores e o
+      histórico mantêm o vínculo existente.
+    </ConfirmDialog>
   )
 }
 export function DepartmentList({ context }: { context: string }) {
   const [target, setTarget] = useState<Department>()
   const [revision, setRevision] = useState(0)
+  const [saved, setSaved] = useState(false)
   const trigger = useRef<HTMLButtonElement | null>(null)
-  const notice = useRef<HTMLParagraphElement>(null)
-  useEffect(() => {
-    if (revision) notice.current?.focus()
-  }, [revision])
   function dismiss() {
     setTarget(undefined)
     trigger.current?.focus()
@@ -135,20 +108,11 @@ export function DepartmentList({ context }: { context: string }) {
   function done() {
     setTarget(undefined)
     setRevision((n) => n + 1)
+    setSaved(true)
   }
   return (
     <>
-      {revision > 0 && (
-        <p
-          key={revision}
-          ref={notice}
-          tabIndex={-1}
-          className="platform-notice ok directory-status"
-          role="status"
-        >
-          Setor desativado.
-        </p>
-      )}
+      {saved && <SuccessNotice key={revision}>Setor desativado.</SuccessNotice>}
       <DirectoryList
         key={revision}
         area="departments"
@@ -171,6 +135,7 @@ export function DepartmentList({ context }: { context: string }) {
               variant="outline"
               onClick={(event) => {
                 trigger.current = event.currentTarget
+                setSaved(false)
                 setTarget(item)
               }}
             >
@@ -181,7 +146,18 @@ export function DepartmentList({ context }: { context: string }) {
           )
         }
       />
-      {target && <Deactivation context={context} item={target} close={dismiss} done={done} />}
+      {target && (
+        <Deactivation
+          context={context}
+          item={target}
+          close={dismiss}
+          done={done}
+          reopen={() => {
+            dismiss()
+            setRevision((n) => n + 1)
+          }}
+        />
+      )}
     </>
   )
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { CompaniesScreen, type CompanyView } from '@/components/platform/shell'
 import { SetupStatus, UsageSummary, adminState } from '@/components/platform/tasks'
@@ -157,6 +157,16 @@ test('detalhe edita cadastro permitido, recupera revisão e conserva código', a
     name: 'Novo',
     revision: 1,
   })
+  f.mockResolvedValueOnce(reply({ ...fixture, name: 'Edição concorrente', revision: 2 }))
+  click('Atualizar empresa')
+  await screen.findByText('Edição concorrente')
+  expect(screen.getByLabelText('Nome')).toHaveValue('Novo')
+  click('Confirmar revisão')
+  expect(f.mock.calls).toHaveLength(3)
+  f.mockResolvedValueOnce(reply({ ...fixture, name: 'Novo', revision: 3 }))
+  click('Salvar cadastro')
+  await screen.findByRole('heading', { name: 'Empresa salva' })
+  expect(JSON.parse(f.mock.calls[3]![1].body)).toEqual({ name: 'Novo', revision: 2 })
 })
 const deliveryStatus = {
   provision_job_state: 'done',
@@ -191,6 +201,31 @@ test('configuração inicial aceita seleção do IBGE e atualiza estado do envio
     revision: 1,
   })
 })
+test('setas mantêm o município ativo na área de rolagem e o foco no campo', async () => {
+  const choose = vi.fn()
+  api().mockResolvedValue(reply([city, { ...city, name: 'Santos Dumont', code: '3160700' }]))
+  render(<CityField context={context} onSelect={choose} />)
+  const combo = screen.getByRole('combobox')
+  combo.focus()
+  fireEvent.change(combo, { target: { value: 'Santos' } })
+  const [first, second] = await screen.findAllByRole('option')
+  const box = screen.getByRole('listbox')
+  Object.defineProperty(box, 'clientHeight', { value: 44 })
+  const bounds = (top: number) => new DOMRect(0, top, 200, 44)
+  vi.spyOn(box, 'getBoundingClientRect').mockImplementation(() => bounds(0))
+  vi.spyOn(first!, 'getBoundingClientRect').mockImplementation(() => bounds(-box.scrollTop))
+  vi.spyOn(second!, 'getBoundingClientRect').mockImplementation(() => bounds(44 - box.scrollTop))
+  fireEvent.keyDown(combo, { key: 'ArrowDown' })
+  fireEvent.keyDown(combo, { key: 'ArrowDown' })
+  expect(box.scrollTop).toBe(44)
+  expect(combo).toHaveAttribute('aria-activedescendant', second!.id)
+  fireEvent.keyDown(combo, { key: 'ArrowUp' })
+  expect(box.scrollTop).toBe(0)
+  expect(combo).toHaveFocus()
+  fireEvent.keyDown(combo, { key: 'Enter' })
+  expect(choose).toHaveBeenLastCalledWith(city)
+})
+
 test('seletor vazio e busca sem resultados preservam a entrada', async () => {
   const f = api()
   render(<CityField context={context} onSelect={vi.fn()} />)
@@ -316,6 +351,7 @@ test('consumo exibe zero medido, inteiros exatos, faixa compartilhada e mediçã
   await screen.findByText('Relatórios')
   expect(screen.getAllByText('0 arquivos · 0 bytes')).toHaveLength(2)
   expect(screen.getByText(/Crítico/)).toBeVisible()
+  expect(screen.getByText(/Crítico/).closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
   cleanup()
   render(
     <UsageSummary
@@ -400,4 +436,66 @@ test('ativação posterior conserva a falha de entrega e um aceite incerto exige
   )
   expect(screen.getByText(/registre a conciliação/)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Retomar configuração' })).toBeNull()
+})
+
+test('o destino atual fecha o menu e o foco acompanha a faixa de navegação', async () => {
+  let desktop = false
+  const media = new EventTarget()
+  vi.stubGlobal('matchMedia', () => Object.assign(media, { matches: desktop }))
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false
+        this.dispatchEvent(new Event('close'))
+      },
+    },
+  })
+  const { Frame } = await import('@/components/platform/frame')
+  render(
+    <Frame
+      title="Cadastros"
+      logout={vi.fn()}
+      logoutFailed={false}
+      tenant={{
+        company: 'Empresa de ensaio',
+        role: 'Colaborador',
+        person: '',
+        section: 'Cadastros',
+        navigation: (
+          <a aria-current="page" href="#atual">
+            Atual
+          </a>
+        ),
+      }}
+    >
+      Cadastros da empresa
+    </Frame>,
+  )
+  expect(screen.getByRole('img', { name: 'Avatar da conta' })).toBeInTheDocument()
+  const trigger = screen.getByRole('button', { name: 'Abrir menu' })
+  fireEvent.click(trigger)
+  const drawer = await screen.findByRole('dialog')
+  fireEvent.click(drawer.querySelector('a')!)
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  expect(trigger).toHaveFocus()
+  fireEvent.click(trigger)
+  screen.getByRole('dialog').querySelector('a')?.focus()
+  desktop = true
+  Object.assign(media, { matches: true })
+  act(() => media.dispatchEvent(new Event('change')))
+  const active = screen.getByRole('link', { name: 'Atual' })
+  expect(active).toHaveFocus()
+  desktop = false
+  Object.assign(media, { matches: false })
+  act(() => media.dispatchEvent(new Event('change')))
+  expect(trigger).toHaveFocus()
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
 })

@@ -1,7 +1,9 @@
 'use client'
 import Link from 'next/link'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { OptionSearch } from '@/components/ui/option-search'
 import { Button } from '@/components/ui/button'
+import { keepDialogFocus } from '@/components/ui/dialog-focus'
 import { Loading, useRead } from '@/components/platform/data'
 import { member, type Member, type Grant } from '@/lib/permissions/contracts'
 
@@ -113,7 +115,21 @@ export function MemberPicker({
 }) {
   const [cursor, setCursor] = useState('')
   const [filter, setFilter] = useState('')
+  const [searching, setSearching] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const id = useId()
   const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(filter.trim()), 180)
+    return () => clearTimeout(timer)
+  }, [filter])
+  function closeSearch(restoreFocus = true) {
+    setSearching(false)
+    setCursor('')
+    setFilter('')
+    setQuery('')
+    if (restoreFocus) trigger.current?.focus()
+  }
   const params = new URLSearchParams()
   if (query) params.set('q', query)
   if (cursor) params.set('cursor', cursor)
@@ -124,7 +140,13 @@ export function MemberPicker({
     true,
   )
   return (
-    <div className="auth-field permission-picker">
+    <div
+      className="auth-field permission-picker"
+      onBlur={(e) => {
+        if (searching && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          closeSearch(false)
+      }}
+    >
       <label>
         {label}
         <select
@@ -132,42 +154,46 @@ export function MemberPicker({
           onChange={(e) => onSelect(rows.data?.find((m) => m.id === e.target.value) ?? null)}
         >
           <option value="">Selecione</option>
-          {selected && !rows.data?.some((m) => m.id === selected.id) && (
+          {selected && (searching || !rows.data?.some((m) => m.id === selected.id)) && (
             <option value={selected.id}>
               {selected.full_name} · {selected.unit_name}
             </option>
           )}
-          {rows.data?.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.full_name} · {m.unit_name}
-            </option>
-          ))}
+          {!searching &&
+            rows.data?.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.full_name} · {m.unit_name}
+              </option>
+            ))}
         </select>
       </label>
-      {(rows.next || cursor || query || (rows.data?.length ?? 0) > 12) && (
-        <details>
-          <summary>Buscar por nome</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              setQuery(filter.trim())
-              setCursor('')
-            }}
-          >
-            <label>
-              Nome da pessoa
-              <input
-                type="search"
-                value={filter}
-                maxLength={160}
-                onChange={(e) => setFilter(e.target.value)}
-              />
-            </label>
-            <Button type="submit" variant="outline">
-              Buscar
-            </Button>
-          </form>
-        </details>
+      {(rows.next || cursor || searching || (rows.data?.length ?? 0) > 12) && (
+        <Button
+          ref={trigger}
+          variant="ghost"
+          aria-expanded={searching}
+          onClick={() => (searching ? closeSearch() : setSearching(true))}
+        >
+          Buscar por nome
+        </Button>
+      )}
+      {searching && (
+        <OptionSearch
+          id={id}
+          label="Nome da pessoa"
+          text={filter}
+          options={filter.trim() === query ? (rows.data ?? []) : []}
+          optionName={(m) => m.full_name + ' · ' + m.unit_name}
+          onText={(value) => {
+            setFilter(value)
+            setCursor('')
+          }}
+          onChoose={(m) => {
+            onSelect(m)
+            closeSearch()
+          }}
+          onCancel={closeSearch}
+        />
       )}
       {!rows.data && <ReadFailure {...rows} />}
       {rows.data?.length === 0 && (
@@ -212,6 +238,7 @@ export function ConfirmDialog({
   onConfirm,
   label,
   issue,
+  blocked = false,
 }: {
   title: string
   children: ReactNode
@@ -219,8 +246,10 @@ export function ConfirmDialog({
   onCancel: () => void
   onConfirm: () => void
   label: string
+  blocked?: boolean
   issue?: ReactNode
 }) {
+  const titleId = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -237,20 +266,23 @@ export function ConfirmDialog({
     <dialog
       className="directory-dialog"
       ref={ref}
-      aria-labelledby="permission-dialog-title"
+      aria-labelledby={titleId}
+      aria-describedby={titleId + '-effect'}
+      aria-busy={busy}
+      onKeyDown={keepDialogFocus}
       onCancel={(e) => {
         e.preventDefault()
         if (!busy) onCancel()
       }}
     >
-      <h2 id="permission-dialog-title">{title}</h2>
-      <p>{children}</p>
+      <h2 id={titleId}>{title}</h2>
+      <p id={titleId + '-effect'}>{children}</p>
       {issue}
       <div className="platform-actions">
         <Button ref={cancel} variant="outline" disabled={busy} onClick={onCancel}>
           Cancelar
         </Button>
-        <Button className="platform-danger" disabled={busy} onClick={onConfirm}>
+        <Button variant="destructive" disabled={busy || blocked} onClick={onConfirm}>
           {label}
         </Button>
       </div>

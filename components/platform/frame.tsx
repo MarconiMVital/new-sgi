@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { UserRound } from 'lucide-react'
@@ -40,18 +40,40 @@ export function Frame({
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null),
     trigger = useRef<HTMLButtonElement>(null)
+  const drawerId = useId()
+  const sidebar = useRef<HTMLElement>(null)
+  const equivalentHref = useRef<string | null>(null)
+  const person = tenant?.person.trim()
   useEffect(() => {
-    if (!open) return
-    const dialog = drawer.current
-    dialog?.showModal()
+    if (task || !window.matchMedia) return
     const wide = window.matchMedia('(min-width: 1200px)')
-    const close = () => {
-      if (wide.matches) dialog?.close()
+    let lastFocused = document.activeElement
+    const remember = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement) lastFocused = event.target
     }
-    wide.addEventListener('change', close)
+    const adapt = () => {
+      if (wide.matches && drawer.current?.open) {
+        equivalentHref.current = lastFocused?.closest('a')?.getAttribute('href') ?? null
+        drawer.current.close()
+      } else if (wide.matches && lastFocused === trigger.current) {
+        sidebar.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus()
+      } else if (!wide.matches && sidebar.current?.contains(lastFocused)) {
+        trigger.current?.focus()
+      }
+    }
+    document.addEventListener('focusin', remember)
+    wide.addEventListener('change', adapt)
     return () => {
-      wide.removeEventListener('change', close)
-      dialog?.close()
+      document.removeEventListener('focusin', remember)
+      wide.removeEventListener('change', adapt)
+    }
+  }, [task])
+  useEffect(() => {
+    const dialog = drawer.current
+    if (!open || !dialog) return
+    dialog.showModal()
+    return () => {
+      if (dialog.open) dialog.close()
     }
   }, [open])
   const navigation = (
@@ -61,7 +83,13 @@ export function Frame({
         <p className="auth-kicker">{tenant ? 'Espaço da empresa' : 'Administração global'}</p>
         <strong>{tenant?.company ?? 'SGI Plataforma'}</strong>
       </div>
-      <nav aria-label="Navegação principal">
+      <nav
+        aria-label="Navegação principal"
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('a') && drawer.current?.open)
+            drawer.current.close()
+        }}
+      >
         <p className="auth-kicker">Navegação</p>
         {tenant?.navigation ?? (
           <Link className="platform-current" aria-current="page" href={companiesPath}>
@@ -77,7 +105,11 @@ export function Frame({
   )
   return (
     <div className={'platform ' + (task ? 'platform-task' : 'platform-global')}>
-      {!task && <aside className="platform-sidebar">{navigation}</aside>}
+      {!task && (
+        <aside ref={sidebar} className="platform-sidebar">
+          {navigation}
+        </aside>
+      )}
       <header className="platform-top">
         <div>
           {task ? (
@@ -88,9 +120,7 @@ export function Frame({
                 </Link>
               </Button>
               <Brand />
-              <span className="platform-context">
-                {tenant ? 'Administração da empresa' : 'Administração global'}
-              </span>
+              <span className="platform-context">{tenant?.section ?? 'Administração global'}</span>
             </>
           ) : (
             <>
@@ -100,6 +130,8 @@ export function Frame({
                 className="platform-menu"
                 onClick={() => setOpen(true)}
                 aria-haspopup="dialog"
+                aria-expanded={open}
+                aria-controls={open ? drawerId : undefined}
                 aria-label="Abrir menu"
               >
                 <Image src="/platform/menu.svg" alt="" width={22} height={22} />
@@ -121,10 +153,13 @@ export function Frame({
             </span>
           )}
           <span className="platform-user">
-            <span aria-hidden="true">
-              {tenant?.person ? (
-                tenant.person
-                  .trim()
+            <span
+              aria-hidden={person ? true : undefined}
+              role={person ? undefined : 'img'}
+              aria-label={person ? undefined : 'Avatar da conta'}
+            >
+              {person ? (
+                person
                   .split(/\s+/)
                   .filter((_, i, a) => i === 0 || i === a.length - 1)
                   .map((n) => n[0])
@@ -153,11 +188,28 @@ export function Frame({
       {open && (
         <dialog
           ref={drawer}
+          id={drawerId}
           className="platform-drawer"
           aria-label="Menu de navegação"
-          onClose={() => {
+          onCancel={(event) => {
+            event.preventDefault()
+            event.currentTarget.close()
             setOpen(false)
             trigger.current?.focus()
+          }}
+          onClose={(event) => {
+            if (event.currentTarget !== drawer.current) return
+            setOpen(false)
+            if (window.matchMedia('(min-width: 1200px)').matches) {
+              const links = Array.from(sidebar.current?.querySelectorAll('a') ?? [])
+              const target = links.find(
+                (link) => link.getAttribute('href') === equivalentHref.current,
+              )
+              const destination =
+                target ?? links.find((link) => link.hasAttribute('aria-current')) ?? links[0]
+              destination?.focus()
+            } else trigger.current?.focus()
+            equivalentHref.current = null
           }}
         >
           <Button variant="outline" onClick={() => drawer.current?.close()}>

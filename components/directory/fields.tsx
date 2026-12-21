@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { OptionSearch } from '@/components/ui/option-search'
 import { Search } from 'lucide-react'
 import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
@@ -16,6 +18,7 @@ export function TextField({
   type = 'text',
   required,
   onBlur,
+  onChange,
 }: {
   name: string
   id?: string
@@ -27,6 +30,7 @@ export function TextField({
   autoComplete?: string
   required?: boolean
   onBlur?: (value: string) => void
+  onChange?: (value: string) => void
 }) {
   return (
     <div className="auth-field">
@@ -40,6 +44,7 @@ export function TextField({
         readOnly={readOnly}
         required={required}
         onBlur={(event) => onBlur?.(event.currentTarget.value)}
+        onChange={onChange && ((event) => onChange(event.currentTarget.value))}
         aria-invalid={!!error}
         aria-describedby={error ? id + '-error' : undefined}
       />
@@ -79,21 +84,17 @@ export function ReferenceField<T extends UnitOption>({
   const [searching, setSearching] = useState(false)
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
-  const input = useRef<HTMLInputElement>(null),
-    trigger = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (searching) input.current?.focus()
-  }, [searching])
+  const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), 180)
     return () => clearTimeout(timer)
   }, [text])
-  function closeSearch() {
+  function closeSearch(restoreFocus = true) {
     setSearching(false)
     setText('')
     setQuery('')
     setCursor('')
-    trigger.current?.focus()
+    if (restoreFocus) trigger.current?.focus()
   }
   const params = new URLSearchParams({ limit: '100' })
   if (purpose) params.set('purpose', purpose)
@@ -104,7 +105,13 @@ export function ReferenceField<T extends UnitOption>({
   const options = pending ? [] : (rows.data ?? [])
   const selectedListed = options.some((row) => row.id === selected?.id)
   return (
-    <div className="auth-field">
+    <div
+      className="auth-field"
+      onBlur={(e) => {
+        if (searching && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          closeSearch(false)
+      }}
+    >
       <label htmlFor={name}>{label}</label>
       <div className="directory-choice">
         <select
@@ -120,12 +127,15 @@ export function ReferenceField<T extends UnitOption>({
           onChange={(e) => onSelect(options.find((row) => row.id === e.target.value) ?? null)}
         >
           <option value="">Selecione</option>
-          {selected && !selectedListed && <option value={selected.id}>{selected.name}</option>}
-          {options.map((row) => (
-            <option value={row.id} key={row.id}>
-              {row.name}
-            </option>
-          ))}
+          {selected && (searching || !selectedListed) && (
+            <option value={selected.id}>{selected.name}</option>
+          )}
+          {!searching &&
+            options.map((row) => (
+              <option value={row.id} key={row.id}>
+                {row.name}
+              </option>
+            ))}
         </select>
         <Button
           variant="outline"
@@ -140,32 +150,24 @@ export function ReferenceField<T extends UnitOption>({
         </Button>
       </div>
       {description && <p id={name + '-note'}>{description}</p>}
-      <div className="auth-field" id={name + '-search-box'} hidden={!searching}>
+      <div className="auth-field platform-city" id={name + '-search-box'} hidden={!searching}>
         {searching && (
-          <>
-            <label htmlFor={name + '-filter'}>Buscar {label.toLowerCase()} por nome</label>
-            <input
-              type="search"
-              id={name + '-filter'}
-              ref={input}
-              value={text}
-              maxLength={160}
-              onChange={(event) => {
-                setText(event.target.value)
-                setCursor('')
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  closeSearch()
-                }
-                if (event.key === 'Enter' || event.key === 'ArrowDown') {
-                  event.preventDefault()
-                  document.getElementById(name)?.focus()
-                }
-              }}
-            />
-          </>
+          <OptionSearch
+            id={name + '-filter'}
+            label={'Buscar ' + label.toLowerCase() + ' por nome'}
+            text={text}
+            options={options}
+            optionName={(item) => item.name}
+            onText={(value) => {
+              setText(value)
+              setCursor('')
+            }}
+            onChoose={(row) => {
+              onSelect(row)
+              closeSearch()
+            }}
+            onCancel={closeSearch}
+          />
         )}
       </div>
       {error && (
@@ -195,37 +197,163 @@ export function ReferenceField<T extends UnitOption>({
   )
 }
 
+interface CommandIssue {
+  message: string
+  code?: string
+}
+
+export function requiresReview(issue?: CommandIssue) {
+  return ['STALE_REVISION', 'LEAD_CONFLICT', 'STATE_CONFLICT', 'PROJECT_IN_USE'].includes(
+    issue?.code ?? '',
+  )
+}
+
 export function CommandFeedback({
   issue,
   onReopen,
+  reopenLabel = 'Reabrir cadastro',
 }: {
-  issue?: { message: string; code?: string }
+  issue?: CommandIssue
   onReopen?: () => void
+  reopenLabel?: string
 }) {
   if (!issue) return null
   return (
     <div role="alert" className="platform-notice error">
       <p>{issue.message}</p>
-      {['STALE_REVISION', 'LEAD_CONFLICT', 'STATE_CONFLICT', 'PROJECT_IN_USE'].includes(
-        issue.code ?? '',
-      ) && (
+      {requiresReview(issue) && (
         <Button variant="outline" onClick={onReopen ?? (() => window.location.reload())}>
-          Reabrir cadastro
+          {reopenLabel}
         </Button>
       )}
     </div>
   )
 }
+
+interface RevisionProps<T extends { revision: number }> {
+  issue?: CommandIssue
+  context: string
+  path: string | null
+  schema: z.ZodType<T>
+  values: (record: T) => [string, string][]
+  onConfirm: (record: T, form: HTMLFormElement) => void
+  previousRevision?: number
+  directory?: boolean
+  reopenLabel?: string
+}
+
+export function RevisionFeedback<T extends { revision: number }>(props: RevisionProps<T>) {
+  const { issue, path } = props
+  if (!issue || !requiresReview(issue)) return <CommandFeedback issue={issue} />
+  if (!path)
+    return (
+      <div role="alert" className="platform-notice error">
+        <p>{issue.message}</p>
+        <p>Para continuar, solicite a revisão a alguém com acesso à consulta do cadastro.</p>
+      </div>
+    )
+  return <CurrentRevision {...props} issue={issue} path={path} />
+}
+
+function CurrentRevision<T extends { revision: number }>({
+  issue,
+  context,
+  path,
+  schema,
+  values,
+  onConfirm,
+  previousRevision,
+  directory = true,
+  reopenLabel,
+}: RevisionProps<T> & { issue: CommandIssue; path: string }) {
+  const [open, setOpen] = useState(false)
+  const current = useRead(context, open ? path : null, schema, directory)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (current.data) heading.current?.focus()
+  }, [current.data])
+  if (!open)
+    return (
+      <CommandFeedback issue={issue} onReopen={() => setOpen(true)} reopenLabel={reopenLabel} />
+    )
+  const record = current.data
+  if (!record) return <Loading error={current.error} retry={current.retry} />
+  if (
+    issue.code === 'STALE_REVISION' &&
+    previousRevision !== undefined &&
+    record.revision <= previousRevision
+  )
+    return (
+      <Loading
+        error="A consulta ainda não retornou uma revisão mais recente. Atualize o cadastro para continuar."
+        retry={current.retry}
+      />
+    )
+  return (
+    <section className="platform-notice warning" aria-label="Revisão do cadastro">
+      <h3 ref={heading} tabIndex={-1}>
+        Revisão atual {record.revision}
+      </h3>
+      <dl className="platform-fields">
+        {values(record).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        Compare os valores atuais com os do formulário. Após confirmar a revisão, confira seu
+        rascunho e salve.
+      </p>
+      <Button
+        variant="outline"
+        onClick={(event) => {
+          const form = event.currentTarget.form
+          if (!form) return
+          onConfirm(record, form)
+          form.querySelector<HTMLElement>('input:not([disabled]):not([readonly])')?.focus()
+        }}
+      >
+        Confirmar revisão
+      </Button>
+    </section>
+  )
+}
+
+export function updateUneditedText(
+  form: HTMLFormElement,
+  name: string,
+  previous: string | null,
+  current: string | null,
+) {
+  const input = form.elements.namedItem(name)
+  if (input instanceof HTMLInputElement && input.value === (previous ?? ''))
+    input.value = current ?? ''
+}
 export function focusInvalid(form: HTMLFormElement, fields: Record<string, string>) {
   for (const element of form.elements) {
     if (
-      (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) &&
+      (element instanceof HTMLInputElement ||
+        element instanceof HTMLSelectElement ||
+        element instanceof HTMLTextAreaElement) &&
+      !element.disabled &&
       fields[element.name]
     ) {
       element.focus()
       break
     }
   }
+}
+
+export function showInvalid(
+  form: HTMLFormElement,
+  fields: Record<string, string>,
+  setErrors: (fields: Record<string, string>) => void,
+) {
+  // Anexar a descrição antes de mover o foco permite a leitura do primeiro erro.
+  flushSync(() => setErrors(fields))
+  focusInvalid(form, fields)
 }
 
 export function applyServerFields(
@@ -244,6 +372,5 @@ export function applyServerFields(
   const errors = Object.fromEntries(
     names.map((name) => [name, messages[name] ?? 'Confira este campo.']),
   )
-  setErrors(errors)
-  focusInvalid(form, errors)
+  showInvalid(form, errors, setErrors)
 }

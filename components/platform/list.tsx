@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useListFocus, useListNavigation } from '@/components/ui/list-navigation'
 import Link from 'next/link'
 import { company } from '@/lib/platform/contracts'
 import { Button } from '@/components/ui/button'
@@ -18,12 +18,15 @@ export function Status({ status }: { status: 'active' | 'suspended' }) {
 }
 
 export function CompanyList({ context }: { context: string }) {
-  const [params, setParams] = useState(() => new URLSearchParams(window.location.search))
-  function filter(next: URLSearchParams) {
-    window.history.replaceState(null, '', companiesPath + (next.size ? '?' + next : ''))
-    setParams(next)
-  }
+  const {
+    params,
+    update: filter,
+    remember,
+    detailQuery,
+    position,
+  } = useListNavigation(context, companiesPath, ['status', 'cursor'])
   const rows = useRead(context, 'companies' + (params.size ? '?' + params : ''), list)
+  useListFocus(!!rows.data, position)
   return (
     <>
       <section className="platform-card">
@@ -62,16 +65,22 @@ export function CompanyList({ context }: { context: string }) {
           <table className="platform-table">
             <thead>
               <tr>
-                <th>Nome</th>
-                <th>CNPJ</th>
-                <th>Situação</th>
+                <th scope="col">Nome</th>
+                <th scope="col">CNPJ</th>
+                <th scope="col">Situação</th>
               </tr>
             </thead>
             <tbody>
               {rows.data.map((c) => (
                 <tr key={c.id}>
                   <th scope="row">
-                    <Link href={companiesPath + '/' + c.id}>{c.name}</Link>
+                    <Link
+                      id={'entry-' + c.id}
+                      href={companiesPath + '/' + c.id + detailQuery}
+                      onNavigate={() => remember(c.id)}
+                    >
+                      {c.name}
+                    </Link>
                   </th>
                   <td>
                     <span>CNPJ · </span>

@@ -1,4 +1,35 @@
 import type { DirectoryAccess } from '@/lib/directory/contracts'
+import type { SessionPermissions } from '@/lib/permissions/contracts'
+
+export function workspaceAccess(permissions: SessionPermissions) {
+  const allows = (code: string) =>
+    permissions.admin || permissions.actions.some((g) => g.permission === code && g.scope === 'org')
+  return {
+    admin: permissions.admin,
+    employee_read: allows('employee.read'),
+    employee_write: allows('employee.write'),
+    clients: allows('client.manage'),
+    projects: allows('project.manage'),
+  }
+}
+
+export function canOpenWorkspace(path: string[], access: ReturnType<typeof workspaceAccess>) {
+  const [area, target, action] = path
+  switch (area) {
+    case undefined:
+      return true
+    case 'employees':
+      return target === 'new' || action === 'edit' ? access.employee_write : access.employee_read
+    case 'catalogs':
+      if (!target) return access.clients || access.projects
+      if (target === 'clients') return access.clients
+      if (target === 'projects') return access.projects
+      return access.admin
+    default:
+      return access.admin
+  }
+}
+
 export function directoryLinks(a: DirectoryAccess, managesCatalogs = false) {
   const result = [{ path: '/workspace', label: 'Visão geral', icon: '/directory/overview.svg' }]
   if (a.admin)

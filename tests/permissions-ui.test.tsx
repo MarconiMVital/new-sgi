@@ -8,10 +8,10 @@ import {
   type PermissionsPage,
 } from '@/components/permissions/workspace'
 import { openDirectory } from '@/components/directory/page'
-import { pageSession } from '@/lib/auth/page'
+import { workspaceSession } from '@/lib/auth/page'
 import type { Group, Member } from '@/lib/permissions/contracts'
 
-vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
+vi.mock('@/lib/auth/page', () => ({ workspaceSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw Error('404')
@@ -134,9 +134,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 test('as rotas de permissões exigem contexto e aceitam só ações conhecidas', async () => {
-  vi.mocked(pageSession).mockResolvedValue(initial)
+  vi.mocked(workspaceSession).mockResolvedValue({
+    view: { ...initial, role: 'admin' },
+    permissions: { admin: true, lead: false, actions: [] },
+  })
   for (const [path, mode] of [
     [['groups'], 'groups'],
     [['groups', 'new'], 'new'],
@@ -169,12 +173,12 @@ test('lista pagina grupos e direciona o bloco reservado pela designação', asyn
   show('groups')
   expect(await screen.findByRole('link', { name: team.name })).toHaveAttribute(
     'href',
-    '/workspace/groups/' + third,
+    expect.stringMatching(new RegExp('^/workspace/groups/' + third + '\\?view=')),
   )
   click('Próxima página')
   expect(await screen.findByRole('link', { name: 'Gestor Geral' })).toHaveAttribute(
     'href',
-    '/workspace/administration/lead',
+    '/workspace/administration/lead' + window.location.search,
   )
   click('Primeira página')
   await screen.findByRole('link', { name: team.name })
@@ -244,8 +248,16 @@ test('edita concessões e preserva a digitação na revisão obsoleta antes de r
 })
 test('desativa somente grupo personalizado após confirmação; cancelar devolve o foco', async () => {
   api()
+  const query = '?view=' + crypto.randomUUID()
+  const expected = '/workspace/groups' + query + '#entry-' + third
+  window.history.replaceState(null, '', '/workspace/groups/' + third + query)
   show('edit', third)
   const trigger = await screen.findByRole('button', { name: 'Desativar grupo' })
+  expect(screen.getByRole('link', { name: 'Gerir membros' })).toHaveAttribute(
+    'href',
+    '/workspace/groups/' + third + '/members' + query,
+  )
+  expect(screen.getByRole('link', { name: 'Cancelar' })).toHaveAttribute('href', expected)
   trigger.focus()
   fireEvent.click(trigger)
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
@@ -253,6 +265,11 @@ test('desativa somente grupo personalizado após confirmação; cancelar devolve
   click('Desativar grupo')
   click('Desativar')
   await screen.findByRole('heading', { name: 'Grupo desativado' })
+  expect(screen.getByRole('link', { name: 'Ver grupos' })).toHaveAttribute('href', expected)
+  cleanup()
+  api((p) => (p === 'groups/' + third ? ok({ ...team, deactivated: true }) : undefined))
+  show('edit', third)
+  expect(await screen.findByRole('link', { name: 'Ver grupos' })).toHaveAttribute('href', expected)
 })
 test.each([
   ['Adicionar ao grupo', 'PUT', 'Membro adicionado'],
@@ -472,7 +489,6 @@ test('seletor conserva opção selecionada ao buscar outra página sem resultado
   expect(screen.getByLabelText('Colaborador')).toHaveValue(second)
   fireEvent.click(screen.getByText('Buscar por nome'))
   fireEvent.change(screen.getByLabelText('Nome da pessoa'), { target: { value: 'Inexistente' } })
-  click('Buscar')
   await screen.findByText('Nenhum resultado para esta busca.')
   fireEvent.click(screen.getByText('Membros atuais (1)'))
   click('Rafael Lima · Matriz')

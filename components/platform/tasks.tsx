@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
+import { formatInstant } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { usage, type Company, type SetupStatusData, type Usage } from '@/lib/platform/contracts'
 import { CommandError, Loading, useCompanyCommand, useRead } from './data'
@@ -40,11 +41,12 @@ export function ChangeStatus({
       <CommandError issue={command.issue} />
       <div className="platform-actions">
         <Button
-          className={suspend ? 'platform-danger' : ''}
+          variant={suspend ? 'destructive' : 'default'}
           onClick={() => void confirm()}
-          disabled={command.busy || !matched}
+          busy={command.busy}
+          disabled={!matched}
         >
-          {suspend ? 'Confirmar suspensão' : 'Confirmar reativação'}
+          {command.busy ? 'Confirmando…' : suspend ? 'Confirmar suspensão' : 'Confirmar reativação'}
         </Button>
         <Button asChild variant="outline">
           <Link ref={cancel} href={companiesPath + '/' + item.id}>
@@ -111,7 +113,7 @@ export function SetupStatus({
     <div className="platform-grid">
       <section className="platform-card">
         <h2>Primeiro acesso</h2>
-        <p>
+        <p role="status" aria-atomic="true">
           <span
             className={
               'platform-badge ' + (suspended ? 'error' : item.activated ? 'ok' : 'warning')
@@ -188,8 +190,8 @@ export function SetupStatus({
         <CommandError issue={command.issue} />
         <div className="platform-actions">
           {retry && (
-            <Button disabled={command.busy} onClick={() => void resume()}>
-              Retomar configuração
+            <Button busy={command.busy} onClick={() => void resume()}>
+              {command.busy ? 'Retomando…' : 'Retomar configuração'}
             </Button>
           )}
           {(waiting ||
@@ -253,15 +255,7 @@ export function UsageSummary({ value, item }: { value: Usage; item: Company }) {
         <h2>Armazenamento por categoria</h2>
         {value.measured_at ? (
           <>
-            <p>
-              Medição de{' '}
-              {new Intl.DateTimeFormat('pt-BR', {
-                dateStyle: 'short',
-                timeStyle: 'short',
-                timeZone: 'America/Sao_Paulo',
-              }).format(new Date(value.measured_at))}{' '}
-              (São Paulo).
-            </p>
+            <p>Medição de {formatInstant(value.measured_at)} (São Paulo).</p>
             <dl className="platform-fields">
               {value.categories.map((row) => (
                 <div key={row.category}>
@@ -288,7 +282,7 @@ export function UsageSummary({ value, item }: { value: Usage; item: Company }) {
       </section>
       <aside className="platform-card">
         <h2>Monitoramento</h2>
-        <p>
+        <p aria-live="polite" aria-atomic="true">
           <span
             className={
               'platform-badge ' +
@@ -297,13 +291,15 @@ export function UsageSummary({ value, item }: { value: Usage; item: Company }) {
               ]
             }
           >
-            {value.level === 'critical'
-              ? '⚠ '
-              : value.level === 'warning'
-                ? '△ '
-                : value.level === 'info'
-                  ? 'ⓘ '
-                  : ''}
+            <span aria-hidden="true">
+              {value.level === 'critical'
+                ? '⚠ '
+                : value.level === 'warning'
+                  ? '△ '
+                  : value.level === 'info'
+                    ? 'ⓘ '
+                    : ''}
+            </span>
             {levels[value.level]}
           </span>
         </p>

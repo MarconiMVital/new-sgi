@@ -5,9 +5,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 import Page from '@/app/confirm-login-email/page'
 import { AccountsScreen, type AccountsPage } from '@/components/accounts/workspace'
 import { openDirectory } from '@/components/directory/page'
-import { pageSession } from '@/lib/auth/page'
+import { workspaceSession } from '@/lib/auth/page'
 import type { ManagedAccount } from '@/lib/accounts/contracts'
-vi.mock('@/lib/auth/page', () => ({ pageSession: vi.fn() }))
+vi.mock('@/lib/auth/page', () => ({ workspaceSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw Error('404')
@@ -23,6 +23,12 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }))
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+}
+HTMLDialogElement.prototype.close = function () {
+  this.open = false
+}
 const aid = '661933ff-eb3b-48c3-8f57-6731063fa139',
   eid = '79ac1691-2169-448c-b574-95b73109df2a',
   uid = '623e6711-eec3-475b-9e84-3293b63f4237'
@@ -104,7 +110,10 @@ afterEach(() => {
 })
 
 test('workspace reconhece lista, detalhe, troca e criação, inclusive a partir do colaborador', async () => {
-  vi.mocked(pageSession).mockResolvedValue(scope)
+  vi.mocked(workspaceSession).mockResolvedValue({
+    view: { ...scope, role: 'admin' },
+    permissions: { admin: true, lead: false, actions: [] },
+  })
   for (const [path, mode] of [
     [['accounts'], 'list'],
     [['accounts', 'new'], 'new'],

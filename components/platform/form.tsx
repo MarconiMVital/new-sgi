@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
+  company,
   createCompany,
   editCompany,
   initialAdministrator,
@@ -10,6 +11,13 @@ import {
   type City,
 } from '@/lib/platform/contracts'
 import { Button } from '@/components/ui/button'
+import { listReturnHref } from '@/components/ui/list-navigation'
+import {
+  RevisionFeedback,
+  requiresReview,
+  showInvalid,
+  updateUneditedText,
+} from '@/components/directory/fields'
 import { CityField } from './city'
 import { CommandError, useCompanyCommand } from './data'
 import { formatCnpj } from './list'
@@ -61,18 +69,21 @@ export function TaskLink({ href, children }: { href: string; children: React.Rea
 }
 export function CompanyForm({
   context,
-  item,
+  item: initial,
   onSaved,
 }: {
   context: string
   item?: Company
   onSaved: (c: Company) => void
 }) {
+  const [reviewed, setReviewed] = useState<Company>()
+  const item = reviewed ?? initial
   const command = useCompanyCommand(context)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const detail = companiesPath + '/' + item?.id
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (requiresReview(command.issue)) return
     const form = e.currentTarget
     const input = Object.fromEntries(new FormData(form))
     const changedName = item && input.name !== item.name ? input.name : undefined
@@ -100,8 +111,7 @@ export function CompanyForm({
             company_code: 'Use de 3 a 12 letras ou números.',
           }[key] ?? 'Confira este campo.'
       }
-      setErrors(failures)
-      form.querySelector<HTMLInputElement>('[name="' + Object.keys(failures)[0] + '"]')?.focus()
+      showInvalid(form, failures, setErrors)
       return
     }
     setErrors({})
@@ -158,9 +168,33 @@ export function CompanyForm({
           {errors.form}
         </p>
       )}
-      <CommandError issue={command.issue} />
+      {item && requiresReview(command.issue) ? (
+        <RevisionFeedback
+          issue={command.issue}
+          context={context}
+          path={'companies/' + item.id}
+          schema={company}
+          previousRevision={item.revision}
+          directory={false}
+          reopenLabel="Atualizar empresa"
+          values={companyValues}
+          onConfirm={(record, form) => {
+            updateUneditedText(form, 'name', item.name, record.name)
+            updateUneditedText(
+              form,
+              'cnpj',
+              item.cnpj ? formatCnpj(item.cnpj) : '',
+              record.cnpj ? formatCnpj(record.cnpj) : '',
+            )
+            setReviewed(record)
+            command.reset()
+          }}
+        />
+      ) : (
+        <CommandError issue={command.issue} />
+      )}
       <div className="platform-actions">
-        <Button type="submit" disabled={command.busy}>
+        <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
           Salvar cadastro
         </Button>
         {item && (
@@ -174,6 +208,11 @@ export function CompanyForm({
             </Link>
           </Button>
         )}
+        {item && (
+          <Button asChild variant="outline">
+            <Link href={listReturnHref(companiesPath, item.id)}>Voltar às empresas</Link>
+          </Button>
+        )}
         {!item && (
           <Button asChild variant="outline">
             <Link href={companiesPath}>Cancelar</Link>
@@ -182,6 +221,14 @@ export function CompanyForm({
       </div>
     </form>
   )
+}
+
+function companyValues(record: Company): [string, string][] {
+  return [
+    ['Nome', record.name],
+    ['CNPJ', record.cnpj ? formatCnpj(record.cnpj) : 'Não informado'],
+    ['Situação', record.status === 'active' ? 'Ativa' : 'Suspensa'],
+  ]
 }
 
 export function AdminForm({
@@ -193,17 +240,19 @@ export function AdminForm({
   item: Company
   onSaved: (c: Company) => void
 }) {
+  const [revision, setRevision] = useState(item.revision)
   const [city, setCity] = useState<City | null>(null),
     [errors, setErrors] = useState<Record<string, string>>({})
   const command = useCompanyCommand(context)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (requiresReview(command.issue)) return
     const form = e.currentTarget
     const f = new FormData(form)
     const result = initialAdministrator.safeParse({
       headquarters: { name: f.get('headquarters'), city: city?.code },
       employee: { full_name: f.get('full_name'), email: f.get('email') },
-      revision: item.revision,
+      revision,
     })
     if (!result.success) {
       const failures: Record<string, string> = {}
@@ -217,8 +266,7 @@ export function AdminForm({
             headquarters: 'Informe o nome da matriz.',
           }[key] ?? 'Confira este campo.'
       }
-      setErrors(failures)
-      form.querySelector<HTMLInputElement>('[name="' + Object.keys(failures)[0] + '"]')?.focus()
+      showInvalid(form, failures, setErrors)
       return
     }
     setErrors({})
@@ -234,9 +282,30 @@ export function AdminForm({
           <CityField context={context} onSelect={setCity} error={errors.city} />
           <Field name="full_name" label="Primeiro colaborador" error={errors.full_name} />
           <Field name="email" label="E-mail de acesso" type="email" error={errors.email} />
-          <CommandError issue={command.issue} />
+          {requiresReview(command.issue) ? (
+            <RevisionFeedback
+              issue={command.issue}
+              context={context}
+              path={'companies/' + item.id}
+              schema={company}
+              previousRevision={revision}
+              directory={false}
+              reopenLabel="Atualizar empresa"
+              values={companyValues}
+              onConfirm={(record) => {
+                if (record.provisioning_state !== 'new' || record.status !== 'active')
+                  onSaved(record)
+                else {
+                  setRevision(record.revision)
+                  command.reset()
+                }
+              }}
+            />
+          ) : (
+            <CommandError issue={command.issue} />
+          )}
           <div className="platform-actions">
-            <Button type="submit" disabled={command.busy}>
+            <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
               Criar e enviar ativação
             </Button>
             <Button asChild variant="outline">

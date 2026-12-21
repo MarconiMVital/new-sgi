@@ -1,15 +1,14 @@
 'use client'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import Image from 'next/image'
-import Link from 'next/link'
+import { NavigationLinks } from '@/components/directory/navigation-links'
 import { Workspace } from '@/components/auth/workspace'
 import { Frame } from '@/components/platform/frame'
 import { useRead } from '@/components/platform/data'
-import { directoryLinks } from '@/components/directory/navigation'
+import { directoryLinks, workspaceAccess } from '@/components/directory/navigation'
 import { group, type SessionPermissions } from '@/lib/permissions/contracts'
 import { unit } from '@/lib/directory/contracts'
 import type { Scope } from '@/lib/auth/contracts'
-import { ActionLink, ReadFailure, actionLabels, adminPath, groupsPath, scopeLabels } from './common'
+import { ActionLink, ReadFailure, actionLabels, adminPath, scopeLabels } from './common'
 import { GroupEditor, GroupList, GroupMembers, type Completed } from './groups'
 import { AdminHub, Administrators, FinancialPermissions, Lead } from './authorities'
 import './screens.css'
@@ -41,11 +40,12 @@ export function PermissionsWorkspace({ initial, page }: { initial: Scope; page: 
   return (
     <Workspace
       initial={initial}
-      renderContent={(logout, logoutFailed, permissions) => (
+      renderContent={(logout, logoutFailed, permissions, live = initial) => (
         <PermissionsScreen
-          initial={initial}
+          initial={live}
+          permissions={permissions}
           page={page}
-          admin={permissions?.admin ?? initial.role === 'admin'}
+          admin={permissions?.admin ?? false}
           logout={logout}
           logoutFailed={logoutFailed}
         />
@@ -59,14 +59,17 @@ export function PermissionsScreen({
   admin,
   logout,
   logoutFailed,
+  permissions,
 }: {
   initial: Scope
   page: PermissionsPage
   admin: boolean
+  permissions?: SessionPermissions
   logout: () => void
   logoutFailed: boolean
 }) {
   const { mode, id } = page
+  const access = workspaceAccess(permissions ?? { admin, lead: false, actions: [] })
   const context = initial.context
   const [heading, setHeading] = useState('')
   const [success, setSuccess] = useState<{
@@ -195,27 +198,12 @@ export function PermissionsScreen({
           person: initial.employee_name ?? '',
           role: admin ? 'Administrador' : 'Colaborador',
           section: isGroup ? 'Administração' : 'Administração da empresa',
-          navigation: directoryLinks({ admin, employee_read: false, employee_write: false })
-            .filter((link) =>
-              ['/workspace', '/workspace/units', '/workspace/accounts', groupsPath].includes(
-                link.path,
-              ),
-            )
-            .map((link) => (
-              <Link
-                key={link.path}
-                href={link.path}
-                className="platform-current directory-nav"
-                aria-current={
-                  (isGroup && link.path === groupsPath) || (!isGroup && link.path === adminPath)
-                    ? 'page'
-                    : undefined
-                }
-              >
-                <Image alt="" src={link.icon} width={22} height={22} />
-                {link.label}
-              </Link>
-            )),
+          navigation: (
+            <NavigationLinks
+              links={directoryLinks(access, access.clients || access.projects)}
+              active={isGroup ? 'groups' : 'administration'}
+            />
+          ),
         }}
       >
         {content}

@@ -4,7 +4,14 @@ import { vehicleEntry, type VehicleEntry, type VehicleKind } from '@/lib/catalog
 import { mutationResult } from '@/lib/directory/contracts'
 import { usePlatformCommand, useRead } from '@/components/platform/data'
 import { ConfirmDialog, ActionLink, ReadFailure } from '@/components/permissions/common'
-import { CommandFeedback, TextField, focusInvalid } from '@/components/directory/fields'
+import {
+  CommandFeedback,
+  RevisionFeedback,
+  TextField,
+  focusInvalid,
+  requiresReview,
+  updateUneditedText,
+} from '@/components/directory/fields'
 import { Button } from '@/components/ui/button'
 import { catalogRoot } from './routes'
 
@@ -247,7 +254,7 @@ function Category({ context, kind }: { context: string; kind: VehicleKind }) {
 }
 function EntryEditor({
   context,
-  item,
+  item: initial,
   onClose,
   onSaved,
 }: {
@@ -256,12 +263,14 @@ function EntryEditor({
   onClose: () => void
   onSaved: () => void
 }) {
+  const [item, setItem] = useState(initial)
   const command = usePlatformCommand(context, mutationResult, true)
   const [confirm, setConfirm] = useState(false),
     [invalid, setInvalid] = useState(false)
   const path = categoryPath(item.kind) + '/' + item.id
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (requiresReview(command.issue)) return
     const form = event.currentTarget
     const label = String(new FormData(form).get('label') ?? '').trim()
     if (!label) {
@@ -282,16 +291,37 @@ function EntryEditor({
         required
         error={invalid ? 'Informe o nome da opção.' : undefined}
       />
-      {!confirm && <CommandFeedback issue={command.issue} />}
+      {!confirm && (
+        <RevisionFeedback
+          issue={command.issue}
+          context={context}
+          path={path}
+          schema={vehicleEntry}
+          previousRevision={item.revision}
+          values={(record) => [
+            ['Nome', record.label],
+            ['Situação', record.is_active ? 'Ativa' : 'Inativa'],
+          ]}
+          onConfirm={(record, form) => {
+            updateUneditedText(form, 'label', item.label, record.label)
+            setItem(record)
+            command.reset()
+          }}
+        />
+      )}
       <div className="platform-actions">
-        <Button type="submit" disabled={command.busy}>
+        <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
           Salvar nome
         </Button>
         <Button variant="outline" onClick={onClose} disabled={command.busy}>
           Cancelar edição
         </Button>
         {item.is_active && (
-          <Button variant="ghost" disabled={command.busy} onClick={() => setConfirm(true)}>
+          <Button
+            variant="ghost"
+            disabled={command.busy || requiresReview(command.issue)}
+            onClick={() => setConfirm(true)}
+          >
             Desativar opção
           </Button>
         )}
@@ -301,8 +331,9 @@ function EntryEditor({
           title="Desativar opção"
           label="Confirmar desativação"
           busy={command.busy}
+          blocked={requiresReview(command.issue)}
           onCancel={() => setConfirm(false)}
-          issue={<CommandFeedback issue={command.issue} />}
+          issue={<CommandFeedback issue={command.issue} onReopen={() => setConfirm(false)} />}
           onConfirm={async () => {
             if (await command.send(path, { revision: item.revision, is_active: false }, 'PATCH'))
               onSaved()

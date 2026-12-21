@@ -1,9 +1,10 @@
 'use client'
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { SuccessNotice } from '@/components/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { Loading, useRead, usePlatformCommand } from '@/components/platform/data'
-import { CommandFeedback, TextField, focusInvalid } from '@/components/directory/fields'
+import { CommandFeedback, TextField, showInvalid } from '@/components/directory/fields'
 import {
   accountOptions,
   changeResult,
@@ -75,11 +76,11 @@ export function LinkAccount({
     if (!person.data || person.data.account_state !== 'none')
       failed.employee_id = 'Selecione um colaborador sem conta.'
     if (!parsed.success) failed.email = 'Informe um e-mail de acesso válido.'
-    setErrors(failed)
     if (!parsed.success || Object.keys(failed).length) {
-      focusInvalid(form, failed)
+      showInvalid(form, failed, setErrors)
       return
     }
+    setErrors({})
     const group_id = data.get('group_id')
     setDraft({ email: parsed.data, group: String(group_id ?? '') })
     const r = await command.send('accounts', {
@@ -96,10 +97,10 @@ export function LinkAccount({
     return (
       <section className="platform-card">
         <h2>Conta de acesso</h2>
-        <div className="platform-notice ok" role="status">
+        <SuccessNotice>
           <strong>{person.data?.full_name ?? 'Conta vinculada'}</strong>
           <p>A pessoa poderá usar Primeiro acesso no login.</p>
-        </div>
+        </SuccessNotice>
         <div className="platform-actions">
           <Button asChild>
             <Link href={root}>Ver usuários</Link>

@@ -2,7 +2,8 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { CommandFeedback, TextField, focusInvalid } from '@/components/directory/fields'
+import { listReturnHref, useListFocus, useListNavigation } from '@/components/ui/list-navigation'
+import { CommandFeedback, TextField, showInvalid } from '@/components/directory/fields'
 import { request, errorMessage } from '@/components/platform/request'
 import { usePlatformCommand, useRead } from '@/components/platform/data'
 import { account } from '@/lib/accounts/contracts'
@@ -76,13 +77,22 @@ export type Completed = (
 ) => void
 
 export function GroupList({ context }: { context: string }) {
-  const [cursor, setCursor] = useState('')
+  const { params, update, remember, position, detailQuery } = useListNavigation(
+    context,
+    groupsPath,
+    ['cursor'],
+  )
+  const cursor = params.get('cursor') ?? ''
+  function setCursor(value: string) {
+    update(new URLSearchParams(value ? { cursor: value } : {}))
+  }
   const rows = useRead(
     context,
     'groups' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
     groups,
     true,
   )
+  useListFocus(!!rows.data, position)
   return (
     <>
       <section className="platform-card">
@@ -95,16 +105,23 @@ export function GroupList({ context }: { context: string }) {
           <table className="platform-table">
             <thead>
               <tr>
-                <th>Grupo</th>
-                <th>Escopo</th>
-                <th>Membros</th>
+                <th scope="col">Grupo</th>
+                <th scope="col">Escopo</th>
+                <th scope="col">Membros</th>
               </tr>
             </thead>
             <tbody>
               {rows.data.map((g) => (
                 <tr key={g.id}>
                   <th scope="row">
-                    <Link href={g.exclusive_lead ? adminPath + '/lead' : groupsPath + '/' + g.id}>
+                    <Link
+                      id={'entry-' + g.id}
+                      href={
+                        (g.exclusive_lead ? adminPath + '/lead' : groupsPath + '/' + g.id) +
+                        detailQuery
+                      }
+                      onNavigate={() => remember(g.id)}
+                    >
                       {g.name}
                     </Link>
                     {g.deactivated && ' · Desativado'}
@@ -213,7 +230,7 @@ export function GroupEditor({
   const [original] = useState(item)
   const [grants, setGrants] = useState<Grant[]>(original?.grants ?? [])
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [confirm, setConfirm] = useState(false)
+  const [confirm, setConfirm] = useState<number>()
   const command = usePlatformCommand(context, mutationResult, true)
   const needsBranches = grants.some((g) => g.scope === 'unit')
   const branches = useBranches(context, needsBranches && !item?.protected && !item?.deactivated)
@@ -227,7 +244,13 @@ export function GroupEditor({
             ? 'Seus vínculos e concessões foram encerrados.'
             : 'A titularidade exige uma designação própria.'}
         </p>
-        <ActionLink href={item.exclusive_lead ? adminPath + '/lead' : groupsPath}>
+        <ActionLink
+          href={
+            item.exclusive_lead
+              ? listReturnHref(adminPath + '/lead')
+              : listReturnHref(groupsPath, item.id)
+          }
+        >
           {item.exclusive_lead ? 'Gestor Geral da matriz' : 'Ver grupos'}
         </ActionLink>
       </section>
@@ -242,8 +265,7 @@ export function GroupEditor({
         if (err.path[0] === 'name') fields.name = 'Informe o nome do grupo, com até 200 caracteres.'
         else fields.grants = 'Selecione uma filial para cada concessão por unidade.'
       }
-      setErrors(fields)
-      focusInvalid(form, fields)
+      showInvalid(form, fields, setErrors)
       if (!fields.name)
         form.querySelector<HTMLSelectElement>('select[name^="unit-"]:invalid')?.focus()
       return
@@ -286,7 +308,7 @@ export function GroupEditor({
       done(
         'Grupo salvo',
         'As permissões foram atualizadas para os membros.',
-        groupsPath + '/' + saved.id + '/members',
+        listReturnHref(groupsPath + '/' + saved.id + '/members'),
         'Gerir membros',
       )
   }
@@ -414,36 +436,54 @@ export function GroupEditor({
           {command.busy ? 'Salvando…' : 'Salvar grupo'}
         </Button>
         {item && (
-          <ActionLink secondary href={groupsPath + '/' + item.id + '/members'}>
+          <ActionLink secondary href={listReturnHref(groupsPath + '/' + item.id + '/members')}>
             Gerir membros
           </ActionLink>
         )}
-        <ActionLink secondary href={groupsPath}>
+        <ActionLink secondary href={listReturnHref(groupsPath, item?.id)}>
           Cancelar
         </ActionLink>
         {item && !item.protected && !item.template_code && (
           <Button
             variant="outline"
             className="permission-destructive"
-            onClick={() => setConfirm(true)}
+            onClick={() => setConfirm(item?.revision)}
           >
             Desativar grupo
           </Button>
         )}
       </div>
-      {confirm && item && (
+      {confirm !== undefined && item && (
         <ConfirmDialog
           title="Desativar este grupo?"
           busy={command.busy}
+          blocked={confirm !== item.revision || command.issue?.code === 'STALE_REVISION'}
           label="Desativar"
-          issue={<CommandFeedback issue={command.issue} onReopen={reload} />}
-          onCancel={() => setConfirm(false)}
+          issue={
+            <CommandFeedback
+              issue={
+                command.issue ??
+                (confirm !== item.revision
+                  ? {
+                      code: 'STALE_REVISION',
+                      message: 'A revisão mudou. Confira o grupo novamente.',
+                    }
+                  : undefined)
+              }
+              onReopen={() => {
+                setConfirm(undefined)
+                command.reset()
+                reload()
+              }}
+            />
+          }
+          onCancel={() => setConfirm(undefined)}
           onConfirm={async () => {
-            if (await command.send(existingPath + '/deactivations', { revision: item.revision }))
+            if (await command.send(existingPath + '/deactivations', { revision: confirm }))
               done(
                 'Grupo desativado',
                 'Os demais grupos e o histórico foram preservados.',
-                groupsPath,
+                listReturnHref(groupsPath, item.id),
                 'Ver grupos',
               )
           }}
@@ -506,7 +546,7 @@ export function GroupMembers({
         add
           ? 'O usuário acumula as concessões vigentes dos seus grupos.'
           : 'A permissão é revogada se nenhum outro grupo a conceder.',
-        groupsPath,
+        listReturnHref(groupsPath, item.id),
         'Ver grupos',
       )
   }

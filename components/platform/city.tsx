@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useActiveOptionScroll } from '@/components/ui/option-search'
 import { city, type City } from '@/lib/platform/contracts'
 import { useRead, Loading } from './data'
 const choices = city.array()
@@ -51,6 +52,7 @@ export function CityField({
     directory,
   )
   const items = found.data
+  const list = useActiveOptionScroll(open && items?.[active] ? active : -1)
   function choose(c: City) {
     previous.current = c
     setText(c.name + ' / ' + c.uf)
@@ -113,8 +115,10 @@ export function CityField({
           setActive(-1)
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            if (open && previous.current) choose(previous.current)
+          if (e.key === 'Escape' && open) {
+            e.stopPropagation()
+            if (previous.current) choose(previous.current)
+            else setText('')
             e.preventDefault()
             setOpen(false)
           }
@@ -138,6 +142,7 @@ export function CityField({
         </p>
       )}
       <div
+        ref={list}
         role="listbox"
         aria-label="Municípios"
         id={id + '-items'}

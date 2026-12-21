@@ -2,11 +2,14 @@
 import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { listReturnHref } from '@/components/ui/list-navigation'
 import { CityField } from '@/components/platform/city'
 import { usePlatformCommand } from '@/components/platform/data'
 import {
   createUnit,
   editUnit,
+  unit as unitRecord,
+  employeeDetail,
   createEmployee,
   editEmployee,
   unitOption,
@@ -21,8 +24,10 @@ import {
 import type { City } from '@/lib/platform/contracts'
 import {
   applyServerFields,
-  CommandFeedback,
-  focusInvalid,
+  RevisionFeedback,
+  requiresReview,
+  updateUneditedText,
+  showInvalid,
   ReferenceField,
   TextField,
 } from './fields'
@@ -45,7 +50,7 @@ export interface Saved {
 export function UnitForm({
   context,
   company,
-  item,
+  item: initial,
   onSaved,
 }: {
   context: string
@@ -53,11 +58,15 @@ export function UnitForm({
   item?: Unit
   onSaved: (data: Saved) => void
 }) {
+  const [reviewed, setReviewed] = useState<Unit>()
+  const item = reviewed ?? initial
+  const [cityVersion, setCityVersion] = useState(0)
   const [city, setCity] = useState<City | null>(item?.city ?? null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const command = usePlatformCommand(context, mutationResult, true)
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (requiresReview(command.issue) || (item && item.kind !== 'branch')) return
     const form = e.currentTarget
     const name = String(new FormData(form).get('name') ?? '').trim()
     const parsed = item
@@ -78,8 +87,7 @@ export function UnitForm({
               ? 'Selecione um município do IBGE.'
               : 'Altere um campo antes de salvar.'
       }
-      setErrors(failures)
-      focusInvalid(form, failures)
+      showInvalid(form, failures, setErrors)
       return
     }
     setErrors({})
@@ -104,8 +112,9 @@ export function UnitForm({
         </div>
       </section>
       <CityField
+        key={cityVersion}
         directory
-        initial={item?.city}
+        initial={city}
         context={context}
         onSelect={setCity}
         error={errors.city}
@@ -115,9 +124,44 @@ export function UnitForm({
           {errors.form}
         </p>
       )}
-      <CommandFeedback issue={command.issue} />
+      <RevisionFeedback
+        issue={command.issue}
+        context={context}
+        path={item ? 'units/' + item.id : null}
+        schema={unitRecord}
+        previousRevision={item?.revision}
+        values={(current) => [
+          ['Nome', current.name],
+          ['Tipo', kindLabel(current.kind)],
+          [
+            'Município / UF',
+            current.city ? current.city.name + ' / ' + current.city.uf : 'Não informado',
+          ],
+        ]}
+        onConfirm={(current, form) => {
+          if (!item) return
+          updateUneditedText(form, 'name', item.name, current.name)
+          const cityInput = form.elements.namedItem('city')
+          const originalCity = item.city ? item.city.name + ' / ' + item.city.uf : ''
+          if (
+            cityInput instanceof HTMLInputElement &&
+            cityInput.value === originalCity &&
+            current.city?.code !== item.city?.code
+          ) {
+            setCity(current.city)
+            setCityVersion((version) => version + 1)
+          }
+          setReviewed(current)
+          command.reset()
+        }}
+      />
       <div className="platform-actions">
-        <Button type="submit" disabled={command.busy}>
+        <Button
+          type="submit"
+          disabled={
+            command.busy || requiresReview(command.issue) || (!!item && item.kind !== 'branch')
+          }
+        >
           {command.busy ? 'Salvando…' : 'Salvar unidade'}
         </Button>
       </div>
@@ -127,14 +171,18 @@ export function UnitForm({
 export function EmployeeForm({
   context,
   admin,
-  item,
+  item: initial,
+  canRead = admin,
   onSaved,
 }: {
   context: string
   admin: boolean
+  canRead?: boolean
   item?: Employee
   onSaved: (data: Saved) => void
 }) {
+  const [reviewed, setReviewed] = useState<Employee>()
+  const item = reviewed ?? initial
   const formRef = useRef<HTMLFormElement>(null)
   const [unit, setUnit] = useState<UnitOption | null>(
     item ? { id: item.unit_id, name: item.unit_name } : null,
@@ -171,6 +219,7 @@ export function EmployeeForm({
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (requiresReview(command.issue)) return
     const form = e.currentTarget
     const data = new FormData(form)
     const name = String(data.get('full_name') ?? '').trim()
@@ -198,8 +247,7 @@ export function EmployeeForm({
     if (department?.is_finance && !email)
       fields.corporate_email = 'O Financeiro exige um e-mail corporativo válido.'
     if (Object.keys(fields).length || !validated.success) {
-      setErrors(fields)
-      focusInvalid(form, fields)
+      showInvalid(form, fields, setErrors)
       return
     }
     const change = item
@@ -245,7 +293,7 @@ export function EmployeeForm({
   }
   const actions = (
     <div className="platform-actions">
-      <Button type="submit" disabled={command.busy || command.issue?.code === 'LEAD_CONFLICT'}>
+      <Button type="submit" disabled={command.busy || requiresReview(command.issue)}>
         {command.busy
           ? 'Salvando…'
           : vacating
@@ -256,7 +304,7 @@ export function EmployeeForm({
       </Button>
       {(admin || vacating) && (
         <Button asChild variant="outline">
-          <Link href="/workspace/employees">Cancelar</Link>
+          <Link href={listReturnHref('/workspace/employees', item?.id)}>Cancelar</Link>
         </Button>
       )}
     </div>
@@ -334,7 +382,52 @@ export function EmployeeForm({
               função ficará sem titular.
             </p>
           )}
-          <CommandFeedback issue={command.issue} />
+          <RevisionFeedback
+            issue={command.issue}
+            context={context}
+            path={canRead && item ? 'employees/' + item.id + '?view=employment' : null}
+            schema={employeeDetail}
+            previousRevision={item?.revision}
+            values={(current) => [
+              ['Nome completo', current.full_name],
+              ['Unidade', current.unit_name],
+              ['Setor', current.department_name ?? 'Não informado'],
+              ['E-mail corporativo', current.corporate_email ?? 'Não informado'],
+              ['Acesso ao SGI', accountLabels[current.account_state]],
+              [
+                'Gestor Geral',
+                current.lead_impact === null
+                  ? 'Não informado'
+                  : current.lead_impact
+                    ? 'Titular'
+                    : 'Sem titularidade',
+              ],
+            ]}
+            onConfirm={(current, form) => {
+              if (!item) return
+              updateUneditedText(form, 'full_name', item.full_name, current.full_name)
+              updateUneditedText(
+                form,
+                'corporate_email',
+                item.corporate_email,
+                current.corporate_email,
+              )
+              if (unit?.id === item.unit_id)
+                setUnit({ id: current.unit_id, name: current.unit_name })
+              if ((department?.id ?? null) === item.department_id)
+                setDepartment(
+                  current.department_id && current.department_name
+                    ? {
+                        id: current.department_id,
+                        name: current.department_name,
+                        is_finance: current.department_is_finance,
+                      }
+                    : null,
+                )
+              setReviewed(current)
+              command.reset()
+            }}
+          />
           {admin && actions}
         </section>
         {!admin && actions}

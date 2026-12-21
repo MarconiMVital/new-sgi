@@ -111,9 +111,9 @@
   border-radius: var(--sgi-raio-12);
   margin: auto;
   width: min(480px, calc(100% - 32px));
-  max-height: calc(100svh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow: auto;
-  padding: 24px;
+  padding: var(--sgi-espaco-20);
 }
 .directory-dialog[open] {
   display: grid;
@@ -142,4 +142,8 @@
 }
 .directory-choice + [hidden] {
   display: none;
+}
+
+.directory-dialog .platform-options {
+  z-index: var(--sgi-camada-popover);
 }
