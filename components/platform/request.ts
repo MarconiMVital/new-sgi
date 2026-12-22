@@ -180,6 +180,7 @@ export async function request<T>(
       meta: z
         .object({
           next_cursor: z.string().nullable().optional(),
+          cursor_restarted: z.boolean().optional(),
           total: z.int().nonnegative().optional(),
           counts: allowanceCounts.optional(),
           pending_cents: z.string().regex(/^\d+$/).optional(),

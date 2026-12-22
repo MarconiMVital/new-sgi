@@ -90,8 +90,12 @@ test('busca pela referência com escrita isolada e preserva a entrada na revisã
   click('Confirmar uso')
   await screen.findByRole('button', { name: 'Atualizar valores' })
   fixture.row.revision = 4
+  fixture.row.authorized_cents = '15000'
   click('Atualizar valores')
   await waitFor(() => expect(screen.getByLabelText('Uso efetivo (R$)')).toHaveValue('85,00'))
+  expect(screen.getByText('R$ 150,00')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Confirmar uso' })).toBeNull()
+  expect(fixture.writes).toHaveLength(1)
   click('Registrar uso')
   click('Confirmar uso')
   await screen.findByRole('heading', { name: 'Uso registrado' })
@@ -211,4 +215,60 @@ test('repetir o total sem alteração não anuncia uma nova devolução', async 
   click('Confirmar registro')
   await screen.findByRole('heading', { name: 'Total devolvido já registrado' })
   expect(fixture.row.returned_cents).toBe('500')
+})
+
+test('descarta total e nota antigos após conflito, permitindo nova correção deliberada', async () => {
+  const fixture = box()
+  Object.assign(fixture.row, {
+    authorized_cents: '15000',
+    used_cents: '12000',
+    returned_cents: '1000',
+  })
+  open({ mode: 'edit', id: allowanceId }, ['settlement.write'])
+  await screen.findByRole('button', { name: 'Registrar devolução' })
+  click('Registrar devolução')
+  const input = screen.getByLabelText('Valor devolvido (R$)')
+  const note = screen.getByLabelText('Observação (opcional)')
+  fireEvent.change(input, { target: { value: '20' } })
+  fireEvent.change(note, { target: { value: 'Primeiro rascunho' } })
+  fixture.row.returned_cents = '3000'
+  fixture.row.revision++
+  fixture.nextError = 'STALE_REVISION'
+  click('Confirmar registro')
+  await screen.findByRole('button', { name: 'Atualizar valores' })
+  expect(button('Confirmar registro')).toBeDisabled()
+  click('Atualizar valores')
+  await waitFor(() => expect(input).toHaveValue('30,00'))
+  expect(input).toHaveFocus()
+  expect(note).toHaveValue('')
+  expect(screen.getByText(/rascunho de devolução foi descartado/i)).toBeVisible()
+  expect(fixture.writes).toHaveLength(1)
+  fireEvent.change(input, { target: { value: '20' } })
+  click('Confirmar registro')
+  await screen.findByRole('heading', { name: 'Devolução registrada' })
+  expect(fixture.writes.at(-1)).toEqual({
+    revision: 3,
+    used_cents: '12000',
+    returned_cents: '2000',
+  })
+})
+test('uma correção concorrente do uso abre o valor vigente para nova conferência', async () => {
+  const fixture = box()
+  fixture.row.used_cents = '6000'
+  open({ mode: 'edit', id: allowanceId }, ['settlement.write'])
+  await screen.findByRole('button', { name: 'Corrigir uso' })
+  click('Corrigir uso')
+  fill('Uso efetivo (R$)', '80')
+  click('Registrar uso')
+  fixture.row.used_cents = '7000'
+  fixture.row.revision++
+  fixture.nextError = 'STALE_REVISION'
+  click('Confirmar uso')
+  await screen.findByRole('button', { name: 'Atualizar valores' })
+  click('Atualizar valores')
+  const input = await screen.findByLabelText('Uso efetivo (R$)')
+  expect(input).toHaveValue('70,00')
+  expect(input).toHaveFocus()
+  expect(screen.getByText(/rascunho de uso foi descartado/i)).toBeVisible()
+  expect(fixture.writes).toHaveLength(1)
 })

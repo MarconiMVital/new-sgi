@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import {
   CommandFeedback,
   ReferenceField,
+  reviewField,
   showInvalid,
   TextField,
 } from '@/components/directory/fields'
@@ -100,7 +101,9 @@ export function RequestWizard({
       !Object.keys(draftErrors(draft, 2)).length,
     ),
   )
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [localErrors, setErrors] = useState<Record<string, string>>({})
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const errors = { ...localErrors, ...serverErrors }
   const [vehicles, setVehicles] = useState<Assignments>({})
   const [reviewed, setReviewed] = useState<Amounts>({})
   const cmd = usePlatformCommand(context, requestResult, true)
@@ -111,11 +114,17 @@ export function RequestWizard({
   const amounts = Object.fromEntries(
     lines.map((line) => [line.id, reviewed[line.id] ?? draft.amounts[line.id] ?? '']),
   )
-  function update<K extends keyof Draft>(k: K, v: Draft[K]) {
-    setDraft((prev) => ({ ...prev, [k]: v }))
+  function update<K extends keyof Draft>(k: K, v: Draft[K], field: string = k) {
+    const next = { ...draft, [k]: v }
+    setDraft(next)
+    if (Object.hasOwn(localErrors, field)) {
+      const message = draftErrors(next, step)[field]
+      setErrors((current) => reviewField(current, field, message))
+    }
   }
   function go(s: number) {
     setErrors({})
+    setServerErrors({})
     onStep(s)
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -183,7 +192,7 @@ export function RequestWizard({
               'Confira esta seleção.',
             ]),
           ),
-          setErrors,
+          setServerErrors,
         )
       },
     )
@@ -273,7 +282,7 @@ export function RequestWizard({
               withRevision
               schema={projects}
               selected={draft.projects}
-              update={(v) => update('projects', v)}
+              update={(v) => update('projects', v, 'project_ids')}
               error={errors.project_ids}
             />
             {compact && (
@@ -394,7 +403,7 @@ export function RequestWizard({
                           const next = { ...draft.amounts }
                           if (e.target.checked) next[p.id] = ''
                           else delete next[p.id]
-                          update('amounts', next)
+                          update('amounts', next, 'beneficiaries')
                         }}
                       />
                       {p.name}
@@ -404,7 +413,9 @@ export function RequestWizard({
                         label={'Verba de ' + p.name + ' (R$)'}
                         name={'amount-' + p.id}
                         value={draft.amounts[p.id] ?? ''}
-                        onChange={(v) => update('amounts', { ...draft.amounts, [p.id]: v })}
+                        onChange={(v) =>
+                          update('amounts', { ...draft.amounts, [p.id]: v }, 'amount-' + p.id)
+                        }
                         error={errors['amount-' + p.id]}
                       />
                     )}

@@ -356,6 +356,12 @@ export function focusInvalid(form: HTMLFormElement, fields: Record<string, strin
   }
 }
 
+// Só revalida campos já apontados pelo formulário. Uma correção não move o foco.
+export function reviewField(errors: Record<string, string>, field: string, message?: string) {
+  if (!Object.hasOwn(errors, field) || errors[field] === (message ?? '')) return errors
+  return { ...errors, [field]: message ?? '' }
+}
+
 export function showInvalid(
   form: HTMLFormElement,
   fields: Record<string, string>,

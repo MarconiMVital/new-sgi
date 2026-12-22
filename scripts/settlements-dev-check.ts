@@ -11,6 +11,7 @@ import type { verifyAllowances } from './allowances-dev-check.ts'
 interface Journey extends Omit<Parameters<typeof verifyAllowances>[0], 'screen'> {
   reader: BrowserContext
   writer: BrowserContext
+  concurrentWriter: BrowserContext
   passengerId: string
   visit: (
     ctx: BrowserContext,
@@ -56,6 +57,7 @@ export async function verifySettlements(input: Journey) {
     lead,
     evaluator,
     writer,
+    concurrentWriter,
     reader,
     other,
     passengerId,
@@ -248,9 +250,34 @@ export async function verifySettlements(input: Journey) {
     await page
       .getByRole('button', { name: 'Registrar devolução', exact: true })
       .click({ timeout: 45000 })
-    await page.getByLabel('Valor devolvido (R$)', { exact: true }).fill('30,00')
-    await page.getByRole('button', { name: 'Confirmar registro', exact: true }).click()
-    await expect(heading(page, 'Devolução registrada')).toBeVisible({ timeout: 45000 })
+    const field = page.getByLabel('Valor devolvido (R$)', { exact: true })
+    const note = page.getByLabel('Observação (opcional)')
+    const confirm = page.getByRole('button', { name: 'Confirmar registro', exact: true })
+    await field.fill('20,00')
+    await note.fill('Conferência sintética A')
+    await submit(concurrentWriter, target, {
+      revision: partialReturn.revision,
+      used_cents: '12000',
+      returned_cents: '3000',
+    })
+    const refusal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v1/' + target,
+    )
+    await confirm.click()
+    const response = await refusal
+    assert.equal(response.status(), 409)
+    errorCode('STALE_REVISION').parse(await response.json())
+    await expect(confirm).toBeDisabled()
+    await page.getByRole('button', { name: 'Atualizar valores' }).click()
+    await expect(field).toHaveValue('30,00')
+    await expect(field).toBeFocused()
+    await expect(note).toHaveValue('')
+    await expect(page.getByText(/rascunho de devolução foi descartado/i)).toBeVisible()
+    await capture('devolucao-reconciliada')
+    await confirm.click()
+    await expect(heading(page, 'Total devolvido já registrado')).toBeVisible({ timeout: 45000 })
     await capture('devolucao-acumulada')
   })
   const prior = await history(second.id)
@@ -306,6 +333,7 @@ export async function verifySettlements(input: Journey) {
     termino: transport.final_date,
     estado_transporte: transport.status,
     revisoes_segunda_verba: prior.history.length,
+    conflito_devolucao: 'rascunho descartado; acumulado de R$ 30 preservado',
     avisos_internos_de_decisao: notices.length,
   }
 }

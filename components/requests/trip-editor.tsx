@@ -2,7 +2,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { CommandFeedback, ReferenceField, showInvalid } from '@/components/directory/fields'
+import {
+  CommandFeedback,
+  ReferenceField,
+  reviewField,
+  showInvalid,
+} from '@/components/directory/fields'
+import { ConfirmDialog } from '@/components/permissions/common'
 import { usePlatformCommand } from '@/components/platform/data'
 import type { UnitOption } from '@/lib/directory/contracts'
 import { requestResult } from '@/lib/requests/contracts'
@@ -263,6 +269,16 @@ function ReplacementEditor({
   )
 }
 
+interface UsageSelection {
+  day: string
+  vehicle: string
+}
+
+function kmError(km: string) {
+  if (km && !transportWrites.usage.shape.entries.element.shape.km.safeParse(km).success)
+    return 'Informe km não negativos com até três casas decimais.'
+}
+
 function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
   const today = saoPauloTime(new Date()).slice(0, 10)
   const initialDay =
@@ -276,9 +292,10 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
   const [selected, setSelected] = useState('')
   const vehicle = Object.hasOwn(options, selected)
     ? selected
-    : Object.keys(options).length === 1
+    : !selected && Object.keys(options).length === 1
       ? Object.keys(options)[0]!
       : ''
+  const [pending, setPending] = useState<UsageSelection | null>(null)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const usage = new Map(
@@ -287,8 +304,22 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
       .map((u) => [u.project_id, u.km.replace('.', ',')]),
   )
   const value = (id: string) => draft[id] ?? usage.get(id) ?? ''
+  function select(next: UsageSelection) {
+    setDay(next.day)
+    setSelected(next.vehicle)
+    setDraft({})
+    setErrors({})
+    setPending(null)
+  }
+  function requestSelection(next: UsageSelection) {
+    if (busy || pending) return
+    if (Object.keys(draft).length) {
+      setPending(next)
+    } else select(next)
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy || pending) return
     const issues: Record<string, string> = {}
     if (!day || day < data.departure_date || (data.effective_end && day > data.effective_end))
       issues.day = 'Informe um dia da viagem.'
@@ -296,8 +327,8 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
     const entries = data.projects.flatMap((p) => {
       const km = value(p.id).trim().replace(',', '.')
       if (!km) return []
-      if (!transportWrites.usage.shape.entries.element.shape.km.safeParse(km).success)
-        issues['km-' + p.id] = 'Informe km não negativos com até três casas decimais.'
+      const error = kmError(km)
+      if (error) issues['km-' + p.id] = error
       return [{ project_id: p.id, km }]
     })
     if (Object.keys(issues).length) return showInvalid(e.currentTarget, issues, setErrors)
@@ -305,19 +336,15 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
   }
   return (
     <form className="request-form trip-form" onSubmit={submit} noValidate>
-      <section className="platform-card">
+      <fieldset disabled={busy} className="platform-card min-w-0">
+        <legend className="sr-only">Quilometragem</legend>
         <h2>Quilometragem</h2>
         <div className="request-pair">
           <DateField
             label="Dia de uso"
             name="day"
             value={day}
-            onChange={(v) => {
-              setDay(v)
-              setSelected('')
-              setDraft({})
-              setErrors({})
-            }}
+            onChange={(v) => requestSelection({ day: v, vehicle: '' })}
             error={errors.day}
           />
           <SelectField
@@ -325,11 +352,7 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
             name="vehicle_id"
             value={vehicle}
             choices={options}
-            onChange={(v) => {
-              setSelected(v)
-              setDraft({})
-              setErrors({})
-            }}
+            onChange={(v) => requestSelection({ day, vehicle: v })}
             error={errors.vehicle_id}
           />
         </div>
@@ -341,7 +364,14 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
                 name={'km-' + p.id}
                 label={[p.code, p.name, p.client_name ?? 'Interno'].join(' · ') + ' (km)'}
                 value={value(p.id)}
-                onChange={(v) => setDraft({ ...draft, [p.id]: v })}
+                onChange={(v) => {
+                  setSelected(vehicle)
+                  const next = { ...draft, [p.id]: v }
+                  if (v === (usage.get(p.id) ?? '')) delete next[p.id]
+                  setDraft(next)
+                  const error = kmError(v.trim().replace(',', '.'))
+                  setErrors((current) => reviewField(current, 'km-' + p.id, error))
+                }}
                 error={errors['km-' + p.id]}
               />
             ))}
@@ -353,7 +383,19 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
               : 'Nenhum veículo atribuído neste dia.'}
           </p>
         )}
-      </section>
+      </fieldset>
+      {pending && (
+        <ConfirmDialog
+          title="Descartar alterações de quilometragem?"
+          label="Descartar alterações"
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={() => select(pending)}
+        >
+          As alterações em {dateLabel(day)} para {options[vehicle] ?? 'o veículo anterior'} serão
+          descartadas.
+        </ConfirmDialog>
+      )}
       <aside className="platform-notice">
         <strong>Odômetro independente</strong>
         <p>Os quilômetros por projeto não alteram a leitura manual do veículo.</p>

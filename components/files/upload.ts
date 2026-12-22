@@ -30,6 +30,11 @@ export function selectedFileIssue(purpose: FilePurpose, file?: File) {
   }
 }
 
+function connectionFailure(error: unknown): never {
+  if (error instanceof TypeError) throw new PlatformError('TRANSFER_INTERRUPTED')
+  throw error
+}
+
 export async function reserveFile(
   context: string,
   purpose: FilePurpose,
@@ -48,7 +53,7 @@ export async function reserveFile(
       media_type: file.type,
       size_bytes: file.size,
     },
-  })
+  }).catch(connectionFailure)
   return data
 }
 
@@ -59,7 +64,7 @@ export async function finishFile(context: string, id: string, key: string, signa
     key,
     body: {},
     signal,
-  })
+  }).catch(connectionFailure)
   if (data.id !== id) throw new Error()
   if (data.state === 'approved' || data.state === 'linked') return true
   if (!['quarantined', 'pending'].includes(data.state)) throw new Error()
@@ -109,7 +114,7 @@ function sendChunk(
     xhr.timeout = 120_000
     xhr.onloadend = () => signal.removeEventListener('abort', abort)
     xhr.onabort = () => reject(new DOMException('Transferência cancelada.', 'AbortError'))
-    xhr.onerror = xhr.ontimeout = () => reject(new Error())
+    xhr.onerror = xhr.ontimeout = () => reject(new PlatformError('TRANSFER_INTERRUPTED'))
     xhr.upload.onprogress = (event) => progress(Math.min(offset + event.loaded, end))
     xhr.onload = () => {
       if (xhr.status !== 204) return reject(transferError(xhr.status))
@@ -151,10 +156,10 @@ export async function transferFile(
     ...options,
     method: 'POST',
     headers: { ...headers, 'Upload-Length': String(file.size) },
-  })
+  }).catch(connectionFailure)
   if (!create.ok) throw transferError(create.status)
   // O endereço de retomada permanece opaco e fixo em todas as etapas.
-  const head = await fetch(uri, { ...options, method: 'HEAD', headers })
+  const head = await fetch(uri, { ...options, method: 'HEAD', headers }).catch(connectionFailure)
   if (!head.ok) throw transferError(head.status)
   let offset = checkedOffset(head.headers.get('Upload-Offset'), file.size)
   progress(offset)

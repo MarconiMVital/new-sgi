@@ -58,12 +58,19 @@ export function AllowanceDecision({
   const waiting = record.finance_state === 'awaiting_finance'
   const canSupplement = record.finance_state === 'approved' || record.finance_state === 'adjusted'
   const supplement = mode === 'supplement'
-  const cents = signedCents(amount)
-  const total =
-    supplement && cents && record.total_cents !== null
-      ? BigInt(record.total_cents) + BigInt(cents)
-      : null
-  const validTotal = total !== null && total <= 9223372036854775807n
+  function validateAmount(value: string) {
+    const cents = signedCents(value)
+    const total =
+      supplement && cents && record.total_cents !== null
+        ? BigInt(record.total_cents) + BigInt(cents)
+        : null
+    let error: string | undefined
+    if (!cents) error = 'Informe um valor positivo com até duas casas decimais.'
+    else if (supplement && (total === null || total > 9223372036854775807n))
+      error = 'O total ultrapassa o limite de representação.'
+    return { cents, total, error }
+  }
+  const { cents, total, error: amountError } = validateAmount(amount)
   function open(next: DecisionMode) {
     command.reset()
     setErrors({})
@@ -79,10 +86,7 @@ export function AllowanceDecision({
   }
   async function confirm(action: 'approve' | 'adjust' | 'reject' | 'supplement') {
     const issues: typeof errors = {}
-    if ((action === 'adjust' || action === 'supplement') && !cents)
-      issues.amount = 'Informe um valor positivo com até duas casas decimais.'
-    else if (action === 'supplement' && !validTotal)
-      issues.amount = 'O total ultrapassa o limite de representação.'
+    if ((action === 'adjust' || action === 'supplement') && amountError) issues.amount = amountError
     if ((action === 'adjust' || action === 'reject') && !reason.trim())
       issues.reason = 'Informe o motivo da decisão.'
     flushSync(() => setErrors(issues))
@@ -178,8 +182,10 @@ export function AllowanceDecision({
                 disabled={command.busy}
                 value={amount}
                 onChange={(e) => {
-                  setAmount(e.target.value)
-                  if (errors.amount) setErrors({ ...errors, amount: undefined })
+                  const value = e.target.value
+                  setAmount(value)
+                  if (errors.amount)
+                    setErrors((previous) => ({ ...previous, amount: validateAmount(value).error }))
                 }}
                 aria-invalid={!!errors.amount}
                 aria-describedby={errors.amount ? 'amount-error' : undefined}
@@ -216,7 +222,9 @@ export function AllowanceDecision({
           )}
           {supplement && (
             <aside className="platform-notice warning" aria-live="polite">
-              {validTotal && <strong>Total autorizado de {money(total.toString())}</strong>}
+              {!amountError && total !== null && (
+                <strong>Total autorizado de {money(total.toString())}</strong>
+              )}
               <p>
                 O complemento ficará registrado separadamente. A autorização inicial será
                 preservada.

@@ -7,6 +7,7 @@ import { db } from '@/lib/auth/database'
 import { readJsonBody, sessions } from '@/lib/auth/http'
 import { limit } from '@/lib/auth/records'
 import { matches, verifier } from '@/lib/auth/vault'
+import { municipalityPage } from './municipality-page'
 import { city, revisionInput } from '@/lib/platform/contracts'
 import {
   createDepartment,
@@ -98,15 +99,25 @@ function pageQuery(op: keyof typeof pages, raw: Record<string, string>, context:
     : { ...directoryQuery.parse(raw), uf: undefined }
   const tag = (id: string) =>
     verifier('directory-list', JSON.stringify([context, op, q, uf, pageSize, id]))
+  if (op === 'selectors.municipalities') {
+    const page = municipalityPage(pageSize, cursor, tag)
+    return {
+      restarted: page.restarted,
+      payload: { q, uf, limit: pageSize + 1, after: page.after },
+      response: (rawResult: unknown) => {
+        const { data, next } = page.read(rawResult)
+        return { data, nextCursor: next }
+      },
+    }
+  }
   let after: string | undefined
   if (cursor) {
     const [id, signature, ...rest] = cursor.split('.')
-    const idSchema = op === 'selectors.municipalities' ? city.shape.code : z.uuid()
     if (
       !id ||
       !signature ||
       rest.length ||
-      !idSchema.safeParse(id).success ||
+      !z.uuid().safeParse(id).success ||
       !matches(signature, tag(id))
     )
       throw new AccessError('INVALID_INPUT')
@@ -209,7 +220,15 @@ export async function directoryRoute(req: NextRequest, resource: string, parts: 
       data = result.data
     }
     return NextResponse.json(
-      { data, meta: { request_id: requestId, next_cursor: nextCursor }, error: null },
+      {
+        data,
+        meta: {
+          request_id: requestId,
+          next_cursor: nextCursor,
+          cursor_restarted: page?.restarted || undefined,
+        },
+        error: null,
+      },
       { headers, status: op.endsWith('.create') ? 201 : 200 },
     )
   } catch (error) {

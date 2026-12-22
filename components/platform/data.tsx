@@ -16,6 +16,7 @@ interface Snapshot<T> {
   total?: number
   counts?: AllowanceCounts
   pendingCents?: string
+  cursorRestarted?: boolean
   next?: string | null
   error?: string
   errorCode?: string
@@ -45,6 +46,7 @@ export function useRead<T>(
             attempt,
             data: reply.data,
             next: reply.meta?.next_cursor,
+            cursorRestarted: reply.meta?.cursor_restarted,
             total: reply.meta?.total,
             counts: reply.meta?.counts,
             pendingCents: reply.meta?.pending_cents,

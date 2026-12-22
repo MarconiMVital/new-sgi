@@ -419,9 +419,7 @@ try {
         phase = 'cadastros · ' + stage
       },
     )
-    console.log(
-      'SPEC 08 conferida em duas empresas no emulador, com três sessões e evidência em docs/evidencias/cadastros.',
-    )
+    console.log('SPEC 08 conferida em duas empresas no emulador, com três sessões autenticadas.')
   } else if (process.argv.includes('--interface')) {
     await sql`insert into sgi.grants(org_id,group_id,permission_code,scope)
       select org_id,group_id,'project.manage','org' from sgi.memberships where org_id=${org} and account_id=${rh.account} and revoked_at is null`

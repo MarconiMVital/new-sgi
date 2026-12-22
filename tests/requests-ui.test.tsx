@@ -170,6 +170,20 @@ test.each([false, true])(
     })
   },
 )
+test('corrige só a data e permanece na etapa com o horário inválido', async () => {
+  const writes = setup({ mode: 'new' })
+  await screen.findByLabelText('Data da ida')
+  next()
+  const date = screen.getByLabelText('Data da ida')
+  fireEvent.change(date, { target: { value: '2026-12-20' } })
+  fireEvent.blur(date)
+  expect(date).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByLabelText('Horário de saída')).toHaveAccessibleDescription(
+    'Informe o horário de saída.',
+  )
+  expect(screen.getByLabelText('Município de origem / UF')).toHaveAttribute('aria-invalid', 'true')
+  expect(writes).toHaveLength(0)
+})
 test('recupera pedido legado e reenvia o mesmo id', async () => {
   const writes = setup({ mode: 'correct', id })
   await screen.findByText('Registro migrado sem projeto')

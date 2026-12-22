@@ -17,7 +17,14 @@ test.beforeAll(async () => {
     publicDir: false,
     configFile: false,
     logLevel: 'error',
-    resolve: { alias: { '@': resolve('.') } },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'process.env.__NEXT_IMAGE_OPTS': 'undefined',
+      'process.env.__NEXT_CLIENT_LOGGING_ENABLED': 'false',
+    },
+    resolve: {
+      alias: { '@': resolve('.'), 'next/image': resolve('node_modules/next/dist/api/image.js') },
+    },
     build: { outDir: dir, emptyOutDir: false },
   })
 })
@@ -246,4 +253,163 @@ for (const [width, native] of [
       })
     },
   )
+}
+
+for (const width of [1360, 390]) {
+  test.describe('revalidação do anexo em ' + width + ' px', () => {
+    test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 })
+    for (const phase of ['PATCH parcial', 'inspeção 202']) {
+      test('preserva a reserva durante ' + phase, async ({ page, context }) => {
+        const id = 'a3951a45-f74b-4671-b4dd-112441721231'
+        const session = {
+          context: id,
+          org_id: id,
+          unit_id: null,
+          role: 'member',
+          company_name: 'Empresa de teste',
+          employee_name: null,
+          permissions_revision: 'estável',
+        }
+        const url = 'http://127.0.0.1:55421/functions/v1/file-transfer/' + id
+        const chunk = 6 * 1024 * 1024
+        const partial = phase === 'PATCH parcial'
+        const fileSize = partial ? chunk + 20 : 32
+        let offset = 0,
+          held = false,
+          reservations = 0,
+          cancellations = 0,
+          approved = false
+        const checked: string[] = [],
+          heads: number[] = []
+        const releasePatch = Promise.withResolvers<void>()
+        const verify = Promise.withResolvers<void>()
+        let holdAccess = false
+        await page.addInitScript(() => {
+          // O transporte SSE é sintético. A revalidação e o diálogo são os da aplicação.
+          Object.defineProperty(window, 'EventSource', {
+            value: class extends EventTarget {
+              close() {}
+            },
+          })
+        })
+        await page.route(origin + '/**', async (route) => {
+          const path = new URL(route.request().url()).pathname
+          if (path === '/api/v1/me') {
+            if (holdAccess) await verify.promise
+            return route.fulfill({ json: session })
+          }
+          if (path === '/api/v1/me/activity') return route.fulfill({ json: {} })
+          if (path === '/api/v1/files') {
+            reservations++
+            return route.fulfill({
+              status: 201,
+              json: {
+                data: {
+                  id,
+                  state: 'reserved',
+                  expires_at: '2030-01-01T00:00:00Z',
+                  upload_url: url,
+                  draft_handle: 'draft',
+                  ticket: 'test-only',
+                },
+              },
+            })
+          }
+          if (path.endsWith('/completion')) {
+            checked.push(route.request().headers()['idempotency-key']!)
+            return route.fulfill({
+              status: approved ? 200 : 202,
+              json: { data: { id, state: approved ? 'approved' : 'pending' } },
+            })
+          }
+          if (path.endsWith('/cancellation')) {
+            cancellations++
+            return route.fulfill({ json: { data: { id, state: 'cancelled' } } })
+          }
+          return serveAsset(route)
+        })
+        await page.route(url, async (route) => {
+          const method = route.request().method()
+          if (method === 'HEAD') heads.push(offset)
+          if (method === 'PATCH') {
+            expect(Number(route.request().headers()['upload-offset'])).toBe(offset)
+            if (partial && offset === chunk && !held) {
+              held = true
+              await releasePatch.promise
+              return route.abort()
+            }
+            offset += route.request().postDataBuffer()!.length
+          }
+          return route.fulfill({
+            status: method === 'POST' ? 201 : 204,
+            headers: {
+              'Access-Control-Allow-Origin': origin,
+              'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, OPTIONS',
+              'Access-Control-Allow-Headers':
+                'Authorization, Tus-Resumable, Upload-Length, Upload-Offset, Content-Type',
+              'Access-Control-Expose-Headers': 'Upload-Offset, Location',
+              Location: url,
+              'Upload-Offset': String(offset),
+            },
+          })
+        })
+        await page.goto(origin + '/?workspace')
+        const trigger = page.getByRole('button', { name: 'Adicionar documento' })
+        if (width === 390) await trigger.tap()
+        else {
+          await trigger.hover()
+          await expect(trigger).toHaveCSS('cursor', 'pointer')
+          await trigger.press('Enter')
+        }
+        const dialog = page.getByRole('dialog')
+        await dialog.getByLabel('Nome do documento').fill('Certificado sintético')
+        await dialog.getByLabel('Arquivo', { exact: true }).setInputFiles({
+          name: 'ensaio.pdf',
+          mimeType: 'application/pdf',
+          buffer: Buffer.alloc(fileSize),
+        })
+        await dialog.getByRole('button', { name: 'Salvar documento' }).click()
+        if (partial) {
+          await expect.poll(() => held).toBe(true)
+          await expect(dialog.getByRole('progressbar')).toBeVisible()
+        } else {
+          await expect(dialog.getByRole('status')).toContainText('Inspeção pendente')
+        }
+        if (partial && width === 390) {
+          // O erro do XHR pode chegar antes de o navegador anunciar que a rede caiu.
+          releasePatch.resolve()
+          await expect(dialog.getByRole('button', { name: 'Tentar novamente' })).toBeVisible()
+        }
+        holdAccess = true
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            value: 'hidden',
+          })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        await expect(dialog).toHaveCount(0)
+        await context.setOffline(true)
+        await page.evaluate(() => {
+          Reflect.deleteProperty(document, 'visibilityState')
+          document.dispatchEvent(new Event('visibilitychange'))
+          window.dispatchEvent(new Event('focus'))
+        })
+        releasePatch.resolve()
+        await context.setOffline(false)
+        await expect(page.getByText('Verificando acesso…')).toBeVisible()
+        expect(cancellations).toBe(0)
+        approved = true
+        verify.resolve()
+        await expect(page.getByRole('status')).toHaveText('Certificado sintético')
+        await expect(trigger).toBeFocused()
+        expect(reservations).toBe(1)
+        expect(cancellations).toBe(0)
+        expect(offset).toBe(fileSize)
+        expect(heads).toEqual(partial ? [0, chunk] : [0])
+        expect(checked).toHaveLength(partial ? 1 : 2)
+        expect(new Set(checked).size).toBe(1)
+      })
+    }
+  })
 }

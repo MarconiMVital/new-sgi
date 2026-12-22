@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useContext, useLayoutEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import {
   type FilePurpose,
   type Reservation,
 } from './upload'
+import { PrivateAccessContext } from '@/components/auth/workspace'
 import { privateAccessCheck } from '@/lib/auth/browser'
 import './files.css'
 
@@ -40,6 +41,7 @@ interface Attempt {
   completionKey: string
   reservation?: Reservation
   transferred: boolean
+  retryOnAccessCheck?: boolean
 }
 const issues: Record<string, string> = {
   FILE_TYPE_REJECTED:
@@ -95,12 +97,38 @@ function AttachmentDialog({
   const [stage, setStage] = useState<'idle' | 'sending' | 'checking' | 'pending'>('idle')
   const [bytes, setBytes] = useState(0)
   const busy = stage === 'sending' || stage === 'checking'
-  useEffect(() => {
+  const access = useContext(PrivateAccessContext)
+  const paused = useRef(false)
+  const resumePending = useRef(false)
+  const dialogFocus = useRef<HTMLElement | null>(null)
+
+  function continueUpload(form: HTMLFormElement) {
+    if (!paused.current && resumePending.current && !active.current && attempt.current) {
+      resumePending.current = false
+      form.requestSubmit()
+    }
+  }
+  function suspend() {
+    if (paused.current) return
+    paused.current = true
+    resumePending.current = !!active.current || !!attempt.current?.retryOnAccessCheck
+    const focused = document.activeElement
+    dialogFocus.current =
+      focused instanceof HTMLElement && dialog.current?.contains(focused) ? focused : null
+    active.current?.abort()
+    dialog.current?.close()
+  }
+
+  useLayoutEffect(() => {
     const element = dialog.current!
     const previous = document.activeElement
-    element.showModal()
-    cancel.current?.focus()
+    const check = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === context) suspend()
+    }
+    window.addEventListener(privateAccessCheck, check)
     return () => {
+      window.removeEventListener(privateAccessCheck, check)
+      resumePending.current = false
       active.current?.abort()
       const old = attempt.current
       attempt.current = undefined
@@ -110,23 +138,24 @@ function AttachmentDialog({
     }
   }, [context])
 
-  useEffect(() => {
-    const check = (event: Event) => {
-      if (
-        event instanceof CustomEvent &&
-        event.detail === context &&
-        (active.current || attempt.current)
-      )
-        onClose()
+  useLayoutEffect(() => {
+    if (access === null || (access && access.context !== context)) {
+      suspend()
+      return
     }
-    window.addEventListener(privateAccessCheck, check)
-    return () => window.removeEventListener(privateAccessCheck, check)
-  }, [context, onClose])
+    const element = dialog.current!
+    if (element.open) return
+    paused.current = false
+    element.showModal()
+    const focused = dialogFocus.current ?? cancel.current
+    focused?.focus()
+    continueUpload(element.querySelector('form')!)
+  }, [access, context])
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     event.stopPropagation()
-    if (active.current) return
+    if (active.current || paused.current) return
     const form = event.currentTarget
     const input = new FormData(form)
     const name = String(input.get('name') ?? '').trim()
@@ -159,11 +188,12 @@ function AttachmentDialog({
       if (!reservation) {
         setStage('sending')
         reservation = await reserveFile(context, purpose, parentRef, file, current.reserveKey)
-        if (control.signal.aborted) {
+        if (attempt.current !== current) {
           discard(context, { ...current, reservation })
           return
         }
         attempt.current = { ...current, reservation }
+        if (control.signal.aborted) return
       }
       if (!current.transferred) {
         setStage('sending')
@@ -189,12 +219,20 @@ function AttachmentDialog({
         })
         onClose()
       } else {
+        attempt.current = { ...current, reservation, transferred: true, retryOnAccessCheck: true }
         setStage('pending')
       }
     } catch (error) {
       if (!control.signal.aborted) {
         setStage('idle')
         const code = error instanceof PlatformError ? error.code : ''
+        if (attempt.current) {
+          // O transporte pode falhar antes de o navegador disparar offline.
+          attempt.current = {
+            ...attempt.current,
+            retryOnAccessCheck: code === 'TRANSFER_INTERRUPTED',
+          }
+        }
         if (
           issues[code] ||
           ['ACTION_FORBIDDEN', 'AUTH_REQUIRED', 'NOT_FOUND', 'STATE_CONFLICT'].includes(code)
@@ -214,7 +252,10 @@ function AttachmentDialog({
         setIssue(errorMessage(error))
       }
     } finally {
-      if (active.current === control) active.current = undefined
+      if (active.current === control) {
+        active.current = undefined
+        continueUpload(form)
+      }
     }
   }
   return (

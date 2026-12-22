@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { sessionPermissions, type SessionPermissions } from '@/lib/permissions/contracts'
 import { notifySessionChange, privateAccessCheck, sessionChannel } from '@/lib/auth/browser'
@@ -22,6 +22,9 @@ const workspaceView = scope.extend({
   permissions: sessionPermissions.optional(),
   permissions_revision: z.string().min(1).max(128).optional(),
 })
+
+// A referência muda a cada leitura autorizada de /me, inclusive no mesmo contexto.
+export const PrivateAccessContext = createContext<Scope | null | undefined>(undefined)
 
 interface WorkspaceProps {
   initial: Scope
@@ -223,6 +226,7 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
   }, [base, initial.context, platform, attempt, leaving])
   async function logout() {
     window.dispatchEvent(new CustomEvent(privateAccessCheck, { detail: initial.context }))
+    setHasVerified(false)
     setLogoutState('pending')
     setAccess('checking')
     try {
@@ -274,31 +278,35 @@ function SessionWorkspace({ initial, renderContent }: WorkspaceProps) {
       )}
       {hasVerified && (
         <div ref={privateRoot} key={rights.version} hidden={!visible} inert={!visible}>
-          {renderContent ? (
-            renderContent(
-              () => void logout(),
-              logoutState === 'failed',
-              rights.permissions,
-              rights.view,
-            )
-          ) : (
-            <AccessLayout
-              label={platform ? 'Plataforma' : (rights.view.company_name ?? 'Acesso')}
-              heading={title}
-              description={
-                platform ? 'Acesso à plataforma' : (rights.view.employee_name ?? 'Acesso à empresa')
-              }
-              back={login}
-            >
-              <h2>Sessão ativa</h2>
-              <div className="auth-actions">
-                <Button onClick={() => void logout()}>Sair</Button>
-              </div>
-              {logoutState === 'failed' && (
-                <p role="alert">Não foi possível concluir agora. Tente novamente.</p>
-              )}
-            </AccessLayout>
-          )}
+          <PrivateAccessContext.Provider value={visible ? rights.view : null}>
+            {renderContent ? (
+              renderContent(
+                () => void logout(),
+                logoutState === 'failed',
+                rights.permissions,
+                rights.view,
+              )
+            ) : (
+              <AccessLayout
+                label={platform ? 'Plataforma' : (rights.view.company_name ?? 'Acesso')}
+                heading={title}
+                description={
+                  platform
+                    ? 'Acesso à plataforma'
+                    : (rights.view.employee_name ?? 'Acesso à empresa')
+                }
+                back={login}
+              >
+                <h2>Sessão ativa</h2>
+                <div className="auth-actions">
+                  <Button onClick={() => void logout()}>Sair</Button>
+                </div>
+                {logoutState === 'failed' && (
+                  <p role="alert">Não foi possível concluir agora. Tente novamente.</p>
+                )}
+              </AccessLayout>
+            )}
+          </PrivateAccessContext.Provider>
         </div>
       )}
     </>

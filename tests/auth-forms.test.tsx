@@ -31,6 +31,28 @@ function fill(emailLabel = 'E-mail') {
   change('Código da empresa', 'emp')
   change(emailLabel, 'nome@sgi.example')
 }
+test.each(['login', 'activate', 'recover'] as const)(
+  'corrige somente o campo editado antes de enviar em %s',
+  (mode) => {
+    const api = vi.fn()
+    vi.stubGlobal('fetch', api)
+    render(<AuthForm mode={mode} />)
+    click(mode === 'login' ? 'Entrar' : 'Enviar código')
+    const company = screen.getByLabelText('Código da empresa')
+    const email = screen.getByLabelText(/E-mail/)
+    expect(company).toHaveFocus()
+    change('Código da empresa', 'Q')
+    expect(company).toHaveAccessibleDescription(/3 a 12/)
+    change('Código da empresa', 'QA10')
+    fireEvent.blur(company)
+    expect(company).toHaveAttribute('aria-invalid', 'false')
+    expect(company).not.toHaveAttribute('aria-describedby')
+    expect(email).toHaveAccessibleDescription('Informe um e-mail válido.')
+    if (mode === 'login')
+      expect(screen.getByLabelText('Senha')).toHaveAttribute('aria-invalid', 'true')
+    expect(api).not.toHaveBeenCalled()
+  },
+)
 test('rotas públicas, foco no primeiro erro e falha de login mantêm os campos', async () => {
   const reply = mockApi()
   const { unmount } = render(<Login />)
@@ -67,7 +89,9 @@ test.each(['activate', 'recover'] as const)(
     click('Confirmar código')
     expect(screen.getByRole('alert')).toHaveTextContent('Preencha todos os dígitos')
     change('Código de 6 dígitos', '01a23456')
-    expect(screen.getByLabelText('Código de 6 dígitos')).toHaveValue('012345')
+    expect(digits).toHaveValue('012345')
+    expect(digits).toHaveAttribute('aria-invalid', 'false')
+    expect(digits).toHaveAccessibleDescription(/10 min.*5 tentativas.*60 s/)
     reply({ code: 'CHALLENGE_INVALID' }, 422)
     click('Confirmar código')
     await waitFor(() =>
@@ -83,6 +107,7 @@ test.each(['activate', 'recover'] as const)(
     click('Salvar senha')
     expect(screen.getByLabelText('Confirme a senha')).toHaveFocus()
     change('Confirme a senha', 'a1234567')
+    expect(screen.getByLabelText('Confirme a senha')).toHaveAttribute('aria-invalid', 'false')
     reply({ code: 'UNAVAILABLE' }, 503)
     click('Salvar senha')
     expect(await screen.findByRole('alert')).toHaveTextContent(
