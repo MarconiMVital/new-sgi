@@ -186,6 +186,33 @@ test('filtros, contagem e ausência de ação de escrita para leitor', async () 
   click('Limpar filtros')
   await screen.findByRole('link', { name: 'ABC-0007' })
 })
+test('revalida a identificação por campo e conserva a recusa de placa do servidor', async () => {
+  api((_path, req) =>
+    req.method === 'POST'
+      ? Response.json(
+          { error: { code: 'PLATE_TAKEN', fields: [{ path: 'plate', code: 'duplicate' }] } },
+          { status: 409 },
+        )
+      : undefined,
+  )
+  show({ mode: 'new' }, rights(['fleet.write']))
+  await screen.findByRole('option', { name: 'Filial A' })
+  click('Salvar cadastro')
+  const labels = ['Marca', 'Modelo', 'Unidade vinculada', 'Propriedade', 'Placa']
+  const values = ['Fiat', 'Strada', id, 'own', 'ABC-1234']
+  for (const [index, label] of labels.entries()) {
+    const field = screen.getByLabelText(label, { exact: true })
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    change(label, values[index]!)
+    expect(field).toHaveAttribute('aria-invalid', 'false')
+  }
+  click('Salvar cadastro')
+  const plate = screen.getByLabelText('Placa')
+  await waitFor(() => expect(plate).toHaveAccessibleDescription('Confira a placa do veículo.'))
+  change('Placa', 'ABC1234')
+  expect(plate).toHaveAttribute('aria-invalid', 'true')
+  expect(plate).toHaveAccessibleDescription('Confira a placa do veículo.')
+})
 test('escritor sem leitura cadastra, sugere município e vincula o projeto pelo ID', async () => {
   const f = api()
   show({ mode: 'new' }, rights(['fleet.write']))

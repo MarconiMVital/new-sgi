@@ -105,3 +105,17 @@ test('recusa URL inesperada antes de transmitir e offset fora do arquivo antes d
   expect(fetch).not.toHaveBeenCalled()
   await expect(transferFile(reservation, file, signal, vi.fn())).rejects.toThrow()
 })
+
+test('distingue queda da conexão e resposta definitiva antes de consultar a reserva novamente', async () => {
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'ACTION_FORBIDDEN' } }, { status: 403 }))
+  vi.stubGlobal('fetch', fetch)
+  await expect(finishFile('ctx', id, 'key', signal)).rejects.toMatchObject({
+    code: 'TRANSFER_INTERRUPTED',
+  })
+  await expect(finishFile('ctx', id, 'key', signal)).rejects.toMatchObject({
+    code: 'ACTION_FORBIDDEN',
+  })
+})

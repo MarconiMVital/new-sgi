@@ -140,9 +140,22 @@ for (const width of [1360, 390]) {
     await expect(page.getByRole('heading', { name: 'Avaliar verba' })).toBeVisible()
     await capture('ana')
     const adjust = page.getByRole('button', { name: 'Ajustar valor' })
+    if (width === 1360) {
+      await adjust.hover()
+      await expect(adjust).toHaveCSS('cursor', 'pointer')
+    }
     await adjust.click()
-    await page.getByLabel('Valor autorizado (R$)').fill('85,00')
+    const authorized = page.getByLabel('Valor autorizado (R$)')
     const reason = page.getByLabel('Justificativa')
+    await authorized.fill('0')
+    await page.getByRole('button', { name: 'Confirmar ajuste' }).click()
+    await expect(authorized).toBeFocused()
+    await authorized.fill('-1')
+    await authorized.press('Tab')
+    await expect(authorized).toHaveAttribute('aria-invalid', 'true')
+    await authorized.fill('85,00')
+    await expect(authorized).toHaveAttribute('aria-invalid', 'false')
+    await expect(reason).toHaveAttribute('aria-invalid', 'true')
     await reason.fill('Adequação ao período da viagem.')
     await reason.focus()
     if (width === 1360)
@@ -171,7 +184,17 @@ for (const width of [1360, 390]) {
     await expect(page.getByText('Autorização inicial')).toBeVisible()
     await capture('sofia')
     await page.getByRole('button', { name: 'Autorizar complemento' }).click()
-    await page.getByLabel('Acréscimo (R$)').fill('10,00')
+    const extra = page.getByLabel('Acréscimo (R$)')
+    await extra.fill('0')
+    await page.getByRole('button', { name: 'Autorizar complemento' }).click()
+    for (const value of ['-10', 'um', '92233720368547758,07']) {
+      await extra.fill(value)
+      await extra.press('Tab')
+      await expect(extra).toHaveAttribute('aria-invalid', 'true')
+    }
+    await expect(extra).toHaveAccessibleDescription('O total ultrapassa o limite de representação.')
+    await extra.fill('10,00')
+    await expect(extra).toHaveAttribute('aria-invalid', 'false')
     await capture('supplement')
     const authorize = page.getByRole('button', { name: 'Autorizar R$ 10,00' })
     if (width === 390) await authorize.tap()
@@ -179,43 +202,55 @@ for (const width of [1360, 390]) {
     await expect(page.getByText('Complemento de R$ 10,00')).toBeVisible()
     await expect(page.getByText('R$ 110,00', { exact: true })).toBeVisible()
   })
-  test('distingue a virada da aprovação e o legado em ' + width, async ({ page }) => {
-    await mount(page)
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
-    const midnight = '2026-01-01T03:00:00Z'
-    const rows = [
-      { ...item, logistics_approved_at: midnight },
-      {
-        ...item,
-        id: second,
-        request_id: second,
-        employee_name: 'Sofia Alves',
-        logistics_approved_at: null,
-        departure_date: '2025-12-30',
-      },
-    ]
-    await page.route('**/api/v1/allowances?**', (route) =>
-      route.fulfill({
-        json: {
-          data: rows,
-          meta: {
-            total: rows.length,
-            counts: { ...counts, awaiting_finance: rows.length },
-            pending_cents: '10000',
-            next_cursor: null,
-          },
+  test(
+    'distingue competências, virada da aprovação e legado em ' + width,
+    async ({ page }, info) => {
+      await mount(page)
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      const midnight = '2026-01-01T03:00:00Z'
+      const rows = [
+        { ...item, logistics_approved_at: midnight },
+        {
+          ...item,
+          id: second,
+          request_id: second,
+          employee_name: 'Sofia Alves',
+          logistics_approved_at: null,
+          departure_date: '2025-12-30',
         },
-      }),
-    )
-    await page.goto(origin + '/workspace/finance')
-    await expect(page.getByRole('definition').filter({ hasText: 'Verbas individuais' })).toHaveText(
-      '2Verbas individuais',
-    )
-    await expect(page.getByText('R$ 100,00')).toBeVisible()
-    await expect(page.getByText('Competência atual')).toBeVisible()
-    await page.getByRole('link', { name: 'Revisar verbas' }).click()
-    await expect(page.getByText('01/01/2026')).toHaveAttribute('datetime', midnight)
-    await expect(page.getByText('Não identificada')).toBeVisible()
-    await expect(page.getByText('30/12/2025')).toHaveAttribute('datetime', '2025-12-30')
-  })
+        ...Array.from({ length: 4 }, (_, index) => ({
+          ...item,
+          id: '68e9e6ff-79b6-4298-b2db-df23086f106' + index,
+          employee_name: 'Participante ' + (index + 3),
+        })),
+      ]
+      await page.route('**/api/v1/allowances?**', (route) =>
+        route.fulfill({
+          json: {
+            data: new URL(route.request().url()).searchParams.has('limit')
+              ? rows.slice(0, 3)
+              : rows,
+            meta: {
+              total: rows.length,
+              counts: { ...counts, awaiting_finance: rows.length },
+              pending_cents: '0',
+              next_cursor: null,
+            },
+          },
+        }),
+      )
+      await page.goto(origin + '/workspace/finance')
+      await expect(
+        page.getByRole('definition').filter({ hasText: 'Todas as competências' }),
+      ).toHaveText('6Todas as competências')
+      await expect(page.getByText('R$ 0,00')).toBeVisible()
+      await expect(page.getByText('Competência atual')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await page.screenshot({ path: info.outputPath('painel-competencias-' + width + '.png') })
+      await page.getByRole('link', { name: 'Revisar verbas' }).click()
+      await expect(page.getByText('01/01/2026')).toHaveAttribute('datetime', midnight)
+      await expect(page.getByText('Não identificada')).toBeVisible()
+      await expect(page.getByText('30/12/2025')).toHaveAttribute('datetime', '2025-12-30')
+    },
+  )
 }

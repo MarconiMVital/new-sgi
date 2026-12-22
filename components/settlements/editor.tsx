@@ -41,6 +41,7 @@ export function SettlementEditor({
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [refreshNotice, setRefreshNotice] = useState('')
   const [needsRefresh, setNeedsRefresh] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const command = usePlatformCommand(context, settlementOption, true, lost)
@@ -65,6 +66,7 @@ export function SettlementEditor({
     flushSync(() => {
       setStep(next)
       setError('')
+      setRefreshNotice('')
     })
     title(heading)
   }
@@ -73,6 +75,7 @@ export function SettlementEditor({
     input.current?.focus()
   }
   async function refresh(heading?: string) {
+    let focusValue = false
     setRefreshing(true)
     try {
       const r = await request(
@@ -86,13 +89,28 @@ export function SettlementEditor({
         lost()
         return
       }
+      const editingReturn = step === 'return' && current.used_cents !== null
+      const changedUse = current.used_cents !== record.used_cents
+      if (changedUse) setAmount(current.used_cents === null ? '' : brlInput(current.used_cents))
+      if (editingReturn) {
+        setReturned(current.returned_cents === null ? '' : brlInput(current.returned_cents))
+        setNote('')
+      }
       setRecord(current)
       setNeedsRefresh(false)
       command.reset()
       go(
-        step === 'return' && current.used_cents !== null ? 'return' : 'use',
-        heading ?? (step === 'return' ? 'Registrar devolução' : 'Prestação de contas'),
+        editingReturn ? 'return' : 'use',
+        heading ?? (editingReturn ? 'Registrar devolução' : 'Prestação de contas'),
       )
+      if (editingReturn || changedUse) {
+        setRefreshNotice(
+          editingReturn
+            ? 'Seu rascunho de devolução foi descartado. Confira o total devolvido na revisão atual.'
+            : 'Seu rascunho de uso foi descartado. Confira o uso efetivo na revisão atual.',
+        )
+        focusValue = true
+      }
     } catch (e) {
       if (
         e instanceof PlatformError &&
@@ -101,7 +119,8 @@ export function SettlementEditor({
         lost()
       else setError(errorMessage(e))
     } finally {
-      setRefreshing(false)
+      flushSync(() => setRefreshing(false))
+      if (focusValue) input.current?.focus()
     }
   }
   function reviewUse() {
@@ -375,6 +394,11 @@ export function SettlementEditor({
             )}
           </dl>
         )}
+        {refreshNotice && (
+          <p role="status" id="settlement-refresh" className="platform-notice">
+            {refreshNotice}
+          </p>
+        )}
         <label className="auth-field">
           {isReturn ? 'Valor devolvido (R$)' : 'Uso efetivo (R$)'}
           <input
@@ -389,7 +413,15 @@ export function SettlementEditor({
             }}
             disabled={busy}
             aria-invalid={!!error}
-            aria-describedby={error ? 'settlement-error' : isReturn ? 'return-help' : undefined}
+            aria-describedby={
+              [
+                isReturn && 'return-help',
+                error && 'settlement-error',
+                refreshNotice && 'settlement-refresh',
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
           />
         </label>
         {isReturn ? (

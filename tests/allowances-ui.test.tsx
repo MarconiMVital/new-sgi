@@ -69,7 +69,12 @@ function setup(page: AllowancePage, data = detail(), failure?: string) {
               : category === 'awaiting_finance'
                 ? [item]
                 : [],
-          meta: { counts, total: 1, pending_cents: '10000', next_cursor: cursor ? null : 'cursor' },
+          meta: {
+            counts: url.searchParams.has('limit') ? { ...counts, awaiting_finance: 6 } : counts,
+            total: url.searchParams.has('limit') ? 6 : 1,
+            pending_cents: url.searchParams.has('limit') ? '0' : '10000',
+            next_cursor: cursor ? null : 'cursor',
+          },
         })
       }
       return Response.json({ data })
@@ -127,7 +132,10 @@ test('lista e pagina por categoria e distingue pedidos sem verba', async () => {
 })
 test('mostra no painel o total em análise e a primeira prioridade', async () => {
   setup({ mode: 'dashboard' })
-  await screen.findByText('R$ 100,00')
+  await screen.findByText('R$ 0,00')
+  expect(screen.getByText('Todas as competências').closest('dd')).toHaveTextContent(
+    '6Todas as competências',
+  )
   expect(screen.getByText('Competência atual')).toBeVisible()
   expect(screen.getByRole('link', { name: /Ana Ribeiro/ })).toHaveAttribute(
     'href',
@@ -144,7 +152,13 @@ test('aprova pelo revisado, preserva original e autoriza R$ 10 adicionais', asyn
   click('Autorizar complemento')
   const amount = screen.getByLabelText('Acréscimo (R$)', { exact: false })
   expect(amount).toHaveFocus()
+  for (const value of ['0', '-1', 'abc', '92233720368547758,07']) {
+    fireEvent.change(amount, { target: { value } })
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+  }
+  expect(amount).toHaveAccessibleDescription('O total ultrapassa o limite de representação.')
   fireEvent.change(amount, { target: { value: '10,00' } })
+  expect(amount).toHaveAttribute('aria-invalid', 'false')
   await screen.findByText('Total autorizado de R$ 110,00')
   click('Autorizar R$ 10,00')
   await screen.findByText('Complemento de R$ 10,00')
@@ -167,7 +181,16 @@ test.each(['adjust', 'reject'])(
     if (adjust) {
       const amount = screen.getByLabelText(/Valor autorizado \(R\$\)/)
       expect(amount).toHaveFocus()
+      for (const value of ['0', '-1', 'um']) {
+        fireEvent.change(amount, { target: { value } })
+        expect(amount).toHaveAttribute('aria-invalid', 'true')
+      }
       fireEvent.change(amount, { target: { value: '85,00' } })
+      expect(amount).toHaveAttribute('aria-invalid', 'false')
+      expect(screen.getByRole('textbox', { name: /Justificativa/ })).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      )
       click(confirm)
     }
     const reason = screen.getByRole('textbox', {
@@ -228,4 +251,20 @@ test('remove beneficiário e valores depois de revogação durante a decisão', 
   await screen.findByRole('alert')
   await waitFor(() => expect(screen.queryByText(/Ana Ribeiro/)).toBeNull())
   expect(screen.queryByText('R$ 120,00')).toBeNull()
+})
+
+test('exibe prestação registrada no detalhe da verba aprovada', async () => {
+  setup(
+    { mode: 'detail', id },
+    {
+      ...detail(),
+      finance_state: 'approved',
+      settlement_state: 'recorded',
+      final_cents: '10000',
+      total_cents: '10000',
+      decided_at: '2026-01-31T10:00:00Z',
+      decided_by_name: 'Bruno',
+    },
+  )
+  expect(await screen.findByText('Registrada')).toBeVisible()
 })

@@ -8,6 +8,7 @@ import { db } from '@/lib/auth/database'
 import { limit } from '@/lib/auth/records'
 import { matches, verifier } from '@/lib/auth/vault'
 import { directoryQuery, mutationResult } from '@/lib/directory/contracts'
+import { municipalityPage } from '@/lib/directory/municipality-page'
 import { city } from '@/lib/platform/contracts'
 import { requestProjectOption } from '@/lib/requests/contracts'
 import {
@@ -123,13 +124,21 @@ function listPage(
   const expectedKind = kind ?? ('kind' in filters ? filters.kind : undefined)
   const tag = (key: string) =>
     verifier('catalog-list', JSON.stringify([context, op, kind, filters, key]))
+  if (op === 'selectors.municipalities') {
+    const page = municipalityPage(filters.limit, cursor, tag)
+    return {
+      versioned,
+      restarted: page.restarted,
+      payload: { ...filters, limit: filters.limit + 1, after: page.after },
+      read: page.read,
+    }
+  }
   let after: string | undefined
   if (cursor) {
     const [key, signature, ...extra] = cursor.split('.')
-    const keySchema = op === 'selectors.municipalities' ? city.shape.code : z.uuid()
     if (
       !key ||
-      !keySchema.safeParse(key).success ||
+      !z.uuid().safeParse(key).success ||
       !signature ||
       extra.length ||
       !matches(signature, tag(key))
@@ -152,8 +161,7 @@ function listPage(
         throw new Error('DEPENDENCY_UNAVAILABLE')
       const data = result.data.slice(0, filters.limit)
       const last = data.at(-1)
-      const key =
-        last && result.data.length > data.length ? ('id' in last ? last.id : last.code) : null
+      const key = last && result.data.length > data.length ? last.id : null
       return { data, next: key ? key + '.' + tag(key) : null }
     },
   }
@@ -240,7 +248,15 @@ export async function catalogRoute(req: NextRequest, resource: Resource, parts: 
       data = result.data
     }
     return NextResponse.json(
-      { data, meta: { request_id: requestId, next_cursor: next }, error: null },
+      {
+        data,
+        meta: {
+          request_id: requestId,
+          next_cursor: next,
+          cursor_restarted: page?.restarted || undefined,
+        },
+        error: null,
+      },
       { headers, status: op.endsWith('.create') ? 201 : 200 },
     )
   } catch (error) {

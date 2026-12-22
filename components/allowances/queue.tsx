@@ -74,7 +74,7 @@ export function AllowanceQueue({
             <dt>Em avaliação</dt>
             <dd>
               {result.counts.awaiting_finance}
-              <small>Verbas individuais</small>
+              <small>Todas as competências</small>
             </dd>
           </div>
           <div className="platform-card">

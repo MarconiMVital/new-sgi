@@ -1,0 +1,5 @@
+# Regressão das verbas individuais · 22/12/2026
+
+Nos testes de componentes sobre a base do PR #18, uma digitação inválida apagava o erro tanto no ajuste quanto no complemento. Com a correção, zero, negativo, texto inválido e complemento acima da capacidade de representação mantiveram o erro associado ao campo. O valor válido limpou apenas o erro de valor. A justificativa continuou obrigatória, com seu erro independente. [Teste de componentes](../../../tests/allowances-ui.test.tsx)
+
+No Chromium local, o painel com seis pendências de competências anteriores exibiu “6 · Todas as competências” e “R$ 0,00 · Competência atual”. Ajuste e complemento passaram em 1.360 × 900 e 390 × 844, com HTTP simulado, foco no primeiro inválido, Tab, ponteiro no desktop e confirmação por toque no celular. A justificativa conservou valor e foco em 767, 768, 1.024, 1.199 e 1.200 px. As capturas desta rodada correspondem à candidata. As pranchas da [comparação com o Figma](interface.md) documentam a rodada anterior. [Desktop](painel-competencias-1360.webp) · [Celular simulado](painel-competencias-390.webp) · [Playwright](../../../tests/e2e/allowances.spec.ts)

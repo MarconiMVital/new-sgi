@@ -27,3 +27,7 @@ O Chromium verificou 1.360 × 900 e 390 × 844 em cada estado da tabela. O teste
 O XCUITest abriu a viagem em WebKit num simulador iPhone 17e com iOS 26.5 e 390 × 844. Tocou em “Devolver”, abriu o teclado nativo, digitou “Verificar projeto” e verificou o valor e os limites do campo acima do teclado. A ação “Cancelar” fechou o diálogo e devolveu acesso à viagem. A checagem em aparelho físico fica pendente. [Captura do motivo com o teclado iOS](teclado-ios.webp)
 
 O Orca 43.1 percorreu a lista em Firefox 153.9.0esr a 1.360 × 900 com AT-SPI e sintetizador eSpeak NG. O registro de fala anunciou “table with 2 rows 5 columns”, “Solicitação column header”, “Origem”, “Campinas / SP”, “Destino” e “Santos / SP” durante a navegação por células. Na revisão, Enter em “Devolver” levou o foco a “Cancelar”. Após Tab e Enter na confirmação vazia, o leitor anunciou “Motivo entry required” e “Informe o motivo”. Escape voltou a “Devolver push button”.
+
+## Regressão integrada de data e horário
+
+No Chromium com dados controlados, a tentativa de avançar com a primeira etapa vazia mostrou os erros do trajeto em 1.360 × 900 e 390 × 844. Preencher a data e pressionar Tab removeu o erro da data e manteve o horário com a descrição “Informe o horário de saída”. A etapa continuou aberta. [Desktop](pedido-data-corrigida-1360.webp) · [Celular simulado](pedido-data-corrigida-390.webp) · [Playwright](../../../tests/e2e/requests.spec.ts)

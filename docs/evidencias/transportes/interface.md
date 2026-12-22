@@ -26,3 +26,9 @@ As pranchas usam os tokens da Biblioteca SGI 0.3, as fontes locais e o layout de
 O XCTest abriu o editor no WebKit de um iPhone 17e simulado, com iOS 26.5 e viewport de 390 × 844. Identificou “Motivo obrigatório”, abriu o teclado nativo e digitou “Reparo necessário”. A caixa de texto permaneceu acima do teclado e o botão “Confirmar troca” ficou alcançável. A inspeção levou a limitar a largura dos campos nativos de data ao cartão no celular. O ensaio em aparelho físico continua pendente. [Teclado nativo no simulador](teclado-ios.webp)
 
 No Firefox ESR em 1.360 × 900, o Orca percorreu a troca por AT-SPI com o sintetizador eSpeak NG. O registro de fala anunciou “Confirmar troca push button”. Após Enter sem seleção, o foco foi para “Novo veículo combo box” e o leitor anunciou “Selecione outro veículo da frota”. Tab anunciou “Buscar novo veículo collapsed push button”.
+
+## Regressão integrada do rascunho de km
+
+No Chromium local com respostas HTTP controladas, a correção para 35,125 km em A removeu apenas o erro daquele projeto. Mudar o veículo com edições abriu a confirmação e focou Cancelar. Escape preservou o preenchimento e devolveu o foco ao seletor. Confirmar o descarte mostrou os 80 km de B e voltar a A mostrou os 30 km gravados. A revisão da fixture permaneceu a mesma. A confirmação coube em 1.360 × 900 e 390 × 844 e preservou o foco nas transições por 1.199, 1.200, 1.024, 768 e 767 px. A ação de descarte em 390 px foi acionada por toque emulado. [Desktop](km-confirmar-descarte-1360.webp) · [Celular simulado](km-confirmar-descarte-390.webp) · [Playwright](../../../tests/e2e/requests.spec.ts)
+
+O teste de componente cobriu a troca de dia e o bloqueio dos controles durante a gravação. Uma releitura que retirou A das opções exigiu escolher outro veículo e confirmar o descarte. O rascunho antigo ficou restrito a A. [Regressões de edição](../../../tests/trip-ui.test.tsx)

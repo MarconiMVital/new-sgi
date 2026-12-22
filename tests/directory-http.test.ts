@@ -92,7 +92,7 @@ test.each([
   ['selectors/employees', [{ employee_id: id, label: 'Pessoa' }]],
   ['selectors/accounts', [{ recipient_account_id: id, label: 'Pessoa' }]],
 ] as const)('projeta somente o contrato público para %s', async (path, expected) => {
-  raw = expected
+  raw = path.startsWith('selectors/municipalities') ? [{ ...city, match_class: 1 }] : expected
   const response = await request(path)
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('private, no-store')
@@ -158,12 +158,19 @@ test.each([
   ['selectors/accounts', { recipient_account_id: id, label: 'Titular' }, id],
   ['selectors/municipalities', city, city.code],
 ] as const)('pagina %s pelo identificador próprio do recurso', async (path, row, identifier) => {
-  raw = [row, row]
+  raw = path.endsWith('municipalities')
+    ? [
+        { ...city, match_class: 0 },
+        { ...city, match_class: 0 },
+      ]
+    : [row, row]
   const next = (await (await request(path + '?limit=1')).json()).meta.next_cursor
   expect(next).toContain(identifier)
   raw = []
   expect((await request(path + '?limit=1&cursor=' + next)).status).toBe(200)
-  expect(JSON.parse(rows.mock.lastCall?.[1][4]).after).toBe(identifier)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).after).toEqual(
+    path.endsWith('municipalities') ? { version: 2, match_class: 0, code: identifier } : identifier,
+  )
 })
 test('rejeita formas imprevistas antes de devolver SQL e referências divergentes', async () => {
   for (const [path, unexpected] of [
@@ -325,4 +332,26 @@ test('o recibo da transferência contém o efeito conferido no banco e conserva 
   expect(JSON.parse(rows.mock.lastCall?.[1][4])).toEqual(input)
   raw = { id, revision: 3 }
   expect((await request('employees/' + id, 'PATCH', input)).status).toBe(503)
+})
+
+test('cursor municipal anterior autenticado reinicia a consulta e informa a primeira página', async () => {
+  const { verifier } = await import('@/lib/auth/vault')
+  const tag = verifier(
+    'directory-list',
+    JSON.stringify([
+      identity.view.context,
+      'selectors.municipalities',
+      'Bom Jesus',
+      undefined,
+      1,
+      city.code,
+    ]),
+  )
+  raw = [{ ...city, match_class: 0 }]
+  const old = city.code + '.' + tag
+  const response = await request('selectors/municipalities?q=Bom+Jesus&limit=1&cursor=' + old)
+  expect(response.status).toBe(200)
+  expect((await response.json()).meta.cursor_restarted).toBe(true)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).after).toEqual({ version: 2 })
+  expect((await request('selectors/municipalities?q=outro&limit=1&cursor=' + old)).status).toBe(400)
 })

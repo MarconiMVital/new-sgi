@@ -9,6 +9,7 @@ import { samplePng } from './files-sample.ts'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { localStack } from './auth-local.ts'
+import { checkLocalUploadResume } from './files-resume-local.ts'
 import { captureLocalFleet } from './fleet-visual-local.ts'
 
 const app = 'http://127.0.0.1:3197',
@@ -32,7 +33,8 @@ const projectEnv = {
   SGI_ENV: 'local',
 }
 const jobSecret = randomBytes(32).toString('hex')
-const exerciseRead = process.argv.includes('--content')
+const exerciseResume = process.argv.includes('--resume')
+const exerciseRead = process.argv.includes('--content') || exerciseResume
 const size = 10_000_000,
   chunk = 6 * 1024 * 1024
 const bytes = samplePng(size)
@@ -291,6 +293,13 @@ async function checkContent(
   if (process.argv.includes('--evidence')) {
     step = 'verificações de acessibilidade e imagens da frota autenticada'
     await captureLocalFleet(cookie, vehicle.id)
+  }
+  if (exerciseResume) {
+    step = 'retomar na ficha veicular o TUS parcial e a inspeção pendente'
+    await checkLocalUploadResume(cookie, vehicle.id, (fileId) => runUntil('approved', fileId))
+    console.log(
+      'Frota local no Chromium: um documento retomado pelo offset de 6 MiB e outro após 202, sem cancelamento e com um vínculo cada.',
+    )
   }
   step = 'revogação entre duas faixas'
   const revoked =
