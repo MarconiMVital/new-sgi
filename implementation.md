@@ -2,7 +2,7 @@
 
 **14/12/2026 · Stage 0 — Foundation · Base local e sgi-dev validados, Preview da develop pendente**
 
-A primeira versão substitui o aplicativo da AGF no Bubble. O [PRD](./PRD.md) define os resultados, o [TRD](./TRD.md) descreve os contratos e o [índice](./SPEC_INDEX.md#fluxos) liga as 30 especificações aos 60 cenários de aceite. Uma tarefa marcada registra o que foi verificado. A existência de uma especificação não comprova sua implementação.
+A primeira versão substitui o aplicativo da AGF no Bubble. O [PRD](./docs/PRD.md) define os resultados, o [TRD](./docs/TRD.md) descreve os contratos e o [índice](./docs/specs/SPEC_INDEX.md#fluxos) liga as 30 especificações aos 60 cenários de aceite. Uma tarefa marcada registra o que foi verificado. A existência de uma especificação não comprova sua implementação.
 
 ## Como entregar uma alteração
 
@@ -15,7 +15,7 @@ Revisar o [registro de decisões](./architecture-decisions.md), guardar as evid�
 
 ## Stage 0 — Fundação
 
-**Objetivo** — estabelecer a base local do SGI e verificar a viabilidade das decisões técnicas antes de tratar dados de usuários. Seguir a [SPEC 01](./SPEC_01_Isolamento.md) e o [guia de configuração](./your-turn.md).
+**Objetivo** — estabelecer a base local do SGI e verificar a viabilidade das decisões técnicas antes de tratar dados de usuários. Seguir a [SPEC 01](./docs/specs/SPEC_01_Isolamento.md) e o guia local de configuração `your-turn.md`.
 
 - [x] Inicializar App Router, React, TypeScript estrito e Zod. Fixar versões após instalação limpa e build em Node 24.
 - [x] Configurar o tema da Biblioteca SGI 0.3, as duas fontes locais, Tailwind CSS e componentes shadcn/ui.
@@ -55,7 +55,7 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 
 ## Stage 1 — Identidade e acesso
 
-[SGI · Acesso](./SPEC_02_Autenticacao.md) · [TRD § 7](./TRD.md#sgi-7) · F04, RN01, RN11, RN12
+[SGI · Acesso](./docs/specs/SPEC_02_Autenticacao.md) · [TRD § 7](./docs/TRD.md#sgi-7) · F04, RN01, RN11, RN12
 
 - [ ] Implementar `identities`, `accounts`, `sessions`, `auth_challenges` e `platform_principals`. Vincular a sessão verificada a uma conta e uma única geração da empresa. Isolar a entrada global.
 - [ ] Implementar ativação de vínculo, login interno com código da empresa, e-mail e senha, recuperação e encerramento. Manter uma senha por identidade. Impedir enumeração e cadastro público.
@@ -66,15 +66,15 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 
 ## Stage 2 — Cadastros, permissões e operações comuns
 
-- [ ] [03](./SPEC_03_Empresas.md) e [04](./SPEC_04_Modulos.md) · Provisionar `companies`, `units`, `capabilities`, `activations` e `provisioning` uma só vez. Bloquear desativação com pendência ou dependência. Não conceder acesso operacional ao Superadmin.
-- [ ] [05](./SPEC_05_Colaboradores.md) e [06](./SPEC_06_Contas.md) · Criar `departments`, `employees` e `account_identity_changes`. Garantir colaborador sem conta e uma conta por colaborador. Isolar a troca de login.
+- [ ] [03](./docs/specs/SPEC_03_Empresas.md) e [04](./docs/specs/SPEC_04_Modulos.md) · Provisionar `companies`, `units`, `capabilities`, `activations` e `provisioning` uma só vez. Bloquear desativação com pendência ou dependência. Não conceder acesso operacional ao Superadmin.
+- [ ] [05](./docs/specs/SPEC_05_Colaboradores.md) e [06](./docs/specs/SPEC_06_Contas.md) · Criar `departments`, `employees` e `account_identity_changes`. Garantir colaborador sem conta e uma conta por colaborador. Isolar a troca de login.
   - Em 20/12/2026, o diretório da SPEC 05 passou no emulador com Admin e RH, e as migrations foram aplicadas ao `sgi-dev`. Os percursos de contas, viagens e entregas têm aceite nas SPECs seguintes. [Contratos e evidências dos cadastros](./docs/colaboradores.md)
   - Na SPEC 06, a gestão de contas e as duas modalidades de troca de login passaram no emulador com Auth e Mailpit. O ensaio confirmou a revogação das sessões da conta alterada em A e uma gravação com a sessão original de B. A validação da Preview da `develop` com `sgi-dev`, Brevo e caixa controlada tem registro separado. [Contratos, evidências e recuperação de contas](./docs/contas.md)
-- [ ] [07](./SPEC_07_Permissoes.md) · Aplicar `groups`, `memberships`, `permissions`, `grants` e `authority_assignments` por operação e unidade. Preservar último Admin e vacância permitida na matriz.
+- [ ] [07](./docs/specs/SPEC_07_Permissoes.md) · Aplicar `groups`, `memberships`, `permissions`, `grants` e `authority_assignments` por operação e unidade. Preservar último Admin e vacância permitida na matriz.
   - Em 20/12/2026, grupos, concessões por ação e unidade, Admin protegido e titularidade da matriz passaram no banco local, incluindo as disputas em duas conexões. Cinco migrations foram aplicadas ao projeto pessoal `sgi-dev`. A execução de manutenção e verba e a entrega efetiva de avisos têm aceite nos seus módulos. [Contratos e evidências da SPEC 07](./docs/permissoes.md)
-- [ ] [08](./SPEC_08_Cadastros.md) · Carregar sete setores, nove tipos, sete modalidades e municípios do IBGE. Garantir identidade estável e vigência em `clients`, `projects`, `municipalities` e `vehicle_catalog_entries`.
+- [ ] [08](./docs/specs/SPEC_08_Cadastros.md) · Carregar sete setores, nove tipos, sete modalidades e municípios do IBGE. Garantir identidade estável e vigência em `clients`, `projects`, `municipalities` e `vehicle_catalog_entries`.
   - A implementação da 08 entrega clientes, projetos, marca de primeiro uso, publicação do lote nacional e catálogos independentes por empresa. SQL local em duas conexões e navegação autenticada A/B comprovaram os contratos de A38/A39. Vínculos reais de Frota, Logística e Rateio serão validados nos respectivos módulos. [Contratos e verificação](./docs/cadastros.md)
-- [ ] [09](./SPEC_09_Arquivos.md) · Proteger `files`, `storage_usage` e objetos privados. Validar conteúdo e assinatura, armazenamento temporário privado, limite de 10 MB, autorização a cada abertura e alerta de capacidade sem revelar conteúdo.
+- [ ] [09](./docs/specs/SPEC_09_Arquivos.md) · Proteger `files`, `storage_usage` e objetos privados. Validar conteúdo e assinatura, armazenamento temporário privado, limite de 10 MB, autorização a cada abertura e alerta de capacidade sem revelar conteúdo.
   - A decisão de 21/12/2026 substituiu o antivírus externo pela validação técnica no worker do SGI. A SPEC 11 integra o pai veicular e versiona os originais. [Contratos e evidências](./docs/arquivos.md)
 - [ ] Criar contratos Zod por operação, migrations versionadas, projeções e funções SQL de privilégio mínimo. Persistir `audit_events` e `command_receipts`. Verificar RLS, FKs compostas e concorrência em banco real isolado.
 
@@ -82,7 +82,7 @@ A cada tentativa, revalidar a empresa, a versão, o acesso, o setor e o e-mail c
 
 ## Stage 3 — Interface compartilhada
 
-[10 · Interface](./SPEC_10_Interface.md) · [Biblioteca SGI 0.3](./TRD.md#sgi-18) · [Índice de telas](./TRD.md#sgi-16-3)
+[10 · Interface](./docs/specs/SPEC_10_Interface.md) · [Biblioteca SGI 0.3](./docs/TRD.md#sgi-18) · [Índice de telas](./docs/TRD.md#sgi-16-3)
 
 - [x] Aplicar os 67 tokens e oito estilos de texto em autenticação, menu, painel de ações, tabelas, cartões, filtros, seletores, upload, diálogos e estados de espera, falha e sucesso.
 - [x] Conferir todos os fluxos em pt-BR, em 390 × 844 e 1.360 × 900, incluindo os limites 767, 768, 1.199 e 1.200 px. Testar zoom, contraste, teclado, foco, leitor de tela, toque de 44 px e redução de movimento.
@@ -94,25 +94,25 @@ A [matriz da SPEC 10](./docs/evidencias/interface/README.md) registra os percurs
 
 ## Stage 4 — Funcionalidades da v1
 
-As seis entregas são obrigatórias. Desenvolver na ordem de dependências do [índice](./SPEC_INDEX.md#fluxos). Esta etapa reúne os critérios de conclusão de cada funcionalidade, inclusive as que começam nas etapas anteriores.
+As seis entregas são obrigatórias. Desenvolver na ordem de dependências do [índice](./docs/specs/SPEC_INDEX.md#fluxos). Esta etapa reúne os critérios de conclusão de cada funcionalidade, inclusive as que começam nas etapas anteriores.
 
-- [ ] **[F01](./PRD.md#f01) · Logística, revisão, protocolos e prestação de contas.** [12](./SPEC_12_Solicitacoes.md), [13](./SPEC_13_Transportes.md), [14](./SPEC_14_Protocolos.md), [15](./SPEC_15_Verbas.md) e [16](./SPEC_16_Prestacoes.md). Testar correção, criação direta, substituição de transporte por etapa, um protocolo, recebimento exclusivo, complemento e prestação pelo uso real. RN02–RN05.
-- [ ] **[F02](./PRD.md#f02) · Manutenção veicular e hodômetro.** [11](./SPEC_11_Frota.md), [17](./SPEC_17_Hodometro.md), [18](./SPEC_18_Planos.md), [19](./SPEC_19_Manutencoes.md) e [20](./SPEC_20_Exclusoes_Auditoria.md). Verificar transferência, preventiva por data ou km, corretiva sem km com aceite, leitura manual, auditoria, exclusão lógica e vacância. RN05–RN07, RN10, RN14.
+- [ ] **[F01](./docs/PRD.md#f01) · Logística, revisão, protocolos e prestação de contas.** [12](./docs/specs/SPEC_12_Solicitacoes.md), [13](./docs/specs/SPEC_13_Transportes.md), [14](./docs/specs/SPEC_14_Protocolos.md), [15](./docs/specs/SPEC_15_Verbas.md) e [16](./docs/specs/SPEC_16_Prestacoes.md). Testar correção, criação direta, substituição de transporte por etapa, um protocolo, recebimento exclusivo, complemento e prestação pelo uso real. RN02–RN05.
+- [ ] **[F02](./docs/PRD.md#f02) · Manutenção veicular e hodômetro.** [11](./docs/specs/SPEC_11_Frota.md), [17](./docs/specs/SPEC_17_Hodometro.md), [18](./docs/specs/SPEC_18_Planos.md), [19](./docs/specs/SPEC_19_Manutencoes.md) e [20](./docs/specs/SPEC_20_Exclusoes_Auditoria.md). Verificar transferência, preventiva por data ou km, corretiva sem km com aceite, leitura manual, auditoria, exclusão lógica e vacância. RN05–RN07, RN10, RN14.
   - SPEC 11 · Cadastro, transferência, vigências, documentos versionados e aviso ao titular pela unidade do autor. O [contrato para a logística](docs/frota.md) prepara a seleção do veículo ativo pelas SPECs 12/13. A [matriz de aceite](docs/evidencias/frota/aceite.md) distingue o ensaio local, a integração Dev e o smoke do merge.
   - SPEC 16 · Prestação vigente por beneficiário, correção de uso e registro da devolução externa. [Contrato](docs/prestacoes.md) · [Matriz por ambiente](docs/evidencias/prestacoes/aceite.md)
   - SPEC 15 · Decisão por beneficiário, complemento e avisos financeiros na viagem de Pessoas. [Contrato](docs/verbas.md) · [Aceite por ambiente](docs/evidencias/verbas/aceite.md)
   - SPEC 13 · A atribuição da matriz alimenta a substituição por etapa, os km por veículo/projeto/dia e o término civil da viagem. [Contrato](docs/transportes.md) · [Evidências por ambiente](docs/evidencias/transportes/aceite.md)
   - SPEC 12 · Solicitação e revisão de viagens de Pessoas com veículo da empresa. A aprovação deixa a atribuição inicial para a SPEC 13 e a verba por beneficiário em avaliação para a SPEC 15. A SPEC 14 reúne Materiais, protocolos, recebimento e respectivos avisos. [Contrato](docs/solicitacoes.md) · [Evidências e limites de aceite](docs/evidencias/solicitacoes/aceite.md)
-- [ ] **[F03](./PRD.md#f03) · Rateio e relatórios.** [21](./SPEC_21_Competencias.md), [22](./SPEC_22_Combustivel.md), [23](./SPEC_23_Rateio.md), [24](./SPEC_24_Revisoes.md), [25](./SPEC_25_Destino_Corporativo.md), [26](./SPEC_26_Entregas.md) e [27](./SPEC_27_Notificacoes.md). Conciliar centavos, reimportação e versões sobrepostas. Comprovar distribuição privada, OTP do destino, reenvio seguro e lembretes às 08h de São Paulo. Só usar link de 168 h por excesso de tamanho após compactação sem perda. RN04, RN08, RN11.
-- [ ] **[F04](./PRD.md#f04) · Permissões e centralização na matriz.** Integrar SPECs 01, 02, 05–10 e 20. Validar a matriz por ação, grupo e escopo em todos os fluxos, incluindo usuário em duas empresas, Admin sem poderes operacionais implícitos e passageiro sem acesso por esse vínculo. RN01, RN05, RN11–RN14.
-- [ ] **[F05](./PRD.md#f05) · Migração de dados e arquivos.** Implementar a ferramenta de ensaio da [28](./SPEC_28_Migracao.md) com entradas fictícias, manifesto, mapeamentos por empresa e unidade, leitura dos fechamentos históricos, pedidos em aberto, anexos e conciliação. Não executar a migração real nesta etapa. RN09.
-- [ ] **[F06](./PRD.md#f06) · Administração global.** Integrar SPECs 03, 04, 09 e 27. Confirmar provisionamento único, dependências, estado de suspensão, impossibilidade de exclusão e acesso apenas a métricas agregadas nos patamares 70%, 85% e 95%. RN11–RN13.
+- [ ] **[F03](./docs/PRD.md#f03) · Rateio e relatórios.** [21](./docs/specs/SPEC_21_Competencias.md), [22](./docs/specs/SPEC_22_Combustivel.md), [23](./docs/specs/SPEC_23_Rateio.md), [24](./docs/specs/SPEC_24_Revisoes.md), [25](./docs/specs/SPEC_25_Destino_Corporativo.md), [26](./docs/specs/SPEC_26_Entregas.md) e [27](./docs/specs/SPEC_27_Notificacoes.md). Conciliar centavos, reimportação e versões sobrepostas. Comprovar distribuição privada, OTP do destino, reenvio seguro e lembretes às 08h de São Paulo. Só usar link de 168 h por excesso de tamanho após compactação sem perda. RN04, RN08, RN11.
+- [ ] **[F04](./docs/PRD.md#f04) · Permissões e centralização na matriz.** Integrar SPECs 01, 02, 05–10 e 20. Validar a matriz por ação, grupo e escopo em todos os fluxos, incluindo usuário em duas empresas, Admin sem poderes operacionais implícitos e passageiro sem acesso por esse vínculo. RN01, RN05, RN11–RN14.
+- [ ] **[F05](./docs/PRD.md#f05) · Migração de dados e arquivos.** Implementar a ferramenta de ensaio da [28](./docs/specs/SPEC_28_Migracao.md) com entradas fictícias, manifesto, mapeamentos por empresa e unidade, leitura dos fechamentos históricos, pedidos em aberto, anexos e conciliação. Não executar a migração real nesta etapa. RN09.
+- [ ] **[F06](./docs/PRD.md#f06) · Administração global.** Integrar SPECs 03, 04, 09 e 27. Confirmar provisionamento único, dependências, estado de suspensão, impossibilidade de exclusão e acesso apenas a métricas agregadas nos patamares 70%, 85% e 95%. RN11–RN13.
 
 **Saída** — registrar evidências das seis entregas e negativas de acesso. Manter as condições de ensaio e transição sem aceite até haver medição. Gestão completa de projetos e RH, almoxarifado e chatbot ficam para expansões posteriores.
 
 ## Stage 5 — Homologação, segurança e recuperação
 
-[28 · Migração](./SPEC_28_Migracao.md) · [29 · Operação](./SPEC_29_Operacao.md) · [Dez suítes](./TRD.md#sgi-13-2) · [Matriz A01–A60](./SPEC_INDEX.md#cenarios)
+[28 · Migração](./docs/specs/SPEC_28_Migracao.md) · [29 · Operação](./docs/specs/SPEC_29_Operacao.md) · [Dez suítes](./docs/TRD.md#sgi-13-2) · [Matriz A01–A60](./docs/specs/SPEC_INDEX.md#cenarios)
 
 - [ ] Automatizar e executar A01–A60, complementando com provas operacionais. Validar APIs diretas, RLS, escopos, subidas de privilégio, CSRF, XSS, controle de carga, replays e expiração em downloads parciais.
 - [ ] Para o piloto com usuários reais, preparar o projeto `sgi-dev` em fase controlada, isolado de testes destrutivos, com credenciais próprias e destinatários autorizados. Contratar somente nesse marco Vercel Pro, Supabase Pro com PITR e Brevo transacional pago. Priorizar São Paulo.
@@ -120,11 +120,11 @@ As seis entregas são obrigatórias. Desenvolver na ordem de dependências do [�
 - [ ] Validar política de retenção, minimização da telemetria, alertas Sentry e Better Stack, backups diários dos arquivos e restauração trimestral. Demonstrar RTO/RPO do banco em 4 h/15 min e dos arquivos em 8 h/24 h, incluindo restauração conjunta.
 - [ ] Após disponibilização dos dados, obter amostra anonimizada do CSV, concluir o guia SGI-Bubble-Migration-Guide.md e executar dois ensaios completos cronometrados com repetição e uma reversão medida. Desativar envios reais nos ensaios.
 
-**Saída** — aprovação dos critérios do [TRD § 14](./TRD.md#sgi-14-1), conciliação de 100% do acervo em escopo, nenhuma divergência financeira e nenhuma falha obrigatória pendente.
+**Saída** — aprovação dos critérios do [TRD § 14](./docs/TRD.md#sgi-14-1), conciliação de 100% do acervo em escopo, nenhuma divergência financeira e nenhuma falha obrigatória pendente.
 
 ## Stage 6 — Entrada em produção
 
-[30 · Transição](./SPEC_30_Transicao.md) · A58, A59 · responsável pela liberação e reversão — Marconi Vital.
+[30 · Transição](./docs/specs/SPEC_30_Transicao.md) · A58, A59 · responsável pela liberação e reversão — Marconi Vital.
 
 - [ ] Criar `sgi-prod` independente apenas na preparação da publicação. Revisar migrations e segredos de produção, URLs de retorno, remetentes, domínio, DNS, TLS, região, PITR, backups e observabilidade.
 - [ ] Validar o SHA aprovado em nuvem, confirmar o plano de retorno e definir janela fora do expediente com 30% de margem sobre a soma do ensaio mais lento e da reversão medida.

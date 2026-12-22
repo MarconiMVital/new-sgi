@@ -1,6 +1,6 @@
 # Módulos contratados
 
-No detalhe da empresa, o Superadmin abre **Módulos contratados**. Rateio e Gestão de Solicitações de Logística aparecem primeiro. **Outros módulos e seções** expande as demais opções. A tela mostra as dependências da seleção antes da confirmação. Cancelar descarta o rascunho. O cadastro de empresa vazia, o primeiro acesso e as concessões internas têm ciclos próprios. [SPEC 04](../SPEC_04_Modulos.md)
+No detalhe da empresa, o Superadmin abre **Módulos contratados**. Rateio e Gestão de Solicitações de Logística aparecem primeiro. **Outros módulos e seções** expande as demais opções. A tela mostra as dependências da seleção antes da confirmação. Cancelar descarta o rascunho. O cadastro de empresa vazia, o primeiro acesso e as concessões internas têm ciclos próprios. [SPEC 04](./specs/SPEC_04_Modulos.md)
 
 ## Contrato de plataforma
 

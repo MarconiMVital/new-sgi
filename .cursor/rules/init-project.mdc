@@ -35,7 +35,7 @@ Do NOT start coding. Walk through a structured discovery process asking ONE ques
 
 1. Summarize all choices and ask for confirmation before proceeding
 2. **Fill in AGENTS.md** — Replace all `{{PLACEHOLDER}}` values with actual choices (stack, description, etc.)
-3. **Fill in PRD.md** — Ask the developer to describe features, business rules, data model. Guide them section by section.
+3. **Fill in docs/PRD.md** — Ask the developer to describe features, business rules, data model. Guide them section by section.
 4. **Generate implementation.md** — Based on the PRD, customize the stage tasks to match the actual features and stack.
 5. **Discover and install relevant skills** based on the stack chosen:
    - Look for an existing `find-skills/SKILL.md` in the confirmed tools' project directories. If needed and package/network access is available, use `npx skills add https://github.com/vercel-labs/skills --skill find-skills` after plan confirmation and review the installed instructions. Follow the skill instructions; do not assume `find-skills` is a shell executable.
@@ -60,7 +60,7 @@ Do NOT start coding. Walk through a structured discovery process asking ONE ques
 
 ## Phase 7: Your Turn (Manual Setup Document)
 
-After all automated setup is complete, generate `your-turn.md` — a document in English listing **every manual step** the developer must complete before development can begin. This document is dynamically generated based on Phase 1 answers. Do NOT stop the wizard to ask the user to do these steps — generate the document and tell them to complete it when ready.
+After all automated setup is complete, generate the Git-ignored local file `your-turn.md` — a document in English listing **every manual step** the developer must complete before development can begin. This document is dynamically generated based on Phase 1 answers. Do NOT stop the wizard to ask the user to do these steps — generate the document and tell them to complete it when ready.
 
 ### Always include these sections:
 
@@ -173,11 +173,11 @@ This section is **always** the last section in `your-turn.md`, regardless of sta
 ```markdown
 ## 7. Next Steps: Your PRD & Implementation Plan
 
-The files `PRD.md` and `implementation.md` are currently **templates** with placeholders and generic stages. They need to become specific to YOUR project before real development begins.
+The files `docs/PRD.md` and `implementation.md` are currently **templates** with placeholders and generic stages. They need to become specific to YOUR project before real development begins.
 
 ### Step 1: Fill in your PRD
 
-Open `PRD.md` and replace all `{{PLACEHOLDER}}` values and HTML comment blocks with your real project data. You need to fill in:
+Open `docs/PRD.md` and replace all `{{PLACEHOLDER}}` values and HTML comment blocks with your real project data. You need to fill in:
 
 - **Section 1 (Overview):** Project name, description, target users, problem statement, success metrics
 - **Section 2 (Core Features):** List every feature with MoSCoW priority (Must / Should / Could / Won't)
@@ -198,7 +198,7 @@ Once your PRD is complete, tell the AI:
 > **"Regenerate implementation.md from the PRD"**
 
 The AI will:
-1. Read your completed `PRD.md`
+1. Read your completed `docs/PRD.md`
 2. Rewrite `implementation.md` with project-specific stages and tasks derived from your real features
 3. Populate Stage 4 (Feature Completion) with your actual Must/Should features (F01, F02, etc.)
 4. Set exit criteria based on your NFRs and business rules
@@ -209,7 +209,7 @@ The AI will:
 ### Step 3: Verify Everything is Project-Specific
 
 After regeneration, confirm:
-- [ ] `PRD.md` has zero `{{PLACEHOLDER}}` values remaining
+- [ ] `docs/PRD.md` has zero `{{PLACEHOLDER}}` values remaining
 - [ ] `implementation.md` has zero HTML comment placeholders — all stages have real tasks
 - [ ] `AGENTS.md` Key Business Rules section is populated
 - [ ] `AGENTS.md` Data Model section is populated
@@ -239,7 +239,7 @@ This phase is NOT part of the automated wizard — it runs when the developer sa
 
 ### What to do:
 
-1. **Read `PRD.md`** fully. Verify it has real content (not just placeholders). If it still has `{{PLACEHOLDER}}` values or empty sections, tell the developer which sections are incomplete and ask them to finish first.
+1. **Read `docs/PRD.md`** fully. Verify it has real content (not just placeholders). If it still has `{{PLACEHOLDER}}` values or empty sections, tell the developer which sections are incomplete and ask them to finish first.
 
 2. **Rewrite `implementation.md`** completely:
    - Keep the same stage structure (Stage 0–6) but make every task project-specific

@@ -1,6 +1,6 @@
 # Prestação de contas de verba individual
 
-Depois da decisão de aprovação ou ajuste, a verba fica disponível para prestação. O Financeiro informa o uso integral, parcial ou zero. Com R$ 100 autorizados e R$ 85 utilizados, a obrigação de prestar contas está cumprida e o saldo por devolver é R$ 15. Enquanto o campo de uso está vazio, a prestação segue pendente. A devolução ocorre fora do SGI. O Financeiro registra somente o total que já devolveu. [SPEC 16](../SPEC_16_Prestacoes.md)
+Depois da decisão de aprovação ou ajuste, a verba fica disponível para prestação. O Financeiro informa o uso integral, parcial ou zero. Com R$ 100 autorizados e R$ 85 utilizados, a obrigação de prestar contas está cumprida e o saldo por devolver é R$ 15. Enquanto o campo de uso está vazio, a prestação segue pendente. A devolução ocorre fora do SGI. O Financeiro registra somente o total que já devolveu. [SPEC 16](./specs/SPEC_16_Prestacoes.md)
 
 ## Acesso e endpoints
 
@@ -23,7 +23,7 @@ A revisão liga-se à anterior em `sgi.allowance_settlements`. O ponteiro vigent
 
 A projeção privada `sgi.module_open_settlements` informa uma pendência até o registro do uso, inclusive quando o uso declarado é zero. `sgi.settlement_cost_sources` identifica verba, versão financeira do uso, dia da saída, projetos e valor utilizado. `sgi.settlement_usage_corrections` preserva a relação entre versões do uso alterado para os consumidores do Rateio. A devolução isolada mantém a versão financeira. A confirmação de relatórios sobrepostos, a distribuição de parcelas e os arquivos pertencem às SPECs 21–26.
 
-A guarda da decisão, dos comprovantes vinculados, das revisões de uso e de devolução e da auditoria acompanha os prazos fiscais e contábeis aplicáveis. A exclusão de recibos técnicos ou o vencimento de logs de erro após 90 dias preserva a evidência financeira. A validação dos prazos específicos para dados reais segue o TRD § 4.8. A SPEC 16 não adiciona upload, transferência bancária ou comunicação operacional. A fila e as agendas de avisos já existentes continuam atendendo as decisões da 12 e da 15. [Retenção](../TRD.md#sgi-4-8) · [Avisos financeiros](verbas-avisos.md)
+A guarda da decisão, dos comprovantes vinculados, das revisões de uso e de devolução e da auditoria acompanha os prazos fiscais e contábeis aplicáveis. A exclusão de recibos técnicos ou o vencimento de logs de erro após 90 dias preserva a evidência financeira. A validação dos prazos específicos para dados reais segue o TRD § 4.8. A SPEC 16 não adiciona upload, transferência bancária ou comunicação operacional. A fila e as agendas de avisos já existentes continuam atendendo as decisões da 12 e da 15. [Retenção](./TRD.md#sgi-4-8) · [Avisos financeiros](verbas-avisos.md)
 
 ## Implantação e recuperação em Dev
 

@@ -1,6 +1,6 @@
 # Permissões internas e designações
 
-O Admin abre **Grupos e permissões** em `/workspace/groups` e administra as atribuições protegidas em `/workspace/administration`. O painel de quem recebe uma concessão identifica o grupo de origem, a ação e seu escopo. O serviço de negócio continua responsável por decidir se aquela ação é permitida para aquele registro. [SPEC 07](../SPEC_07_Permissoes.md) · [Matriz inicial e exclusividades](../TRD.md#sgi-6-2)
+O Admin abre **Grupos e permissões** em `/workspace/groups` e administra as atribuições protegidas em `/workspace/administration`. O painel de quem recebe uma concessão identifica o grupo de origem, a ação e seu escopo. O serviço de negócio continua responsável por decidir se aquela ação é permitida para aquele registro. [SPEC 07](./specs/SPEC_07_Permissoes.md) · [Matriz inicial e exclusividades](./TRD.md#sgi-6-2)
 
 ## Contratos web
 
@@ -64,4 +64,4 @@ Em cada largura, conferir cancelamento, foco, texto de aviso e resultado efetivo
 
 ## Consumo pela SPEC 08
 
-Os cadastros comuns podem usar a sessão interna, a empresa resolvida no servidor, o bloco protegido do Admin e as permissões distintas `client.manage` e `project.manage`. A SPEC 08 deve reler o registro dentro da empresa antes de chamar o resolutor e gravar sua própria mutação, revisão e auditoria. A disponibilidade da projeção no painel não substitui essa verificação. [Cadastros comuns](../SPEC_08_Cadastros.md)
+Os cadastros comuns podem usar a sessão interna, a empresa resolvida no servidor, o bloco protegido do Admin e as permissões distintas `client.manage` e `project.manage`. A SPEC 08 deve reler o registro dentro da empresa antes de chamar o resolutor e gravar sua própria mutação, revisão e auditoria. A disponibilidade da projeção no painel não substitui essa verificação. [Cadastros comuns](./specs/SPEC_08_Cadastros.md)

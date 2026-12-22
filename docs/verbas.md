@@ -1,6 +1,6 @@
 # Verbas individuais
 
-A aprovação da viagem pela matriz encaminha cada verba ao Financeiro. O mesmo vale para a criação direta de uma viagem já aprovada. O participante pode ser um colaborador sem conta. A revisão da verba acompanha o beneficiário e independe da revisão do transporte. A viagem mantém sua aprovação quando a pessoa recebe uma decisão financeira. [SPEC 15](../SPEC_15_Verbas.md) · [Solicitações](solicitacoes.md)
+A aprovação da viagem pela matriz encaminha cada verba ao Financeiro. O mesmo vale para a criação direta de uma viagem já aprovada. O participante pode ser um colaborador sem conta. A revisão da verba acompanha o beneficiário e independe da revisão do transporte. A viagem mantém sua aprovação quando a pessoa recebe uma decisão financeira. [SPEC 15](./specs/SPEC_15_Verbas.md) · [Solicitações](solicitacoes.md)
 
 ## Uso e permissões
 

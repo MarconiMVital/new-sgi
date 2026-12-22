@@ -90,7 +90,7 @@ test('mantém as ferramentas selecionadas sincronizadas e permite extensões', (
 test('tema web corresponde literalmente aos 67 tokens do TRD', () => {
   const actual = read('app/tokens.css')
   expect(actual.match(/^ {2}--sgi-[^:]+:/gm)).toHaveLength(67)
-  expect(read('TRD.md').split('### 18.10 —')[1]).toContain(actual)
+  expect(read('docs/TRD.md').split('### 18.10 —')[1]).toContain(actual)
   expect(read('app/globals.css').match(/@utility type-/g)).toHaveLength(8)
 })
 

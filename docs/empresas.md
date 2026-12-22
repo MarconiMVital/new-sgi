@@ -1,6 +1,6 @@
 # Empresas, primeiro Admin e suspensão
 
-O Superadmin entra em `/platform/login` com senha e OTP. Em **Empresas**, cadastra nome, CNPJ e código de acesso. O detalhe permite alterar nome e CNPJ, acompanhar o primeiro acesso, consultar o consumo e confirmar a suspensão ou reativação. Matriz e filiais compartilham uma linha no cadastro global. A [SPEC 03](../SPEC_03_Empresas.md) e o [TRD §8.6](../TRD.md#sgi-8-6) definem os limites de F06.
+O Superadmin entra em `/platform/login` com senha e OTP. Em **Empresas**, cadastra nome, CNPJ e código de acesso. O detalhe permite alterar nome e CNPJ, acompanhar o primeiro acesso, consultar o consumo e confirmar a suspensão ou reativação. Matriz e filiais compartilham uma linha no cadastro global. A [SPEC 03](./specs/SPEC_03_Empresas.md) e o [TRD §8.6](./TRD.md#sgi-8-6) definem os limites de F06.
 
 ## Do cadastro ao workspace
 
