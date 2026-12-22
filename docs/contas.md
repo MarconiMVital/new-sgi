@@ -1,6 +1,6 @@
 # Contas de acesso e troca de e-mail de login
 
-O Admin entra em **Administração → Usuários** (`/workspace/accounts`) para consultar e manter as contas da empresa. Também pode abrir **Criar conta de acesso** na ficha de um colaborador sem conta. A pessoa pode permanecer cadastrada por tempo indeterminado sem login. O vínculo é feito pela seleção explícita da pessoa. Uma conta inativa continua ocupando o vínculo da pessoa e da identidade naquela empresa. [SPEC 06](../SPEC_06_Contas.md) · [Cadastro do colaborador](colaboradores.md)
+O Admin entra em **Administração → Usuários** (`/workspace/accounts`) para consultar e manter as contas da empresa. Também pode abrir **Criar conta de acesso** na ficha de um colaborador sem conta. A pessoa pode permanecer cadastrada por tempo indeterminado sem login. O vínculo é feito pela seleção explícita da pessoa. Uma conta inativa continua ocupando o vínculo da pessoa e da identidade naquela empresa. [SPEC 06](./specs/SPEC_06_Contas.md) · [Cadastro do colaborador](colaboradores.md)
 
 ## Gestão pelo Admin
 

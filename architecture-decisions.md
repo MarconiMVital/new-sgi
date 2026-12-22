@@ -30,7 +30,7 @@
 
 ## SGI v1 · Revisão documental 0.4
 
-Marconi Vital aprovou as [19 decisões complementares](./SPEC_INDEX.md#decisoes) em 13/12/2026. Os registros abaixo agrupam os efeitos de arquitetura. O status indica a aprovação da decisão. A contratação, a configuração dos ambientes e a migração seguem os marcos do [TRD § 17.1](./TRD.md#sgi-17-1).
+Marconi Vital aprovou as [19 decisões complementares](./docs/specs/SPEC_INDEX.md#decisoes) em 13/12/2026. Os registros abaixo agrupam os efeitos de arquitetura. O status indica a aprovação da decisão. A contratação, a configuração dos ambientes e a migração seguem os marcos do [TRD § 17.1](./docs/TRD.md#sgi-17-1).
 
 ### ADR-002 · Ambientes, planos e domínio
 
@@ -48,7 +48,7 @@ Manter Vercel, Supabase e Brevo nos planos gratuitos durante o desenvolvimento, 
 
 Isolar credenciais, dados e destinos. Usar endereços de teste até a produção. Demonstrar cotas, região, recuperação e desempenho no plano efetivo. Marconi Vital escolhe o nome e controla os acessos ao DNS.
 
-TRD · [§ 2.3](./TRD.md#sgi-2-3) · [§ 3.2](./TRD.md#sgi-3-2) · [§ 14.1](./TRD.md#sgi-14-1)
+TRD · [§ 2.3](./docs/TRD.md#sgi-2-3) · [§ 3.2](./docs/TRD.md#sgi-3-2) · [§ 14.1](./docs/TRD.md#sgi-14-1)
 
 ### ADR-003 · Referências iniciais por empresa
 
@@ -66,7 +66,7 @@ Provisionar sete setores, incluindo Almoxarifado e sem Comercial por padrão. Pe
 
 Manter a carga idempotente, sem permissões implícitas. Preservar histórico e validar as 63 combinações iniciais e futuras adições. Conciliar o acervo da AGF somente na fase de migração.
 
-TRD · [§ 5.3](./TRD.md#sgi-5-3) · [§ 8.0](./TRD.md#sgi-8-0) · [§ 8.4](./TRD.md#sgi-8-4) · [§ 8.6](./TRD.md#sgi-8-6)
+TRD · [§ 5.3](./docs/TRD.md#sgi-5-3) · [§ 8.0](./docs/TRD.md#sgi-8-0) · [§ 8.4](./docs/TRD.md#sgi-8-4) · [§ 8.6](./docs/TRD.md#sgi-8-6)
 
 ### ADR-004 · Identidade, sessão e verificação corporativa
 
@@ -84,7 +84,7 @@ Preservar o mínimo de 8 caracteres com letra e número e os controles já aprov
 
 Aplicar no servidor os limites de sessão e de código. Manter registrado o risco residual. Verificar cada pessoa e revisão de endereço, mesmo em caixa compartilhada restrita. Uma troca invalida desafios e acessos anteriores, sem conceder conta, sessão ou permissões. Reavaliar apenas entregas devidas.
 
-TRD · [§ 7.5](./TRD.md#sgi-7-5) · [§ 7.6](./TRD.md#sgi-7-6) · [§ 11.2](./TRD.md#sgi-11-2)
+TRD · [§ 7.5](./docs/TRD.md#sgi-7-5) · [§ 7.6](./docs/TRD.md#sgi-7-6) · [§ 11.2](./docs/TRD.md#sgi-11-2)
 
 ### ADR-005 · Retenção, inspeção e capacidade
 
@@ -102,7 +102,7 @@ Adotar a política central da § 4.8, incluindo erros por 90 dias, acessos por 6
 
 Preservar originais e auditoria pelo prazo de cada registro. Validar condições legais, fiscais e contratuais, locais, exceções e descarte antes de dados reais. Alertar o Superadmin no painel a 70%, no painel e por e-mail a 85% e 95%, sem cota comercial ou bloqueio automático por empresa.
 
-TRD · [§ 4.8](./TRD.md#sgi-4-8) · [§ 12.1](./TRD.md#sgi-12-1) · [§ 12.2](./TRD.md#sgi-12-2)
+TRD · [§ 4.8](./docs/TRD.md#sgi-4-8) · [§ 12.1](./docs/TRD.md#sgi-12-1) · [§ 12.2](./docs/TRD.md#sgi-12-2)
 
 ### ADR-006 · Entrega transacional e lembretes
 
@@ -120,7 +120,7 @@ Usar um remetente verificado comum no gratuito. Separar `acesso@`, `notificacoes
 
 Homologar o transporte e conciliar aceite incerto antes de repetir. Às 08h de São Paulo, todos os dias após o mês da saída, enviar um resumo por empresa, competência e avaliador financeiro autorizado enquanto houver decisões pendentes. Não enviar relatórios a colaboradores sem acesso ao SGI.
 
-TRD · [§ 9.2](./TRD.md#sgi-9-2) · [§ 11.2](./TRD.md#sgi-11-2) · [§ 12.3](./TRD.md#sgi-12-3)
+TRD · [§ 9.2](./docs/TRD.md#sgi-9-2) · [§ 11.2](./docs/TRD.md#sgi-11-2) · [§ 12.3](./docs/TRD.md#sgi-12-3)
 
 ### ADR-007 · Referência web da v1
 
@@ -138,7 +138,7 @@ Adotar a Biblioteca SGI 0.3 como referência aprovada, com Tailwind CSS, shadcn/
 
 Conferir componentes e contrastes no navegador. Verificar foco, teclado, toque, leitor de tela e responsividade. Documentar eventuais ajustes técnicos de acessibilidade sem alterar a referência aprovada por efeito da revisão documental.
 
-TRD · [§ 18.0](./TRD.md#sgi-18-0) · [§ 18.1](./TRD.md#sgi-18-1) · [§ 18.11](./TRD.md#sgi-18-11)
+TRD · [§ 18.0](./docs/TRD.md#sgi-18-0) · [§ 18.1](./docs/TRD.md#sgi-18-1) · [§ 18.11](./docs/TRD.md#sgi-18-11)
 
 ### ADR-008 · Recuperação e monitoramento
 
@@ -156,7 +156,7 @@ Banco com RTO de 4 h e RPO de 15 min. Arquivos com RTO de 8 h e RPO de 24 h. Cop
 
 Validar contingência regional, restaurar em isolamento antes da liberação e trimestralmente. Alertar Marconi Vital por indisponibilidade, divergência financeira, cópia com mais de 24 h, espera elegível acima de 15 min ou HTTP 5xx acima de 1% por 5 minutos. Remover dados pessoais e segredos da telemetria.
 
-TRD · [§ 10.3](./TRD.md#sgi-10-3) · [§ 10.4](./TRD.md#sgi-10-4) · [§ 14.2](./TRD.md#sgi-14-2)
+TRD · [§ 10.3](./docs/TRD.md#sgi-10-3) · [§ 10.4](./docs/TRD.md#sgi-10-4) · [§ 14.2](./docs/TRD.md#sgi-14-2)
 
 ### ADR-009 · Formato do fornecedor e migração futura
 
@@ -174,7 +174,7 @@ Usar a amostra real anonimizada da AGF quando existir, com cabeçalho e ao menos
 
 Ensaiar com dados sintéticos até o marco correspondente. Na migração, medir dois ensaios integrais e uma reversão e provar repetição sem duplicação. Fora do expediente, reservar a soma do ensaio mais lento e da reversão acrescida de 30%. Exigir autorização expressa de Marconi Vital, sem escritas simultâneas. Após a virada, manter o Bubble somente para leitura.
 
-TRD · [§ 8.3](./TRD.md#sgi-8-3) · [§ 8.5](./TRD.md#sgi-8-5) · [§ 14.3](./TRD.md#sgi-14-3)
+TRD · [§ 8.3](./docs/TRD.md#sgi-8-3) · [§ 8.5](./docs/TRD.md#sgi-8-5) · [§ 14.3](./docs/TRD.md#sgi-14-3)
 
 ---
 
@@ -190,7 +190,7 @@ As decisões seguintes complementam a revisão 0.4. Têm precedência nos temas 
 
 O produto se chama **SGI**. A v1 substitui a aplicação da AGF no Bubble. A expansão para outros setores prevê gestão completa de projetos e de RH, almoxarifado e um chatbot integrado para apoiar as equipes no trabalho diário. A arquitetura modular mantém essas extensões fora da entrega inicial.
 
-Codex e Cursor compartilham [AGENTS.md](./AGENTS.md), [PRD](./PRD.md), [TRD](./TRD.md), [SPECs](./SPEC_INDEX.md) e [plano de implementação](./implementation.md). Cada ferramenta usa seus próprios diretórios para as skills e os perfis de arquitetura, segurança e revisão. A integração de outra ferramenta deve apontar para esse núcleo e acrescentar apenas a configuração que ela exigir. Preservar a entrada canônica de inicialização.
+Codex e Cursor compartilham [AGENTS.md](./AGENTS.md), [PRD](./docs/PRD.md), [TRD](./docs/TRD.md), [SPECs](./docs/specs/SPEC_INDEX.md) e [plano de implementação](./implementation.md). Cada ferramenta usa seus próprios diretórios para as skills e os perfis de arquitetura, segurança e revisão. A integração de outra ferramenta deve apontar para esse núcleo e acrescentar apenas a configuração que ela exigir. Preservar a entrada canônica de inicialização.
 
 ### ADR-011 · Desenvolvimento, piloto e produção
 
@@ -198,7 +198,7 @@ Codex e Cursor compartilham [AGENTS.md](./AGENTS.md), [PRD](./PRD.md), [TRD](./T
 
 Manter dois projetos Supabase independentes ao longo do ciclo do SGI. Nesta fase, usar apenas `sgi-dev` na nuvem. Reservar `sgi-prod` para a preparação da publicação. O emulador local é descartável. O piloto é uma fase de `sgi-dev`, com acesso restrito, suspensão de testes destrutivos e plano pago autorizado antes dos primeiros dados reais. Separar Auth, banco, Storage, segredos, filas, agendamentos, destinos e recuperação por projeto.
 
-Priorizar São Paulo. Antecipar apenas verificações permitidas pelos planos gratuitos. Rodar localmente o que a elegibilidade ou as cotas não permitirem. A falta de Preview mantém a promoção pendente. Revalidar os recursos contratados com usuários reais conforme o [TRD § 2.3](./TRD.md#sgi-2-3).
+Priorizar São Paulo. Antecipar apenas verificações permitidas pelos planos gratuitos. Rodar localmente o que a elegibilidade ou as cotas não permitirem. A falta de Preview mantém a promoção pendente. Revalidar os recursos contratados com usuários reais conforme o [TRD § 2.3](./docs/TRD.md#sgi-2-3).
 
 ### ADR-012 · Uma validação local e outra após a integração
 
@@ -206,7 +206,7 @@ Priorizar São Paulo. Antecipar apenas verificações permitidas pelos planos gr
 
 Toda alteração parte de `develop`. Na branch curta, executar as verificações locais do fluxo. Após revisão e merge, o [GitHub Actions](./.github/workflows/ci.yml) repete os testes e procura a [Preview da Vercel](./vercel.json) do SHA integrado, associada ao projeto de desenvolvimento. Na fundação, o teste hospedado verifica o destino, a configuração de cadastro, a interface e os downloads sintéticos. Expandir o conjunto de cenários a cada módulo.
 
-Para um PR destinado a `main`, a origem precisa ser a `develop` do mesmo repositório. Exigir a execução bem-sucedida da Preview daquele SHA e a mesma árvore de arquivos na integração. Configurar proteções remotas conforme o [guia](./your-turn.md). Documentar os critérios funcionais e a autorização de Marconi Vital. A publicação de produção é manual. Uma nova alteração exige repetir o ciclo.
+Para um PR destinado a `main`, a origem precisa ser a `develop` do mesmo repositório. Exigir a execução bem-sucedida da Preview daquele SHA e a mesma árvore de arquivos na integração. Configurar proteções remotas conforme o guia local `your-turn.md`. Documentar os critérios funcionais e a autorização de Marconi Vital. A publicação de produção é manual. Uma nova alteração exige repetir o ciclo.
 
 ### ADR-013 · Processamento assíncrono com Supabase Edge Functions
 
@@ -223,6 +223,6 @@ A previsão inicial é de até 80 usuários no plano pago. O volume e a complexi
 
 **2026-12-14 · Aceita · Validação hospedada pendente**
 
-Medir com 100, 500, 1.000, 5.000 e 10.000 linhas. Verificar centavos, repetição, concorrência, falha parcial, retomada e proteção dos objetos. Manter os [resultados locais](./docs/relatorios.md) separados da medição da confirmação à disponibilidade do par. A meta desta última é p95 de até 120 s com 10.000 linhas. Repetir na nuvem com 100 usuários simultâneos, duas empresas e o conjunto de carga previsto no [PRD § 7](./PRD.md#prd-7).
+Medir com 100, 500, 1.000, 5.000 e 10.000 linhas. Verificar centavos, repetição, concorrência, falha parcial, retomada e proteção dos objetos. Manter os [resultados locais](./docs/relatorios.md) separados da medição da confirmação à disponibilidade do par. A meta desta última é p95 de até 120 s com 10.000 linhas. Repetir na nuvem com 100 usuários simultâneos, duas empresas e o conjunto de carga previsto no [PRD § 7](./docs/PRD.md#prd-7).
 
 Validar CPU acumulada por worker, memória, tempo de parede e limites de requisição no runtime efetivo. Se houver estouro, primeiro reduzir cópias e testar geração incremental sobre a mesma versão. Registrar o limite, o impacto e uma alternativa para decisão expressa antes de trocar a arquitetura.

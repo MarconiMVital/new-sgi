@@ -4,13 +4,13 @@
 
 In Codex, use `$init-project` after opening this checkout, or send `Run init-project.mdc in Codex.` If the user explicitly asks to run `/init-project` in a chat that passes that text through, handle it the same way. Read root `init-project.mdc` in full and follow its guided discovery and confirmation steps. Do not start the wizard merely because this file is loaded. The wizard's no-write discovery takes precedence over the quality checklist until there is a confirmed scaffold.
 
-**Current Stage: Stage 0 — Foundation** · [Plano e pendências](./implementation.md) · [Guia local](./README.md) · [Configuração manual](./your-turn.md)
+**Current Stage: Stage 0 — Foundation** · [Plano e pendências](./implementation.md) · [Guia local](./README.md) · Configuração manual no arquivo local `your-turn.md`
 
 ## Contexto
 
 O SGI substitui o aplicativo da AGF no Bubble. A v1 atende matriz e filiais de empresas independentes em uma aplicação web responsiva. Abrange logística, frota, manutenção, colaboradores, verbas individuais e rateio de custos por projeto. A expansão planejada inclui gestão completa de projetos e RH, almoxarifado e chatbot com IA. Não antecipar esses módulos.
 
-O [PRD](./PRD.md) fixa as regras de produto. O [TRD](./TRD.md) detalha contratos, segurança e a Biblioteca SGI 0.3. Partir do [índice](./SPEC_INDEX.md#fluxos) e da SPEC do fluxo, incluindo negações, dependências e evidências de aceite. Consultar as [decisões de arquitetura](./architecture-decisions.md#fundacao-sgi) e respeitar a decisão mais recente de Marconi Vital. Mudanças funcionais exigem alinhar requisitos, contratos, cenários e testes. Não sobrescrever os documentos com modelos nem tratar um caso descrito como aprovado em teste.
+O [PRD](./docs/PRD.md) fixa as regras de produto. O [TRD](./docs/TRD.md) detalha contratos, segurança e a Biblioteca SGI 0.3. Partir do [índice](./docs/specs/SPEC_INDEX.md#fluxos) e da SPEC do fluxo, incluindo negações, dependências e evidências de aceite. Consultar as [decisões de arquitetura](./architecture-decisions.md#fundacao-sgi) e respeitar a decisão mais recente de Marconi Vital. Mudanças funcionais exigem alinhar requisitos, contratos, cenários e testes. Não sobrescrever os documentos com modelos nem tratar um caso descrito como aprovado em teste.
 
 ## Padrões compartilhados
 
@@ -20,7 +20,7 @@ Antes de planejar ou implementar qualquer mudança visual, leia e aplique a [ski
 - Web em Next.js 16 App Router e React com TypeScript estrito, sem `any`. Preferir interfaces para objetos, tipos para uniões e interseções. Server Components por padrão. Marcar apenas interações com `'use client'`.
 - Nunca criar `middleware.ts`. Verificar o acesso no servidor por requisição. Usar a convenção de Proxy se necessária, Route Handlers leves em `/api/v1` e rewrites de origem controlada. Nenhum proxy substitui a autorização da ação.
 - Validar entradas, respostas externas e ambiente com Zod. Tratar erros assíncronos em seus limites. Registrar contexto técnico mínimo e mensagem segura ao usuário. Não enviar stack traces, dados pessoais, identificadores sensíveis, documentos, cookies, OTP ou tokens à telemetria.
-- Tailwind CSS e shadcn/ui com os 67 tokens e oito estilos da [§ 18](./TRD.md#sgi-18). Carregar DM Sans e IBM Plex Mono localmente. Verificar teclado, foco, contraste, leitor de tela, movimento reduzido e alvos de 44 px. Testar em 390 × 844, 1.360 × 900 e nos limites de 768 e 1.200 px.
+- Tailwind CSS e shadcn/ui com os 67 tokens e oito estilos da [§ 18](./docs/TRD.md#sgi-18). Carregar DM Sans e IBM Plex Mono localmente. Verificar teclado, foco, contraste, leitor de tela, movimento reduzido e alvos de 44 px. Testar em 390 × 844, 1.360 × 900 e nos limites de 768 e 1.200 px.
 - Node.js 24 fica com a aplicação web e as ferramentas de desenvolvimento. No Supabase, usar PostgreSQL, Auth, Storage privado, Queues e Cron. **Somente Edge Functions em Deno** para coordenar notificações, enviar e-mails do SGI pela API HTTPS da Brevo e gerar PDF/XLSX. Não criar workers Node.js para esses fluxos. SMTP da Brevo é exclusivo do Supabase Auth.
 - Processar cada formato em tarefa independente a partir da mesma versão congelada. Guardar o par íntegro uma vez e reutilizá-lo. Registrar negócio, auditoria e outbox na mesma transação. Enfileirar IDs, recuperar pendências e limitar tentativas. Não manter transação aberta durante chamadas externas. Conciliar aceite incerto antes de repetir.
 - Vercel Preview da `develop` com `sgi-dev`. `sgi-prod` independente somente na preparação para publicar. Não criar outro projeto Supabase para homologação. No piloto, isolar o uso de `sgi-dev` e cessar ensaios destrutivos. Planos gratuitos elegíveis no desenvolvimento e pagos somente no piloto autorizado. Observar erros no Sentry e disponibilidade no Better Stack nos ambientes configurados.
@@ -43,7 +43,7 @@ Antes de planejar ou implementar qualquer mudança visual, leia e aplique a [ski
 
 ## Modelo de dados
 
-Consultar [TRD § 4](./TRD.md#sgi-4) e conferir as migrations efetivas em `supabase/migrations` antes de programar. O alvo inclui os seguintes grupos.
+Consultar [TRD § 4](./docs/TRD.md#sgi-4) e conferir as migrations efetivas em `supabase/migrations` antes de programar. O alvo inclui os seguintes grupos.
 
 | Área | Entidades principais |
 | --- | --- |

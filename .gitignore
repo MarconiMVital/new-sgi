@@ -47,3 +47,6 @@ supabase/.branches/
 supabase/functions/node_modules/
 artifacts/
 *.log
+
+# Guia de configuração local
+/your-turn.md

@@ -1,6 +1,6 @@
 # Aviso de alteração na filial
 
-Uma criação, edição, transferência ou publicação de versão de documento concluída por uma conta de filial registra o evento e as duas obrigações de `fleet.change` na mesma transação. A unidade da conta no instante da gravação determina a origem local. A operação da matriz, o replay, o cancelamento, a edição sem alterações e o rollback preservam a contagem de avisos. [Registro veicular](../SPEC_11_Frota.md) · [Política de entrega](../TRD.md#sgi-11)
+Uma criação, edição, transferência ou publicação de versão de documento concluída por uma conta de filial registra o evento e as duas obrigações de `fleet.change` na mesma transação. A unidade da conta no instante da gravação determina a origem local. A operação da matriz, o replay, o cancelamento, a edição sem alterações e o rollback preservam a contagem de avisos. [Registro veicular](./specs/SPEC_11_Frota.md) · [Política de entrega](./TRD.md#sgi-11)
 
 ## Configuração no desenvolvimento
 

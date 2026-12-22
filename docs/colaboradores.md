@@ -1,6 +1,6 @@
 # Unidades, setores e colaboradores
 
-Acesse **Administração da empresa** ou **Painel de RH** em `/workspace`. O Admin mantém filiais, setores e pessoas inclusive com RH desligado. O RH precisa do módulo, da seção Cadastro de Colaboradores e de `employee.read` ou `employee.write` conforme a operação. Uma pessoa pode existir sem conta. O e-mail corporativo identifica seu destino de negócio e independe da identidade de login. [SPEC 05](../SPEC_05_Colaboradores.md) · [TRD § 5.3](../TRD.md#sgi-5-3)
+Acesse **Administração da empresa** ou **Painel de RH** em `/workspace`. O Admin mantém filiais, setores e pessoas inclusive com RH desligado. O RH precisa do módulo, da seção Cadastro de Colaboradores e de `employee.read` ou `employee.write` conforme a operação. Uma pessoa pode existir sem conta. O e-mail corporativo identifica seu destino de negócio e independe da identidade de login. [SPEC 05](./specs/SPEC_05_Colaboradores.md) · [TRD § 5.3](./TRD.md#sgi-5-3)
 
 ## Contrato da empresa
 

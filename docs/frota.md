@@ -1,6 +1,6 @@
 # Registro veicular
 
-Em `/workspace/vehicles`, a empresa consulta veículos ativos, filtra a frota e abre a ficha pelo UUID. A ficha reúne os projetos, documentos e o histórico de unidades. O cadastro funciona com apenas Registro Veicular habilitado. A decisão de transporte usa um seletor próprio para a matriz. [SPEC 11](../SPEC_11_Frota.md) · [Evidências de aceite](evidencias/frota/aceite.md)
+Em `/workspace/vehicles`, a empresa consulta veículos ativos, filtra a frota e abre a ficha pelo UUID. A ficha reúne os projetos, documentos e o histórico de unidades. O cadastro funciona com apenas Registro Veicular habilitado. A decisão de transporte usa um seletor próprio para a matriz. [SPEC 11](./specs/SPEC_11_Frota.md) · [Evidências de aceite](evidencias/frota/aceite.md)
 
 ## Acesso e contratos
 

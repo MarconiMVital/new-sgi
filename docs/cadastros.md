@@ -1,6 +1,6 @@
 # Cadastros da empresa
 
-Acesse **Cadastros da empresa** em `/workspace/catalogs`. Os atalhos e as consultas acompanham os direitos atuais da sessão. O Admin mantém os catálogos da empresa. Um grupo com `client.manage` mantém clientes, e um grupo com `project.manage` mantém projetos. Ambos são grants de empresa independentes de módulo. A escolha de um cliente para um projeto requer apenas a projeção de seleção. [SPEC 08](../SPEC_08_Cadastros.md) · [Regras da SPEC 07](permissoes.md)
+Acesse **Cadastros da empresa** em `/workspace/catalogs`. Os atalhos e as consultas acompanham os direitos atuais da sessão. O Admin mantém os catálogos da empresa. Um grupo com `client.manage` mantém clientes, e um grupo com `project.manage` mantém projetos. Ambos são grants de empresa independentes de módulo. A escolha de um cliente para um projeto requer apenas a projeção de seleção. [SPEC 08](./specs/SPEC_08_Cadastros.md) · [Regras da SPEC 07](permissoes.md)
 
 ## Contratos
 

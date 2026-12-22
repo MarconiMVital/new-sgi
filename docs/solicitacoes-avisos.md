@@ -1,6 +1,6 @@
 # Avisos de decisões de logística
 
-A decisão da matriz grava uma entrega de e-mail para a conta solicitante. Uma devolução também grava a obrigação de aviso no aplicativo. A chave única reúne empresa, evento de revisão, destinatário e canal. O registro já aprovado criado diretamente pelo Gestor Geral tem evento próprio e não dispara um aviso de avaliação. A mensagem externa contém uma orientação genérica. O motivo e os dados do pedido ficam na área autenticada. [Notificações do TRD](../TRD.md#sgi-11)
+A decisão da matriz grava uma entrega de e-mail para a conta solicitante. Uma devolução também grava a obrigação de aviso no aplicativo. A chave única reúne empresa, evento de revisão, destinatário e canal. O registro já aprovado criado diretamente pelo Gestor Geral tem evento próprio e não dispara um aviso de avaliação. A mensagem externa contém uma orientação genérica. O motivo e os dados do pedido ficam na área autenticada. [Notificações do TRD](./TRD.md#sgi-11)
 
 ## Caixa e processamento
 

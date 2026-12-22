@@ -58,10 +58,10 @@ SGI_PROBE_FILE=.env.probe.local npm run test:local
 
 ### Verificar o Supabase de desenvolvimento
 
-Em `.env.sgi-dev.local`, defina `SGI_ENV=development`, `SGI_DEV_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Rode `npm run check:dev` para conferir as opções de Auth e o bloqueio dos schemas internos pela Data API. [Configuração dos serviços](./your-turn.md)
+Em `.env.sgi-dev.local`, defina `SGI_ENV=development`, `SGI_DEV_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Rode `npm run check:dev` para conferir as opções de Auth e o bloqueio dos schemas internos pela Data API. O guia de configuração dos serviços fica em `your-turn.md`, arquivo local ignorado pelo Git.
 
 ### Proteção das branches
 
 O hook de pré-envio bloqueia pushes diretos para `develop` e `main`. Mudanças entram por pull request em `develop`. A validação em nuvem usa o SHA integrado na Preview da Vercel, ligada ao `sgi-dev`. A promoção para produção exige PR de `develop` para `main` e autorização explícita de Marconi Vital. [Pipeline de CI](./.github/workflows/ci.yml)
 
-[Requisitos de produto](./PRD.md) · [Contratos técnicos](./TRD.md) · [Especificações por fluxo](./SPEC_INDEX.md) · [Decisões de arquitetura](./architecture-decisions.md#fundacao-sgi) · [Plano de implementação](./implementation.md)
+[Requisitos de produto](./docs/PRD.md) · [Contratos técnicos](./docs/TRD.md) · [Especificações por fluxo](./docs/specs/SPEC_INDEX.md) · [Decisões de arquitetura](./architecture-decisions.md#fundacao-sgi) · [Plano de implementação](./implementation.md)

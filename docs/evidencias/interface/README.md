@@ -1,6 +1,6 @@
 # SPEC 10 · Interface compartilhada
 
-O ensaio cobre a navegação, a edição e os estados que já podem ser usados nas rotas de empresa e da plataforma. A viagem de Pessoas é o recorte que orienta a entrega. Os exemplos com cliente e projeto exercitam a infraestrutura com registros próprios da sessão. A referência de produto é a [SPEC 10](../../../SPEC_10_Interface.md). A especificação dos componentes, o inventário de 44 primitivos e 23 aliases e os oito estilos de texto estão no [TRD § 18](../../../TRD.md#sgi-18) e na [Biblioteca SGI 0.3](https://www.figma.com/design/lLxE6H2UubCmbx4Qy40YCr/New-SGI?node-id=2-59).
+O ensaio cobre a navegação, a edição e os estados que já podem ser usados nas rotas de empresa e da plataforma. A viagem de Pessoas é o recorte que orienta a entrega. Os exemplos com cliente e projeto exercitam a infraestrutura com registros próprios da sessão. A referência de produto é a [SPEC 10](../../specs/SPEC_10_Interface.md). A especificação dos componentes, o inventário de 44 primitivos e 23 aliases e os oito estilos de texto estão no [TRD § 18](../../TRD.md#sgi-18) e na [Biblioteca SGI 0.3](https://www.figma.com/design/lLxE6H2UubCmbx4Qy40YCr/New-SGI?node-id=2-59).
 
 ## Desktop e celular
 

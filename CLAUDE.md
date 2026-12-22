@@ -173,7 +173,7 @@ Run a final checklist:
 
 ### Phase 7: Your Turn (Manual Setup Document)
 
-Generate `your-turn.md` — a comprehensive, English-language document listing every manual step the developer must complete before coding begins. This file is dynamically generated based on Phase 1 answers. See `init-project.mdc` Phase 7 for the full generation logic.
+Generate `your-turn.md` — a comprehensive, English-language document listing every manual step the developer must complete before coding begins. Generate this Git-ignored file locally from the Phase 1 answers. See `init-project.mdc` Phase 7 for the full generation logic.
 
 Key sections (conditional per stack):
 - Quick Checklist (always)
@@ -191,7 +191,7 @@ Do NOT block the wizard for these steps — generate the doc and tell the develo
 This phase is NOT automatic — it runs when the developer says **"Regenerate implementation.md from the PRD"** after filling in their real PRD.
 
 When triggered:
-1. Validate `PRD.md` has real content (no remaining `{{PLACEHOLDER}}` values or empty sections)
+1. Validate `docs/PRD.md` has real content (no remaining `{{PLACEHOLDER}}` values or empty sections)
 2. Rewrite `implementation.md` with project-specific tasks derived from the real PRD features, data model, and NFRs
 3. Update `AGENTS.md` — fill in Key Business Rules and Data Model sections from PRD
 4. Add architecture decisions to `architecture-decisions.md`
@@ -199,7 +199,7 @@ When triggered:
 
 See `init-project.mdc` Phase 8 for the complete step-by-step logic.
 
-**Important:** `PRD.md` and `implementation.md` are templates until this phase runs. The `your-turn.md` document (Phase 7) explains this to the developer.
+A fresh scaffold uses templates for `docs/PRD.md` and `implementation.md`. Preserve existing project requirements when working in an initialized checkout. The `your-turn.md` document (Phase 7) explains this to the developer.
 
 ---
 
@@ -232,8 +232,12 @@ project/
 ├── .agents/
 │   └── skills/             # TEMP install location (npx skills add)
 │                           # Always move to .cursor/skills/ or .claude/skills/
+├── docs/
+│   ├── PRD.md              # Product requirements
+│   ├── TRD.md              # Technical requirements
+│   └── specs/              # Specifications and flow index
 ├── CLAUDE.md               # This file (Claude Code global rules)
-├── your-turn.md            # Generated: manual setup steps for the developer
+├── your-turn.md            # Local, Git-ignored manual setup steps for the developer
 ├── .env.local.example
 ├── .gitignore
 └── README.md
