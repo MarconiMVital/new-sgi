@@ -5,7 +5,9 @@ import { expect, type Page } from '@playwright/test'
 import { z } from 'zod'
 import { checkPlatformVisual } from './platform-visual.ts'
 
-const output = 'docs/evidencias/cadastros'
+const output = process.argv.includes('--regression')
+  ? 'artifacts/regressao-08-16/cadastros-local'
+  : 'docs/evidencias/cadastros'
 const created = z.object({ data: z.object({ id: z.uuid(), revision: z.int() }) })
 
 export async function checkCatalogScreens(
@@ -145,8 +147,28 @@ export async function checkCatalogScreens(
   stage('municípios homônimos')
   await admin.goto(base + '/municipalities')
   const input = admin.getByRole('combobox', { name: 'Município', exact: true })
-  await input.fill('Bom Jesus')
-  await expect(admin.getByRole('option', { name: /^Bom Jesus \/ PI/ })).toBeVisible()
+  const national = admin.getByRole('listbox', { name: 'Municípios' }).getByRole('option')
+  const [search] = await Promise.all([
+    admin.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/api/v1/selectors/municipalities' &&
+        url.searchParams.get('q') === 'Bom Jesus'
+      )
+    }),
+    input.fill('Bom Jesus'),
+  ])
+  stage('consulta nacional HTTP ' + search.status())
+  assert.equal(search.status(), 200)
+  await expect(national.first()).toContainText('Bom Jesus / PI')
+  for (const width of [1360, 1199, 1200, 1024, 767, 768, 390]) {
+    await admin.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    for (const [index, uf] of ['PI', 'RN', 'PB', 'SC', 'RS'].entries()) {
+      stage('ordem nacional ' + uf + ' a ' + width + ' px')
+      await expect(national.nth(index)).toContainText('Bom Jesus / ' + uf)
+    }
+    await expect(national.nth(5)).not.toContainText(/^Bom Jesus \/ /)
+  }
   await shot('municipio-por-nome')
   for (const [uf, code] of [
     ['PI', '2201903'],
@@ -165,4 +187,32 @@ export async function checkCatalogScreens(
   }
   await admin.getByRole('link', { name: 'Concluir' }).click()
   await expect(admin.getByRole('heading', { name: 'Cadastros da empresa' })).toBeVisible()
+
+  stage('persistência dos códigos IBGE')
+  await admin.setViewportSize({ width: 390, height: 844 })
+  for (const [uf, code] of [
+    ['PI', '2201903'],
+    ['RS', '4302303'],
+  ] as const) {
+    await admin.goto(origin + '/workspace/units/new')
+    await admin.getByLabel('Nome', { exact: true }).fill('Filial de teste ' + uf)
+    await admin.getByRole('combobox', { name: 'Catálogo de municípios' }).fill('Bom Jesus')
+    await admin.getByRole('option', { name: new RegExp('^Bom Jesus / ' + uf + ' ' + code) }).click()
+    const [reply] = await Promise.all([
+      admin.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/v1/units' && r.request().method() === 'POST',
+      ),
+      admin.getByRole('button', { name: 'Salvar unidade' }).click(),
+    ])
+    assert.equal(reply.status(), 201)
+    const saved = created.parse(await reply.json()).data.id
+    const read = await admin.request.get(api + 'units/' + saved, {
+      headers: { 'X-SGI-Context': contexts.admin },
+    })
+    assert.equal(read.status(), 200)
+    const current = z
+      .object({ data: z.object({ city: z.object({ code: z.string(), uf: z.string() }) }) })
+      .parse(await read.json())
+    assert.deepEqual(current.data.city, { code, uf })
+  }
 }
