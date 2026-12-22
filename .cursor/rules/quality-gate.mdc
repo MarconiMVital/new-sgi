@@ -1,0 +1,8 @@
+---
+description: Verificação local de alterações e promoção pela develop
+alwaysApply: true
+---
+
+Depois da inicialização, cubra cada função, componente ou rota com testes. Execute npm run lint, npx tsc --noEmit, npm run test, npm run test:edge, npm run format:check, npm run build e npm run test:e2e. Corrija falhas. Exija cobertura mínima de 85% nos ramos de domínio. Quando aplicável, execute npm run test:db, npm run test:local e npm run reports:bench em ambiente isolado.
+
+Crie cada branch a partir de develop. Valide primeiro na própria branch. Após o merge, valide exatamente o SHA da develop em Vercel Preview com sgi-dev. A passagem para main exige o mesmo SHA validado, revisão e autorização explícita de Marconi Vital. Não faça push ou deploy sem autorização. Informe claramente testes pendentes.

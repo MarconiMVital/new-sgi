@@ -1,0 +1,11 @@
+---
+description: Next.js 16 ou superior com App Router e autorização junto aos dados
+globs: "**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+Use Server Components por padrão e componentes de cliente somente para interação. Não crie middleware.ts. Use verificações no servidor, Route Handlers leves e rewrites controlados. Se for preciso um Proxy do Next.js 16, mantenha apenas a convenção proxy.ts. Revalide sessão e permissões em cada operação protegida.
+
+O navegador recebe apenas um handle opaco protegido. Verifique a identidade do provedor e a sessão interna. Não use getSession() como comprovação de acesso. Respostas privadas usam private, no-store.
+
+Node.js 24 atende a web e as ferramentas. Relatórios PDF e XLSX, notificações e envios por HTTPS à Brevo pertencem exclusivamente às Edge Functions em Deno.

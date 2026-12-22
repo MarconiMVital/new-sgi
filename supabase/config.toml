@@ -1,0 +1,149 @@
+# Instância local independente dos projetos sgi-dev e sgi-prod.
+project_id = "new-sgi"
+
+[api]
+enabled = true
+port = 55421
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 55422
+shadow_port = 55420
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 55429
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 55423
+api_url = "http://127.0.0.1"
+
+# Caixas de teste, sem encaminhamento à Brevo.
+[inbucket]
+enabled = true
+port = 55424
+
+[storage]
+enabled = true
+# Teto de desenvolvimento para os ensaios de CSV da § 12 do TRD.
+file_size_limit = "25MiB"
+
+# A CLI interpreta 10MB como 10 MiB. O contrato dos anexos usa bytes decimais.
+[storage.buckets.sgi-staging]
+public = false
+file_size_limit = "10000000B"
+allowed_mime_types = ["application/pdf", "image/jpeg", "image/png"]
+
+[storage.buckets.sgi-documents]
+public = false
+file_size_limit = "10000000B"
+allowed_mime_types = ["application/pdf", "image/jpeg", "image/png"]
+
+[storage.buckets.sgi-reports]
+public = false
+allowed_mime_types = ["application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
+
+[storage.buckets.sgi-import-evidence]
+public = false
+file_size_limit = "25MiB"
+allowed_mime_types = ["text/csv"]
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3107"
+additional_redirect_urls = ["http://localhost:3107"]
+jwt_expiry = 600
+enable_refresh_token_rotation = true
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 8
+password_requirements = "letters_digits"
+
+[auth.email]
+# Liga o provedor para contas existentes. O cadastro público é bloqueado em [auth].
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true
+secure_password_change = true
+max_frequency = "60s"
+otp_length = 6
+otp_expiry = 600
+
+[auth.email.template.magic_link]
+subject = "SGI · Código de acesso"
+content_path = "./supabase/templates/access.html"
+
+[auth.email.template.confirmation]
+subject = "SGI · Confirme seu primeiro acesso"
+content_path = "./supabase/templates/activate.html"
+
+[auth.email.template.recovery]
+subject = "SGI · Código de recuperação de senha"
+content_path = "./supabase/templates/recover.html"
+
+[auth.sms]
+enable_signup = false
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+deno_version = 2
+inspector_port = 8197
+
+[analytics]
+enabled = false
+port = 55427
+
+# Endpoints de prova. Exigem JWT do gateway e chave independente no ambiente de teste.
+[functions.report-pdf]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.report-xlsx]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+# O Cron se autentica com o segredo dedicado do Vault. Não recebe JWT de usuário.
+[functions.auth-code]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# A fila de F06 usa invocação interna autenticada pelo Vault.
+[functions.platform-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Ingresso TUS com ticket da reserva e autorização por sessão no servidor.
+[functions.file-transfer]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Inspeção e descarte iniciados exclusivamente pelo scheduler autenticado.
+[functions.file-worker]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Somente o scheduler autenticado coordena o aviso operacional da frota.
+[functions.fleet-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# O agendador usa o segredo dedicado do Vault nos avisos de decisão.
+[functions.request-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Consumidor de decisões financeiras e resumos, autenticado pelo segredo do agendador.
+[functions.allowance-notifications]
+verify_jwt = false
+import_map = "./functions/deno.json"

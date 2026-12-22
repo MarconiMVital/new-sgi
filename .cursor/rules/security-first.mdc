@@ -1,0 +1,10 @@
+---
+description: Isolamento por empresa, RLS, credenciais, autenticação e processamento assíncrono do SGI
+alwaysApply: true
+---
+
+Aplique a seção de segurança de @AGENTS.md. Derive org_id da sessão interna autorizada. Verifique vínculo, empresa, geração, ação, unidade e titularidade em leituras, gravações, anexos e replays. Teste tentativas de acesso por outra empresa, revogação, IDOR, CSRF, injeção e XSS.
+
+Isole dados em schemas privados. Use RLS com grants mínimos, foreign keys compostas e funções de invocador por padrão. Em funções definidoras, fixe o search_path, qualifique os objetos e restrinja EXECUTE. Não exponha tokens, chaves privilegiadas nem informações pessoais. Valide entradas com Zod e autentique webhooks e tarefas internas.
+
+Registre alteração, auditoria e outbox atomicamente. Enfileire IDs no Supabase Queues e use Cron para recuperação. Nas Edge Functions, revalide cada tentativa antes de carregar a versão, publicar no Storage privado ou enviar. Concilie respostas incertas. SMTP da Brevo é exclusivo do Supabase Auth. Use projetos Supabase separados para dev e futura produção.

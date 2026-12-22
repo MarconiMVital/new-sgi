@@ -1,0 +1,269 @@
+.permission-fit,
+.permission-destructive {
+  justify-self: start;
+}
+.permission-destructive {
+  color: var(--sgi-cor-error);
+}
+.permission-success,
+.permission-choices,
+.permission-choice,
+.permission-rights,
+.permission-rights li,
+.permission-admin,
+.permission-scope,
+.permission-picker details[open] form {
+  display: grid;
+  gap: var(--sgi-espaco-8);
+  min-width: 0;
+}
+.permission-success,
+.permission-admin {
+  gap: var(--sgi-espaco-16);
+}
+.permission-choices,
+.permission-rights {
+  gap: 0;
+}
+.permission-choice,
+.permission-rights li {
+  border-bottom: 1px solid var(--sgi-cor-line);
+  padding: var(--sgi-espaco-8) 0;
+}
+.permission-choice:last-child,
+.permission-rights li:last-child {
+  border-bottom: 0;
+}
+.permission-check {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--sgi-espaco-12);
+  cursor: pointer;
+}
+.permission-check:hover {
+  background: var(--sgi-cor-tint);
+}
+.permission-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--sgi-cor-petrol);
+  flex-shrink: 0;
+}
+.permission-check > span,
+.permission-picker label {
+  display: grid;
+  gap: 4px;
+}
+.permission-choice small,
+.permission-rights li > span,
+.permission-workspace .platform-task-link small {
+  display: block;
+  color: var(--sgi-cor-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.permission-scope {
+  margin-left: 32px;
+}
+.permission-choice button,
+.permission-picker button {
+  justify-self: start;
+}
+.permission-workspace .directory-property output {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  padding: 0 12px;
+}
+.permission-picker summary,
+.permission-disclosure summary {
+  color: var(--sgi-cor-petrol);
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  font-weight: 600;
+}
+.permission-picker summary:hover,
+.permission-disclosure summary:hover {
+  text-decoration: underline;
+}
+.permission-disclosure button {
+  margin: 4px;
+}
+@media (max-width: 767px) {
+  .permission-workspace .platform-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .permission-workspace .platform-actions > * {
+    width: 100%;
+  }
+  .permission-scope {
+    margin-left: 0;
+  }
+}
+.permission-group-fields {
+  display: grid;
+  gap: var(--sgi-espaco-16);
+  max-width: 496px;
+}
+.permission-workspace .platform-global .platform-card {
+  padding: var(--sgi-espaco-20, 20px);
+}
+.permission-member-card {
+  max-width: 100%;
+}
+.permission-member-card .directory-property,
+.permission-member-card .permission-picker {
+  max-width: 496px;
+}
+.permission-disclosure {
+  margin-top: var(--sgi-espaco-16);
+}
+@media (max-width: 767px) {
+  .permission-workspace .platform-global .platform-actions {
+    align-items: flex-start;
+  }
+  .permission-workspace .platform-global .platform-actions > * {
+    width: auto;
+  }
+  .permission-workspace .platform-global .platform-card {
+    padding: var(--sgi-espaco-12);
+  }
+}
+.permission-audit {
+  grid-column: 1 / -1;
+}
+.permission-bell {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+}
+.permission-bell + .platform-user {
+  margin-left: 0;
+}
+.permission-first-name {
+  display: none;
+}
+.permission-workspace .platform-notice p {
+  color: inherit;
+}
+.permission-workspace .permission-picker select {
+  font: 400 15px/22px var(--font-sans);
+}
+.permission-workspace .permission-check {
+  gap: 12px;
+}
+.permission-check input {
+  appearance: none;
+  width: 48px;
+  height: 44px;
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: var(--sgi-raio-8);
+  background: var(--sgi-cor-white);
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+}
+.permission-check input::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--sgi-cor-control);
+  border-radius: 2px;
+}
+.permission-check input:checked::before {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  color: var(--sgi-cor-white);
+  background: var(--sgi-cor-petrol);
+  font-size: 12px;
+  line-height: 1;
+}
+.permission-choice {
+  border-bottom: 0;
+  padding: 0;
+}
+.permission-choice strong {
+  font-weight: 400;
+}
+.permission-choices {
+  gap: var(--sgi-espaco-8);
+}
+@media (min-width: 768px) {
+  .permission-workspace .platform-task .platform-user {
+    flex-direction: row-reverse;
+  }
+  .permission-workspace .platform-task .directory-person {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .permission-workspace .platform-task .directory-person small {
+    color: inherit;
+    font: inherit;
+  }
+  .permission-workspace .platform-task .directory-person small::before {
+    content: '/';
+    padding-right: 12px;
+  }
+}
+@media (max-width: 767px) {
+  .permission-workspace .platform-global .platform-main {
+    padding-top: 20px;
+  }
+  .permission-workspace .platform-global .access-heading {
+    margin-bottom: 16px;
+  }
+  .permission-workspace .platform-global .platform-menu {
+    margin-left: -10px;
+  }
+  .permission-workspace .platform-global .platform-top > div {
+    gap: 8px;
+  }
+  .permission-workspace .platform-global .directory-person span:first-child {
+    display: none;
+  }
+  .permission-workspace .platform-global .permission-first-name {
+    display: inline;
+  }
+  .permission-workspace .platform-global .platform-card {
+    gap: 12px;
+  }
+}
+.permission-workspace {
+  font-family: 'DM Sans', 'DM Sans Variable', sans-serif;
+  font-variation-settings: 'opsz' 14;
+  font-optical-sizing: none;
+}
+.permission-workspace .platform-task-link {
+  padding: 12px;
+  border: 0;
+  color: var(--sgi-cor-ink);
+}
+.permission-workspace .platform-task-link:hover {
+  background: var(--sgi-cor-tint);
+}
+.permission-workspace .permission-audit {
+  padding: 12px;
+  gap: 4px;
+}
+.permission-workspace .permission-destructive {
+  color: var(--sgi-cor-petrol);
+}
+.permission-member-fields .auth-field label {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+@media (max-width: 767px) {
+  .permission-workspace[data-page='administration'] .access-heading h1 {
+    font-variation-settings: 'opsz' 30;
+  }
+}
