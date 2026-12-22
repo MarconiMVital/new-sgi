@@ -21,6 +21,10 @@ No comando autorizado do consumidor, resolva a empresa, o recurso e as referênc
 
 Para um novo vínculo veicular use `sgi.bind_vehicle_options(company,type_code,ownership_code)` no mesmo commit. A modalidade é obrigatória no cadastro de veículo e o tipo é opcional. Guarde os códigos e os rótulos retornados para o histórico. A modalidade e o tipo são independentes. A SPEC 11 fará a associação real de veículo, a 12 gravará município de origem/destino e projetos do pedido e a 13 validará o projeto no uso da viagem. A versão confirmada do Rateio pertence à 23.
 
+## Busca de municípios
+
+Na consulta por nome, a correspondência normalizada exata vem antes do prefixo, seguida de ocorrências no restante do nome. Dentro de cada classe, o código IBGE ordena e desempata os resultados antes da paginação. A busca por código, o filtro de UF e a consulta apenas por UF continuam disponíveis. Os consumidores recebem código, nome e UF. O cursor emitido pelo servidor vincula a classe e o código à sessão, à consulta e à finalidade. Um cursor anterior válido reinicia na primeira página e a resposta informa `meta.cursor_restarted`. A web anterior conserva a consulta por código durante a atualização.
+
 ## Publicação IBGE
 
 O banco guarda a base corrente por código de sete dígitos, o manifesto nacional de cada versão e suas linhas. Para conferir uma nova publicação, rode `node scripts/municipality-batch.ts IBGE-AAAA-MM-DD` com a data de coleta. O operador compara o resultado da fonte nacional com as relações oficiais de todas as UFs. Os totais e os digests entram no manifesto. A consulta dos usuários usa apenas o banco. [Tabela oficial](https://www.ibge.gov.br/explica/codigos-dos-municipios.php)

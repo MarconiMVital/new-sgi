@@ -163,6 +163,9 @@ export function CityField({
             </div>
           ))}
       </div>
+      {open && found.cursorRestarted && (
+        <p role="status">A ordenação mudou. Exibindo a primeira página.</p>
+      )}
       {catalog && open && (found.next || cursor) && (
         <div className="platform-actions">
           {cursor && (

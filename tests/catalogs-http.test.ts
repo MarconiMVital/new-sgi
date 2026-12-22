@@ -130,10 +130,10 @@ test('projeções de seletores são próprias de cada finalidade e não concedem
     ],
     ['municipalities?purpose=request&uf=PI', city, 'municipalities'],
   ] as const) {
-    result = [item]
+    result = [op === 'municipalities' ? { ...item, match_class: 0 } : item]
     const res = await request('selectors/' + path)
     expect(res.status).toBe(200)
-    expect((await res.json()).data).toEqual(result)
+    expect((await res.json()).data).toEqual([item])
     expect(rows.mock.lastCall?.[1][2]).toBe('selectors.' + op)
   }
   result = [client]
@@ -141,7 +141,7 @@ test('projeções de seletores são próprias de cada finalidade e não concedem
   expect((await request('vehicle-catalogs/vehicle_type')).status).toBe(403)
   expect((await request('selectors/clients')).status).toBe(422)
   expect((await request('selectors/projects?purpose=project')).status).toBe(422)
-  result = [city]
+  result = [{ ...city, match_class: 0 }]
   expect((await request('selectors/municipalities')).status).toBe(200)
   expect(rows.mock.lastCall?.[0]).toContain('sgi.directory_command')
 })
@@ -165,10 +165,13 @@ test('cursores são vinculados à sessão, à finalidade, à categoria e aos fil
     'vehicle-catalogs/vehicle_type?q=x&',
   ])
     expect((await request(path + 'limit=1&cursor=' + cursor)).status).toBe(400)
-  result = [city, { code: '4302303', name: 'Bom Jesus', uf: 'RS' }]
+  result = [
+    { ...city, match_class: 0 },
+    { code: '4302303', name: 'Bom Jesus', uf: 'RS', match_class: 0 },
+  ]
   const cities = await (await request('selectors/municipalities?purpose=fleet&limit=1')).json()
   expect(cities.data).toEqual([city])
-  expect(cities.meta.next_cursor.split('.')[0]).toBe(city.code)
+  expect(cities.meta.next_cursor.split('.')[0]).toBe('m2:0:' + city.code)
   expect(
     (
       await request(
@@ -326,4 +329,23 @@ test('seletor de pedido versionado conserva a projeção original para os client
   result = [opt]
   expect((await request('selectors/projects?purpose=request&with_revision=true')).status).toBe(503)
   expect((await request('selectors/projects?purpose=request')).status).toBe(200)
+})
+
+test('municípios paginam por classe e IBGE, preservando a projeção do seletor', async () => {
+  const first = { ...city, match_class: 0 }
+  result = [first, { ...first, code: '4302303', uf: 'RS' }]
+  const path = 'selectors/municipalities?purpose=request&q=Bom+Jesus&limit=1'
+  const response = await request(path)
+  expect(response.status).toBe(200)
+  const page = await response.json()
+  expect(page.data).toEqual([city])
+  const cursor = page.meta.next_cursor
+  expect(cursor).toMatch(/^m2:0:2201903\./)
+  result = []
+  expect((await request(path + '&cursor=' + cursor)).status).toBe(200)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).after).toEqual({
+    version: 2,
+    match_class: 0,
+    code: city.code,
+  })
 })
