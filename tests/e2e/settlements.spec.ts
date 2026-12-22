@@ -47,6 +47,8 @@ for (const width of [1360, 390]) {
       ) {
         const body = req.postDataJSON()
         bodies.push(body)
+        if (body.revision !== row.revision)
+          return route.fulfill({ status: 409, json: { error: { code: 'STALE_REVISION' } } })
         row.used_cents = body.used_cents
         row.returned_cents = body.returned_cents ?? row.returned_cents
         row.revision++
@@ -136,5 +138,41 @@ for (const width of [1360, 390]) {
       { revision: 2, used_cents: '8500' },
       { revision: 3, used_cents: '8500', returned_cents: '1500' },
     ])
+
+    Object.assign(row, { authorized_cents: '15000', used_cents: '12000', returned_cents: '1000' })
+    await page.reload()
+    await ret.click()
+    const returned = page.getByLabel('Valor devolvido (R$)')
+    const observation = page.getByLabel('Observação (opcional)')
+    await returned.fill('20')
+    await observation.fill('Conferência sintética A')
+    row.returned_cents = '3000'
+    row.revision++
+    const confirm = page.getByRole('button', { name: 'Confirmar registro' })
+    await confirm.click()
+    await expect(confirm).toBeDisabled()
+    const refresh = page.getByRole('button', { name: 'Atualizar valores' })
+    if (width === 1360) {
+      await refresh.hover()
+      await expect(refresh).toHaveCSS('cursor', 'pointer')
+    }
+    await refresh.focus()
+    await page.keyboard.press('Enter')
+    await expect(returned).toBeFocused()
+    await expect(returned).toHaveValue('30,00')
+    await expect(observation).toHaveValue('')
+    expect(bodies).toHaveLength(3)
+    if (width === 1360)
+      for (const w of [1199, 1200, 768, 767, 1360]) {
+        await page.setViewportSize({ width: w, height })
+        await expect(returned).toBeFocused()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(w)
+      }
+    await check('devolucao-reconciliada')
+    await returned.fill('20')
+    if (width === 390) await confirm.tap()
+    else await confirm.click()
+    await expect(page.getByText('R$ 10,00', { exact: true })).toBeVisible()
+    expect(bodies.at(-1)).toEqual({ revision: 5, used_cents: '12000', returned_cents: '2000' })
   })
 }

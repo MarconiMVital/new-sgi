@@ -401,13 +401,17 @@ export async function runRequestSmoke(
       const reader = await login(fleet.manager_b)
       const writer = await login(files.writer)
       assert.ok([reader, writer].every((a) => a.session.org_id === requester.session.org_id))
-      assert.equal(sessions.size, 6)
+      const concurrentWriter = await login(files.writer)
+      assert.equal(concurrentWriter.session.org_id, writer.session.org_id)
+      assert.notEqual(concurrentWriter.session.context, writer.session.context)
+      assert.equal(sessions.size, 7)
       financeEvidence = await settlementJourney({
         send: protectedApi,
         requester: requester.ctx,
         lead: lead.ctx,
         evaluator: manager.ctx,
         writer: writer.ctx,
+        concurrentWriter: concurrentWriter.ctx,
         reader: reader.ctx,
         other: other.ctx,
         form,
