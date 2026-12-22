@@ -22,7 +22,7 @@ Conforme a [matriz do TRD, § 6](./TRD.md#sgi-6), aplicar as seguintes restriç�
 
 ## 3. Acceptance Criteria
 
-Os contratos da fundação têm evidência no emulador. A inspeção positiva hospedada aguarda provedor aprovado e o primeiro documento veicular real entra com a SPEC 11. [Implementação, ensaios e limites](./docs/arquivos.md)
+O SGI valida internamente tamanho, formato e integridade conforme o ADR-005. O ensaio em Dev acompanhou a aprovação de um anexo sintético de 10 MB. A SPEC 11 registra o vínculo ao veículo e a leitura das duas versões antes e depois da transferência. [Implementação, ensaios e limites](./docs/arquivos.md)
 
 ### Seleção e validação
 
