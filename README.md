@@ -1,6 +1,6 @@
 # SGI — Sistema de Gestão Integrada
 
-O SGI substitui o aplicativo da AGF no Bubble. Cada empresa constitui um tenant, e matriz e filiais são unidades desse mesmo tenant. Pela administração global, o Superadmin cadastra a empresa, configura sua matriz e seu primeiro Admin, consulta o consumo agregado e suspende ou reativa o acesso. O titular ativa a conta e entra no workspace da empresa com senha e OTP. A v1 prevê logística, frota, manutenção, colaboradores, verbas individuais e rateio por projeto. O rateio já tem uma demonstração com dados sintéticos em `/demo/reports`.
+Cada empresa constitui um tenant, e matriz e filiais são unidades desse mesmo tenant. Pela administração global, o Superadmin cadastra a empresa, configura sua matriz e seu primeiro Admin, consulta o consumo agregado e suspende ou reativa o acesso. O titular ativa a conta e entra no workspace da empresa com senha e OTP. A v1 prevê logística, frota, manutenção, colaboradores, verbas individuais e rateio por projeto. O rateio já tem uma demonstração com dados sintéticos em `/demo/reports`.
 
 ## Arquitetura
 
