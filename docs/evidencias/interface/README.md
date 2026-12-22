@@ -79,3 +79,7 @@ O deploy da aplicação consome APIs existentes. O servidor web passou a identif
 ## Execução local de 21/12/2026
 
 Passaram instalação pelo lockfile, lint, Prettier, TypeScript, build Next, 358 testes Vitest (90,79% de ramos), 33 testes Deno e 24 testes Playwright. A suíte SQL/RLS executou no PostgreSQL do emulador, com as provas concorrentes em conexões distintas. O ensaio completo de autenticação passou com GoTrue, Cron, Edge e Mailpit. A conferência remota de sgi-dev identificou o Auth e os oito schemas bloqueados na Data API. A validação pós-merge identifica a execução do GitHub, o SHA e a Preview no registro de integração do PR.
+
+## Regressão integrada do código da empresa
+
+O Chromium abriu a rota pública do build Next local em 1.360 × 900 e 390 × 844. Submeter sem preencher levou o foco ao código da empresa. Digitar QA10 e pressionar Tab removeu a mensagem de formato e `aria-invalid` passou a falso. O e-mail recebeu foco, e os erros de e-mail e senha continuaram visíveis. O teste de componente repetiu o caso nos modos de primeiro acesso e recuperação e verificou a ausência de requisição de autenticação. [Desktop](login-validacao-por-campo-1360.webp) · [Celular simulado](login-validacao-por-campo-390.webp) · [Playwright](../../../tests/e2e/auth.spec.ts) · [Modos do formulário](../../../tests/auth-forms.test.tsx)

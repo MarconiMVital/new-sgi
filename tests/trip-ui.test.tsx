@@ -24,7 +24,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
-function configure(mode: TripMode, data = trip(), conflict = false) {
+function configure(mode: TripMode, data = trip(), conflict = false, holdWrite?: Promise<void>) {
   const writes: { method: string | undefined; path: string; body: Record<string, unknown> }[] = []
   vi.stubGlobal(
     'fetch',
@@ -32,6 +32,7 @@ function configure(mode: TripMode, data = trip(), conflict = false) {
       const path = new URL(raw, 'http://localhost').pathname
       if (req.method === 'POST' || req.method === 'PUT') {
         writes.push({ method: req.method, path, body: JSON.parse(String(req.body)) })
+        await holdWrite
         data.revision++
         if (conflict && writes.length === 1)
           return Response.json({ error: { code: 'STALE_REVISION' } }, { status: 409 })
@@ -171,6 +172,111 @@ test('corrige o conjunto do veículo e preserva zero explícito e dia', async ()
     },
   })
 })
+test('mantém a chave de uso durante a gravação e só grava uma intenção', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const writes = configure('usage', trip(), false, gate)
+  const day = await screen.findByLabelText('Dia de uso')
+  const km = screen.getByLabelText(/P-104.*km/)
+  fireEvent.change(km, { target: { value: '1,001' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar quilômetros' }))
+  try {
+    expect(day).toBeDisabled()
+    expect(screen.getByLabelText('Veículo atribuído')).toBeDisabled()
+    expect(km).toBeDisabled()
+    expect(writes).toHaveLength(1)
+  } finally {
+    release()
+  }
+  await screen.findByRole('heading', { name: 'Quilômetros registrados' })
+})
+test('uma revisão que retira o veículo não associa o rascunho a outro veículo', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  const d = trip()
+  const writes = configure('usage', d, true)
+  const vehicle = await screen.findByLabelText('Veículo atribuído')
+  change('P-104 · Expansão Sul · Vale (km)', '35,125')
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar quilômetros' }))
+  const review = await screen.findByRole('button', { name: 'Conferir revisão atual' })
+  d.assignments = [{ ...d.assignments[0]!, id: second, vehicle_id: second, plate: 'DEF-4321' }]
+  fireEvent.click(review)
+  const acknowledge = await screen.findByRole('button', { name: 'Rever meu preenchimento' })
+  await waitFor(() => expect(acknowledge).toBeEnabled())
+  fireEvent.click(acknowledge)
+  expect(vehicle).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Salvar quilômetros' })).toBeDisabled()
+  change('Veículo atribuído', second)
+  fireEvent.click(screen.getByRole('button', { name: 'Descartar alterações' }))
+  expect(screen.getByLabelText(/P-104.*km/)).toHaveValue('')
+  expect(writes).toHaveLength(1)
+})
+test('solicita confirmação antes de abandonar quilômetros digitados', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  const writes = configure('usage')
+  const day = await screen.findByLabelText('Dia de uso')
+  change('P-104 · Expansão Sul · Vale (km)', '1,250')
+  day.focus()
+  change('Dia de uso', '2026-12-10')
+  expect(screen.getByRole('dialog')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  expect(day).toHaveFocus()
+  expect(writes).toHaveLength(0)
+})
+test('confirma descarte ao trocar dia ou veículo e preserva os erros de cada projeto', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  const d = trip()
+  const original = d.assignments[0]!
+  const at = '2026-12-10T14:00:00Z'
+  original.valid_until = at
+  d.assignments.push({
+    ...original,
+    id: second,
+    vehicle_id: second,
+    plate: 'DEF-4321',
+    valid_from: at,
+    valid_until: null,
+  })
+  const writes = configure('usage', d)
+  await screen.findByLabelText('Dia de uso')
+  change('Dia de uso', d.departure_date)
+  change('Veículo atribuído', id)
+  const fields = screen.getAllByLabelText(/\(km\)$/)
+  for (const field of fields) fireEvent.change(field, { target: { value: '-1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar quilômetros' }))
+  fireEvent.change(fields[0]!, { target: { value: '35,125' } })
+  expect(fields[0]).toHaveAttribute('aria-invalid', 'false')
+  expect(fields[1]).toHaveAttribute('aria-invalid', 'true')
+  change('Dia de uso', '2026-12-11')
+  expect(screen.getByRole('dialog')).toBeVisible()
+  fireEvent.click(screen.getByRole('dialog').querySelector('button')!)
+  expect(fields[0]).toHaveValue('35,125')
+  expect(screen.getByLabelText('Dia de uso')).toHaveValue(d.departure_date)
+  change('Veículo atribuído', second)
+  fireEvent.click(screen.getByRole('button', { name: 'Descartar alterações' }))
+  expect(fields[0]).toHaveValue('')
+  change('Veículo atribuído', id)
+  expect(fields[0]).toHaveValue('')
+  expect(writes).toHaveLength(0)
+})
+
 test.each([
   ['2026-12-13', '2026-12-14', 'prorrogação', 'extension'],
   ['2026-12-13', '2026-12-12', 'antecipação', 'final-date'],

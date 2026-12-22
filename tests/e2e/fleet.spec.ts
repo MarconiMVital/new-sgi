@@ -230,3 +230,36 @@ test('gerente local consulta ficha e histórico, e o titular abre o aviso da alt
     }
   }
 })
+
+for (const width of [1360, 390]) {
+  test('erros de cadastro da frota por campo em ' + width, async ({ page }, info) => {
+    await mount(page)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto(origin + '/workspace/vehicles/new')
+    await page.getByRole('button', { name: 'Salvar cadastro' }).click()
+    const plate = page.getByLabel('Placa', { exact: true })
+    await expect(plate).toBeFocused()
+    await plate.fill('---')
+    await expect(plate).toHaveAttribute('aria-invalid', 'true')
+    await plate.fill('QA-1234')
+    await plate.press('Tab')
+    await expect(plate).toHaveAttribute('aria-invalid', 'false')
+    const make = page.getByLabel('Marca', { exact: true })
+    await expect(make).toBeFocused()
+    await expect(make).toHaveAttribute('aria-invalid', 'true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: info.outputPath('frota-validacao-por-campo.png') })
+    await make.fill('Marca de ensaio')
+    await expect(make).toHaveAttribute('aria-invalid', 'false')
+    const model = page.getByLabel('Modelo', { exact: true })
+    await model.fill('Utilitário')
+    await expect(model).toHaveAttribute('aria-invalid', 'false')
+    const unit = page.getByLabel('Unidade vinculada', { exact: true })
+    await unit.selectOption(id)
+    await expect(unit).toHaveAttribute('aria-invalid', 'false')
+    const ownership = page.getByLabel('Propriedade', { exact: true })
+    await expect(ownership).toHaveAttribute('aria-invalid', 'true')
+    await ownership.selectOption('own')
+    await expect(ownership).toHaveAttribute('aria-invalid', 'false')
+  })
+}

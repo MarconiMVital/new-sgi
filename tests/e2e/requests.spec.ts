@@ -266,3 +266,73 @@ for (const width of [1360, 390])
       await capture('trip-' + name)
     }
   })
+
+for (const width of [1360, 390]) {
+  test('validação de data e descarte explícito dos km em ' + width, async ({ page }, info) => {
+    const d = trip()
+    const previous = d.assignments[0]!
+    const at = '2026-12-10T14:00:00Z'
+    previous.valid_until = at
+    d.assignments.push({
+      ...previous,
+      id: second,
+      vehicle_id: second,
+      plate: 'KLM-8834',
+      valid_from: at,
+      valid_until: null,
+    })
+    d.usage = [
+      { vehicle_id: id, project_id: id, day: d.departure_date, km: '30.000' },
+      { vehicle_id: second, project_id: id, day: d.departure_date, km: '80.000' },
+    ]
+    await mount(page, d)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto(root + '/new')
+    await page.getByRole('button', { name: 'Continuar' }).click()
+    const date = page.getByLabel('Data da ida')
+    await date.fill(d.departure_date)
+    await date.press('Tab')
+    await expect(date).toHaveAttribute('aria-invalid', 'false')
+    await expect(page.getByLabel('Horário de saída')).toHaveAccessibleDescription(
+      'Informe o horário de saída.',
+    )
+    await page.screenshot({ path: info.outputPath('pedido-data-corrigida.png') })
+    await page.goto(root + '/' + id + '/usage?lead')
+    await page.getByLabel('Dia de uso').fill(d.departure_date)
+    const vehicle = page.getByLabel('Veículo atribuído')
+    await vehicle.selectOption(id)
+    const km = page.getByLabel(/P-104.*km/)
+    const other = page.getByLabel(/P-208.*km/)
+    await km.fill('-1')
+    await other.fill('100,0001')
+    await page.getByRole('button', { name: 'Salvar quilômetros' }).click()
+    await expect(km).toBeFocused()
+    await km.fill('35,125')
+    await expect(km).toHaveAttribute('aria-invalid', 'false')
+    await expect(other).toHaveAttribute('aria-invalid', 'true')
+    await vehicle.focus()
+    await vehicle.selectOption(second)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+    if (width === 1360) {
+      for (const w of [1199, 1200, 1024, 768, 767, 1360]) {
+        await page.setViewportSize({ width: w, height: 900 })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(w)
+        await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: info.outputPath('km-confirmar-descarte.png') })
+    await page.keyboard.press('Escape')
+    await expect(vehicle).toBeFocused()
+    await expect(km).toHaveValue('35,125')
+    await vehicle.selectOption(second)
+    const discard = dialog.getByRole('button', { name: 'Descartar alterações' })
+    if (width === 390) await discard.tap()
+    else await discard.click()
+    await expect(km).toHaveValue('80,000')
+    await vehicle.selectOption(id)
+    await expect(km).toHaveValue('30,000')
+    expect(d.revision).toBe(2)
+  })
+}

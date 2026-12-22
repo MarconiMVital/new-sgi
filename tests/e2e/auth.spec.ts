@@ -125,3 +125,23 @@ for (const width of [390, 1360]) {
     }
   })
 }
+
+for (const width of [1360, 390]) {
+  test('validação por campo do login em ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto('/login')
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+    const company = page.getByLabel('Código da empresa')
+    await expect(company).toBeFocused()
+    await company.fill('QA10')
+    await company.press('Tab')
+    await expect(company).toHaveAttribute('aria-invalid', 'false')
+    await expect(page.getByLabel('E-mail', { exact: true })).toBeFocused()
+    await expect(page.getByLabel('E-mail', { exact: true })).toHaveAccessibleDescription(
+      'Informe um e-mail válido.',
+    )
+    await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('aria-invalid', 'true')
+    await fit(page, width)
+    await page.screenshot({ path: info.outputPath('login-validacao-por-campo.png') })
+  })
+}

@@ -10,6 +10,7 @@ import {
   ReferenceField,
   RevisionFeedback,
   requiresReview,
+  reviewField,
   showInvalid,
   TextField,
   updateUneditedText,
@@ -75,7 +76,9 @@ export function FleetForm({
   const [draft, setDraft] = useState<DraftDocument>()
   const [periods, setPeriods] = useState<PeriodDraft[]>([])
   const [endings, setEndings] = useState<Record<string, string>>({})
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [localErrors, setErrors] = useState<Record<string, string>>({})
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const errors = { ...localErrors, ...serverErrors }
   const command = usePlatformCommand(context, mutationResult, true)
   const projectChanged = command.issue?.code === 'PROJECT_CHANGED' && periods.some((p) => p.project)
   const selectedProjects = new Map(
@@ -86,6 +89,15 @@ export function FleetForm({
   )
   const needsReview = projectChanged || requiresReview(command.issue)
   const target = base ? 'vehicles/' + base.id : 'vehicles'
+  function identificationError(key: 'plate' | 'make' | 'model', raw: string) {
+    const value = raw.trim()
+    if (!value && (!base || base[key])) return 'Preencha este campo.'
+    if (key === 'plate' && !value.replace(/[\s-]/g, '')) return 'Informe a placa.'
+    if (value.length > (key === 'plate' ? 40 : 200)) return 'Reduza o tamanho deste campo.'
+  }
+  function review(name: string, message?: string) {
+    setErrors((current) => reviewField(current, name, message))
+  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (needsReview) return
@@ -95,9 +107,8 @@ export function FleetForm({
     const changes: Record<string, unknown> = {}
     for (const key of ['plate', 'make', 'model'] as const) {
       const value = String(values.get(key) ?? '').trim()
-      if (value.length > (key === 'plate' ? 40 : 200)) fields[key] = 'Reduza o tamanho deste campo.'
-      if (key === 'plate' && !value.replace(/[\s-]/g, '')) fields[key] = 'Informe a placa.'
-      if (!value && (!base || base[key])) fields[key] = 'Preencha este campo.'
+      const message = identificationError(key, value)
+      if (message) fields[key] = message
       if (!base || value !== (base[key] ?? '')) changes[key] = value
     }
     if (!unit) fields.unit_id = 'Selecione uma unidade.'
@@ -132,6 +143,7 @@ export function FleetForm({
       return
     }
     setErrors({})
+    setServerErrors({})
     const result = await command.send(
       target,
       { ...changes, ...(base && { revision: base.revision }) },
@@ -145,7 +157,7 @@ export function FleetForm({
               name === 'plate' ? 'Confira a placa do veículo.' : 'Confira este campo.',
             ]),
           ),
-          setErrors,
+          setServerErrors,
         ),
     )
     if (result) onSaved(result.id)
@@ -162,6 +174,7 @@ export function FleetForm({
             required
             initial={base?.[key] ?? undefined}
             error={errors[key]}
+            onChange={(value) => review(key, identificationError(key, value))}
           />
         ))}
         <ReferenceField
@@ -172,6 +185,7 @@ export function FleetForm({
           selected={unit}
           onSelect={(u) => {
             setUnit(u)
+            review('unit_id', u ? undefined : 'Selecione uma unidade.')
             if (!base && !townEdited)
               setTown(u?.city ? { id: u.city.code, name: u.city.name + ' / ' + u.city.uf } : null)
           }}
@@ -225,7 +239,10 @@ export function FleetForm({
             purpose="fleet"
             schema={options}
             selected={ownership}
-            onSelect={setOwnership}
+            onSelect={(option) => {
+              setOwnership(option)
+              review('ownership', option ? undefined : 'Selecione a propriedade.')
+            }}
             label="Propriedade"
             name="ownership"
             error={errors.ownership}

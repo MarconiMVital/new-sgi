@@ -4,7 +4,7 @@ import { notifySessionChange } from '@/lib/auth/browser'
 import Image from 'next/image'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
-import { showInvalid } from '@/components/directory/fields'
+import { reviewField, showInvalid } from '@/components/directory/fields'
 import {
   code,
   companyCode,
@@ -86,6 +86,9 @@ function Field({
     </div>
   )
 }
+function codeDigits(value: string) {
+  return value.replace(/\D/g, '').slice(0, 6)
+}
 export function CodeInput({
   value,
   onChange,
@@ -108,7 +111,7 @@ export function CodeInput({
       value={value}
       aria-invalid={!!error}
       aria-describedby={error ? 'code-error code-help' : 'code-help'}
-      onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
+      onChange={(event) => onChange(codeDigits(event.target.value))}
     />
   )
   return (
@@ -143,7 +146,9 @@ export function CodeInput({
 }
 export function AuthForm({ mode }: { mode: Mode }) {
   const [step, setStep] = useState<Step>('entry'),
-    [errors, setErrors] = useState<Fields>({})
+    [localErrors, setErrors] = useState<Fields>({})
+  const [serverErrors, setServerErrors] = useState<Fields>({})
+  const errors = { ...localErrors, ...serverErrors }
   const [busy, setBusy] = useState(false),
     [token, setToken] = useState(''),
     [digits, setDigits] = useState('')
@@ -204,6 +209,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     guard.current = true
     setBusy(true)
     setErrors({})
+    setServerErrors({})
     try {
       const res = await fetch(prefix + action, {
         method: 'POST',
@@ -233,7 +239,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
             : key.success
               ? messages[key.data.code]
               : messages.UNAVAILABLE
-        setErrors(step === 'code' ? { code: msg } : { form: msg })
+        setServerErrors(step === 'code' ? { code: msg } : { form: msg })
         if (step === 'code') document.getElementById('code')?.focus()
         return
       }
@@ -259,7 +265,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         setStep('code')
       } else setStep(answer.kind)
     } catch {
-      setErrors(
+      setServerErrors(
         step === 'code'
           ? { code: messages.CHALLENGE_INVALID }
           : {
@@ -276,10 +282,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
       setBusy(false)
     }
   }
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const data = new FormData(e.currentTarget),
-      read = (k: string) => String(data.get(k) ?? '')
+  function fieldErrors(data: FormData) {
+    const read = (k: string) => String(data.get(k) ?? '')
     const fields: Fields = {},
       c = read('company').trim().toUpperCase(),
       a = read('email').trim()
@@ -288,13 +292,22 @@ export function AuthForm({ mode }: { mode: Mode }) {
         fields.company = 'Informe o código da empresa com 3 a 12 letras ou números.'
       if (!emailSchema.safeParse(a).success) fields.email = 'Informe um e-mail válido.'
       if (isLogin && !read('password')) fields.password = 'Preencha o campo obrigatório.'
-    } else if (step === 'code' && !code.safeParse(digits).success)
+    } else if (step === 'code' && !code.safeParse(codeDigits(read('code'))).success)
       fields.code = 'Preencha todos os dígitos.'
     else if (step === 'password') {
       if (!newPassword.safeParse(read('password')).success) fields.password = passwordHelp
       if (!read('confirmation') || read('confirmation') !== read('password'))
         fields.confirmation = 'A confirmação deve ser igual à nova senha.'
     }
+    return fields
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const read = (name: string) => String(data.get(name) ?? '')
+    const c = read('company').trim().toUpperCase()
+    const a = read('email').trim()
+    const fields = fieldErrors(data)
     const first = Object.keys(fields)[0]
     if (first) {
       showInvalid(e.currentTarget, fields, setErrors)
@@ -383,6 +396,12 @@ export function AuthForm({ mode }: { mode: Mode }) {
       noValidate
       aria-busy={busy}
       onSubmit={submit}
+      onChange={(event) => {
+        const field = event.target
+        if (!(field instanceof HTMLInputElement) || !Object.hasOwn(localErrors, field.name)) return
+        const message = fieldErrors(new FormData(event.currentTarget))[field.name]
+        setErrors((current) => reviewField(current, field.name, message))
+      }}
       className="auth-form"
     >
       {global && step === 'entry' && <h2>Identificação</h2>}
