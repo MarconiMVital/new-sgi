@@ -24,6 +24,10 @@ const errors = {
 } as const
 const fieldNames = new Set([
   ...Object.keys(createRequest.shape),
+  'shipment',
+  'shipment.recipient_account_id',
+  'shipment.sender_account_id',
+  'shipment.attachments',
   'used_cents',
   'returned_cents',
   'return_note',

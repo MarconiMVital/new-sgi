@@ -4,8 +4,8 @@ import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { useListFocus, useListNavigation } from '@/components/ui/list-navigation'
 import { Loading, useRead } from '@/components/platform/data'
-import { requestList } from '@/lib/requests/contracts'
-import { financeLabels, logisticsLabels, reference } from './model'
+import { uiRequestList as requestList } from '@/lib/requests/contracts'
+import { kindLabels, financeLabels, logisticsLabels, reference } from './model'
 import { requestsRoot } from './routes'
 
 const filters = ['scope', 'from', 'to', 'state', 'finance_state'] as const
@@ -158,6 +158,7 @@ export function RequestsList({
                       >
                         {reference(r.id)}
                       </Link>
+                      <small> · {kindLabels[r.kind ?? 'people']}</small>
                     </th>
                     <td>
                       <span>Origem · </span>

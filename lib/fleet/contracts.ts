@@ -54,6 +54,15 @@ export const vehicleDetail = vehicle.extend({
   projects: z.array(projectLink),
   documents: z.array(documentVersion),
 })
+const documentSeries = documentVersion.pick({
+  document_id: true,
+  kind: true,
+  name: true,
+  reference_year: true,
+  version: true,
+})
+export const vehicleEdit = vehicleDetail.extend({ document_series: documentSeries.array() })
+export const vehicleScreenData = vehicleEdit.partial({ document_series: true })
 export const vehicleHistory = vehicle
   .pick({
     id: true,
@@ -125,7 +134,7 @@ export const vehicleQuery = z.strictObject({
   cursor: directoryQuery.shape.cursor,
 })
 export type Vehicle = z.infer<typeof vehicle>
-export type VehicleDetail = z.infer<typeof vehicleDetail>
+export type VehicleDetail = z.infer<typeof vehicleScreenData>
 export type ProjectLink = z.infer<typeof projectLink>
 export type DocumentVersion = z.infer<typeof documentVersion>
 export type VehicleHistory = z.infer<typeof vehicleHistory>

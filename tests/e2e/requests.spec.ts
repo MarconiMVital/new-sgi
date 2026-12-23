@@ -75,11 +75,18 @@ async function mount(page: Page, approved?: ReturnType<typeof trip>) {
             operation: 'trips.usage',
             actor_name: 'Rafael Lima',
             at,
-            changes: { day: day!, vehicle_id: vehicle! },
+            changes: { day: day!, vehicle_id: vehicle!, after: body.entries },
           })
         } else {
           approved.final_date = approved.effective_end = body.final_date
           approved.status = 'ended'
+          approved.events.push({
+            revision: approved.revision,
+            operation: 'trips.finish',
+            actor_name: 'Rafael Lima',
+            at,
+            changes: { return_date: approved.return_date, effective_end: body.final_date },
+          })
         }
         return route.fulfill({
           json: { data: { id, revision: approved.revision, state: 'approved' } },
@@ -336,3 +343,34 @@ for (const width of [1360, 390]) {
     expect(d.revision).toBe(2)
   })
 }
+
+test('envio de materiais conserva preenchimento e foco nas faixas de tela', async ({ page }) => {
+  await mount(page)
+  await page.goto(root + '/new')
+  await page.getByLabel('Modalidade da solicitação').selectOption('materials')
+  await page.getByLabel('Município de origem / UF', { exact: true }).selectOption('3509502')
+  await page.getByLabel('Município de destino / UF', { exact: true }).selectOption('3548500')
+  await page.getByLabel('Data da ida').fill('2026-12-23')
+  await page.getByLabel('Horário de saída').fill('07:30')
+  await page.getByLabel('Selecionar projeto', { exact: true }).selectOption(id)
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await page.getByLabel('Necessidade de transporte').fill('Carga frágil')
+  await page.getByLabel('Destinatário', { exact: true }).selectOption(second)
+  const item = page.getByLabel('Descrição', { exact: true })
+  await item.fill('Peças de reposição')
+  for (const width of [390, 767, 768, 1199, 1200, 1360]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await expect(item).toBeFocused()
+    await expect(item).toHaveValue('Peças de reposição')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    if (width === 390 || width === 1360)
+      expect(
+        (
+          await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+        ).violations.map((v) => v.id),
+      ).toEqual([])
+  }
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page.getByText('Peças de reposição', { exact: true })).toBeVisible()
+  await expect(page.getByText('Hospedagem', { exact: true })).toHaveCount(0)
+})

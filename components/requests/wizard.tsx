@@ -10,7 +10,13 @@ import {
   TextField,
 } from '@/components/directory/fields'
 import { usePlatformCommand } from '@/components/platform/data'
-import { requestResult, type RequestDetail, type RequestResult } from '@/lib/requests/contracts'
+import {
+  requestKind,
+  requestResult,
+  type RequestKind,
+  type RequestDetail,
+  type RequestResult,
+} from '@/lib/requests/contracts'
 import {
   AmountField,
   BinaryField,
@@ -25,6 +31,9 @@ import {
 } from './fields'
 import {
   assignmentBody,
+  changeKind,
+  kindLabels,
+  requestSteps,
   dateLabel,
   draftBody,
   draftErrors,
@@ -37,9 +46,20 @@ import {
   type Assignments,
   type Draft,
 } from './model'
+import { DocumentViewer } from '@/components/files/viewer'
+import { ShipmentFields } from './shipment'
 import { requestsRoot } from './routes'
 
-export function TripSummary({ d }: { d: Draft }) {
+export function TripSummary({
+  d,
+  context,
+  senderName,
+}: {
+  d: Draft
+  context?: string
+  senderName?: string | null
+}) {
+  const [viewing, setViewing] = useState<{ file_id: string; name: string }>()
   const values: [string, string][] = [
     ['Origem', d.origin?.name ?? '—'],
     ['Destino', d.destination?.name ?? '—'],
@@ -47,36 +67,80 @@ export function TripSummary({ d }: { d: Draft }) {
     ['Horário de saída', d.departure_time],
     ['Previsão de retorno', dateLabel(d.return_date)],
     ['Projetos', d.projects.map((p) => p.name).join(', ') || 'Registro migrado sem projeto'],
-    ['Pessoas que vão viajar', d.team.map((p) => p.name).join(', ')],
-    ...stageKeys(d.same_vehicle).map(
-      (stage) =>
-        [
-          stageLabels[stage],
-          d[(stage + '_type') as 'common_type' | 'transfer_type' | 'execution_type']?.name ?? '—',
-        ] as [string, string],
-    ),
-    ['Mobilização no local', d.mobilized ? 'Sim' : 'Não'],
-    ['Hospedagem', d.needs_lodging ? (d.lodging_type === 'hotel' ? 'Hotel' : 'Outra') : 'Não'],
-    ['Verba para a viagem', d.needs_allowance ? 'Sim' : 'Não'],
-    ...d.team
-      .filter((p) => d.needs_allowance && signedCents(d.amounts[p.id] ?? ''))
-      .map((p) => [p.name, money(signedCents(d.amounts[p.id])!)] as [string, string]),
   ]
+  if (d.kind !== 'materials')
+    values.push(
+      ['Pessoas que vão viajar', d.team.map((p) => p.name).join(', ')],
+      ...stageKeys(d.same_vehicle).map(
+        (stage) =>
+          [
+            stageLabels[stage],
+            d[(stage + '_type') as 'common_type' | 'transfer_type' | 'execution_type']?.name ?? '—',
+          ] as [string, string],
+      ),
+      ['Mobilização no local', d.mobilized ? 'Sim' : 'Não'],
+      ['Hospedagem', d.needs_lodging ? (d.lodging_type === 'hotel' ? 'Hotel' : 'Outra') : 'Não'],
+      ['Verba para a viagem', d.needs_allowance ? 'Sim' : 'Não'],
+      ...d.team
+        .filter((p) => d.needs_allowance && signedCents(d.amounts[p.id] ?? ''))
+        .map((p) => [p.name, money(signedCents(d.amounts[p.id])!)] as [string, string]),
+    )
+  if (d.kind !== 'people') {
+    values.push(
+      ['Necessidade de transporte', d.shipment.transport_need],
+      ['Destinatário', d.shipment.recipient?.name ?? '—'],
+      ['Remetente', d.shipment.sender?.name ?? senderName ?? 'Sua conta'],
+      ...d.shipment.items.map((item): [string, string] => [
+        item.description,
+        'Quantidade · ' + item.quantity,
+      ]),
+    )
+    if (d.shipment.shipment_notes) values.push(['Observações do envio', d.shipment.shipment_notes])
+    if (!context && d.shipment.attachments.length)
+      values.push(['Anexos do envio', d.shipment.attachments.map((f) => f.name).join(', ')])
+    if (d.shipment.protocol_id) values.push(['Protocolo', d.shipment.protocol_id])
+  }
   return (
-    <dl className="platform-fields request-details">
-      {values.map(([label, value], i) => (
-        <div key={i}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
+    <>
+      <dl className="platform-fields request-details">
+        {values.map(([label, value], i) => (
+          <div key={i}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {context && d.shipment.attachments.length > 0 && (
+        <div>
+          <h3>Anexos do envio</h3>
+          <ul className="request-choices">
+            {d.shipment.attachments.map((file) => (
+              <li key={file.id}>
+                <span>{file.name}</span>
+                <Button
+                  variant="outline"
+                  aria-label={'Abrir ' + file.name}
+                  onClick={() => setViewing({ file_id: file.id, name: file.name })}
+                >
+                  Abrir
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
-      ))}
-    </dl>
+      )}
+      {context && viewing && (
+        <DocumentViewer context={context} doc={viewing} close={() => setViewing(undefined)} />
+      )}
+    </>
   )
 }
 
 export function RequestWizard({
   context,
   unitName,
+  senderName,
+  onKindChange,
   initial,
   direct,
   step,
@@ -85,6 +149,8 @@ export function RequestWizard({
 }: {
   context: string
   unitName?: string | null
+  senderName?: string | null
+  onKindChange?: (kind: RequestKind) => void
   initial?: RequestDetail
   direct: boolean
   step: number
@@ -107,7 +173,8 @@ export function RequestWizard({
   const [vehicles, setVehicles] = useState<Assignments>({})
   const [reviewed, setReviewed] = useState<Amounts>({})
   const cmd = usePlatformCommand(context, requestResult, true)
-  const stages = stageKeys(draft.same_vehicle)
+  const steps = requestSteps[draft.kind]
+  const stages = stageKeys(draft.kind === 'materials' ? true : draft.same_vehicle)
   const lines = draft.team
     .filter((p) => draft.needs_allowance && signedCents(draft.amounts[p.id] ?? ''))
     .map((p) => ({ id: p.id, name: p.name, cents: signedCents(draft.amounts[p.id])! }))
@@ -138,12 +205,12 @@ export function RequestWizard({
       showInvalid(form, issues, setErrors)
       return
     }
-    if (step < 3) {
-      go(compact ? 3 : step + 1)
+    if (step !== 3) {
+      go(compact ? 3 : steps[steps.indexOf(step) + 1]!)
       return
     }
     const body = {
-      ...draftBody(draft),
+      ...draftBody(draft, direct),
       ...(initial && { revision: initial.revision }),
       ...(direct && {
         assignments: assignmentBody(stages, vehicles),
@@ -158,30 +225,38 @@ export function RequestWizard({
       body,
       'POST',
       (names) => {
-        const normalized = names.map((n) => n.split('.')[0] ?? '')
+        const shipmentError = names[0]?.split('.')[0] === 'shipment'
+        const normalized = names.map((n) => {
+          const [prefix, field, index, item] = n.split('.')
+          if (prefix !== 'shipment') return prefix ?? ''
+          if (field === 'items' && index && item) return item + '-' + index
+          return field ?? 'transport_need'
+        })
         const first = normalized[0] ?? ''
-        const group = [
-          'origin',
-          'destination',
-          'departure_date',
-          'departure_time',
-          'return_date',
-          'project_ids',
-          'project_revisions',
-        ].includes(first)
-          ? 0
+        const group = shipmentError
+          ? 4
           : [
-                'employee_ids',
-                'same_vehicle',
-                'mobilized',
-                'common_type',
-                'transfer_type',
-                'execution_type',
+                'origin',
+                'destination',
+                'departure_date',
+                'departure_time',
+                'return_date',
+                'project_ids',
+                'project_revisions',
               ].includes(first)
-            ? 1
-            : ['needs_lodging', 'lodging_type', 'needs_allowance', 'allowances'].includes(first)
-              ? 2
-              : 3
+            ? 0
+            : [
+                  'employee_ids',
+                  'same_vehicle',
+                  'mobilized',
+                  'common_type',
+                  'transfer_type',
+                  'execution_type',
+                ].includes(first)
+              ? 1
+              : ['needs_lodging', 'lodging_type', 'needs_allowance', 'allowances'].includes(first)
+                ? 2
+                : 3
         if (!['project_revisions', 'project_ids'].includes(first)) setCompact(false)
         onStep(group)
         showInvalid(
@@ -217,6 +292,22 @@ export function RequestWizard({
           {!compact && (
             <section className="platform-card">
               <h2>Trajeto</h2>
+              <SelectField
+                name="kind"
+                label="Modalidade da solicitação"
+                choices={kindLabels}
+                value={draft.kind}
+                onChange={(value) => {
+                  const next = requestKind.safeParse(value)
+                  if (!next.success || next.data === draft.kind) return
+                  setDraft(changeKind(draft, next.data))
+                  setVehicles({})
+                  setReviewed({})
+                  setErrors({})
+                  setServerErrors({})
+                  onKindChange?.(next.data)
+                }}
+              />
               <div className="request-pair">
                 {(['origin', 'destination'] as const).map((k) => (
                   <ReferenceField
@@ -431,11 +522,32 @@ export function RequestWizard({
           </section>
         </>
       )}
+      {step === 4 && (
+        <ShipmentFields
+          context={context}
+          direct={direct}
+          senderName={senderName}
+          shipment={draft.shipment}
+          errors={errors}
+          update={(shipment) => {
+            setDraft({ ...draft, shipment })
+            setServerErrors({})
+            setErrors((current) => {
+              const next = draftErrors({ ...draft, shipment }, 4)
+              return Object.fromEntries(
+                Object.keys(current)
+                  .filter((key) => next[key])
+                  .map((key) => [key, next[key]!]),
+              )
+            })
+          }}
+        />
+      )}
       {step === 3 && (
         <>
           <section className="platform-card">
             <h2>{initial ? 'Dados revisados' : 'Resumo da viagem'}</h2>
-            <TripSummary d={draft} />
+            <TripSummary d={draft} senderName={senderName} />
             <label className="auth-field">
               Observações · opcional
               <textarea value={draft.notes} onChange={(e) => update('notes', e.target.value)} />
@@ -458,7 +570,11 @@ export function RequestWizard({
       <CommandFeedback issue={cmd.issue} reopenLabel="Recarregar solicitação" />
       <div className="platform-actions">
         {step > 0 ? (
-          <Button variant="outline" disabled={cmd.busy} onClick={() => go(compact ? 0 : step - 1)}>
+          <Button
+            variant="outline"
+            disabled={cmd.busy}
+            onClick={() => go(compact ? 0 : steps[steps.indexOf(step) - 1]!)}
+          >
             Voltar
           </Button>
         ) : (
@@ -467,7 +583,7 @@ export function RequestWizard({
           </Button>
         )}
         <Button busy={cmd.busy} type="submit">
-          {step < 3
+          {step !== 3
             ? 'Continuar'
             : initial
               ? 'Reenviar à matriz'

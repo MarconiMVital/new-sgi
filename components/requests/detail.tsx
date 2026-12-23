@@ -20,6 +20,7 @@ import {
   money,
   signedCents,
   stageKeys,
+  kindLabels,
   stageLabels,
   transportLabels,
   type Amounts,
@@ -130,7 +131,7 @@ function Decision({
       ),
     ),
     [errors, setErrors] = useState<Record<string, string>>({})
-  const stages = stageKeys(d.same_vehicle)
+  const stages = stageKeys(d.kind === 'materials' ? true : d.same_vehicle)
   const lines = d.allowances.map((a) => ({
     id: a.id,
     name: d.participants.find((p) => p.employee_id === a.employee_id)?.label ?? 'Beneficiário',
@@ -234,7 +235,7 @@ export function RequestDetails({
           </div>
           <div>
             <dt>Modalidade</dt>
-            <dd>Pessoas</dd>
+            <dd>{kindLabels[d.kind ?? 'people']}</dd>
           </div>
           <div>
             <dt>Status da logística</dt>
@@ -254,7 +255,7 @@ export function RequestDetails({
       </section>
       <section className="platform-card">
         <h2>Dados da viagem</h2>
-        <TripSummary d={draftFrom(d)} />
+        <TripSummary context={context} d={draftFrom(d)} />
         {d.notes && <p>Observações · {d.notes}</p>}
       </section>
       {!transportOverview && d.assignments.length > 0 && (
@@ -302,7 +303,7 @@ export function RequestDetails({
               {e.actor_name} · {formatInstant(e.at)}
             </p>
             {e.reason && <p>Motivo · {e.reason}</p>}
-            <TripSummary d={draftFrom(e.snapshot)} />
+            <TripSummary context={context} d={draftFrom(e.snapshot)} />
             {e.snapshot.assignments.map((a) => (
               <p key={a.stage}>
                 {[stageLabels[a.stage], transportLabels[a.transport], a.plate]

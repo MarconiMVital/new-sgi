@@ -218,6 +218,29 @@ test('Admin valida o novo e-mail e acompanha a situação sem acesso ao desafio'
     JSON.parse(String(f.mock.calls.find(([path]) => path.endsWith('identity-changes'))?.[1].body)),
   ).toEqual({ email: 'novo@sgi.example', revision: 7 })
 })
+test.each([
+  ['confirmed', 'E-mail verificado'],
+  ['expired', 'Verificação expirada'],
+  ['failed', 'Falha no envio'],
+])('um recibo pendente é conciliado com o estado vigente %s', async (state, label) => {
+  let accepted = false
+  const f = fixture((path, req) => {
+    const summary = { target_masked: 'n•••@sgi.example', state: 'pending_verification' }
+    if (path.endsWith('identity-changes') && req.method === 'POST') {
+      accepted = true
+      return ok({ ...summary, revision: 7 })
+    }
+    if (path.endsWith('?view=management') && accepted)
+      return ok({ ...account, identity_change: { ...summary, state, delivery: 'accepted' } })
+  })
+  show({ mode: 'change', id: aid })
+  await screen.findByLabelText('Novo e-mail de acesso')
+  set('Novo e-mail de acesso', 'novo@sgi.example')
+  click('Enviar verificação')
+  expect(await screen.findByText(label)).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Verificação solicitada' })).toBeNull()
+  expect(f.mock.calls.filter(([, req]) => req.method === 'POST')).toHaveLength(1)
+})
 test('vincula por ID e grupo inicial, aguarda o worker antes de exibir sucesso', async () => {
   let done = false
   const f = fixture((path, req) => {
@@ -232,9 +255,17 @@ test('vincula por ID e grupo inicial, aguarda o worker antes de exibir sucesso',
   await screen.findByRole('option', { name: person.full_name })
   click('Confirmar vínculo')
   expect(screen.getByLabelText('Colaborador')).toHaveFocus()
+  expect(screen.getByLabelText('E-mail de acesso')).toHaveAttribute('aria-invalid', 'true')
   set('Colaborador', eid)
+  expect(screen.getByLabelText('Colaborador')).toHaveAttribute('aria-invalid', 'false')
+  expect(screen.getByLabelText('E-mail de acesso')).toHaveAccessibleDescription(
+    'Informe um e-mail de acesso válido.',
+  )
+  click('Confirmar vínculo')
   await waitFor(() => expect(screen.getByLabelText('Unidade')).toHaveValue('Matriz'))
   set('E-mail de acesso', 'novo@sgi.example')
+  expect(screen.getByLabelText('E-mail de acesso')).toHaveAttribute('aria-invalid', 'false')
+  expect(f.mock.calls.filter(([, req]) => req.method === 'POST')).toHaveLength(0)
   set('Grupo inicial', uid)
   click('Confirmar vínculo')
   await title('Conta vinculada')

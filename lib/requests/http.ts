@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { AccessError } from '@/lib/auth/contracts'
+import { digest } from '@/lib/auth/vault'
 import { db } from '@/lib/auth/database'
 import { readJsonBody } from '@/lib/auth/http'
 import { failure, has, pageCursor, requestAccess } from './boundary'
@@ -11,6 +12,12 @@ import {
   createRequest,
   decideRequest,
   v4RequestDetail,
+  v5CreateRequest,
+  v5ResubmitRequest,
+  v5RequestDetail,
+  v5RequestList,
+  shipmentParty,
+  shipmentPartiesQuery,
   v3RequestDetail,
   v3RequestList,
   legacyRequestDetail,
@@ -32,6 +39,7 @@ const writes = {
 const routes = {
   '': { GET: 'list', POST: 'create' },
   ':id': { GET: 'get' },
+  'shipment-parties': { GET: 'shipmentParties' },
   'transport-options': { GET: 'tripOptions' },
   ':id/resubmissions': { POST: 'resubmit' },
   ':id/decisions': { POST: 'decide' },
@@ -54,6 +62,12 @@ const readers = {
     detail: v3RequestDetail,
     sql: 'select sgi.request_detail_v3($1,$2,$3) as result',
   },
+  '5': {
+    cursor: 'request-list-v5',
+    items: v5RequestList,
+    detail: v5RequestDetail,
+    sql: 'select sgi.request_detail_v5($1,$2,$3) as result',
+  },
   '4': {
     cursor: 'request-list-v4',
     items: requestList,
@@ -64,24 +78,36 @@ const readers = {
 function readList(
   query: Record<string, string>,
   context: string,
-  tripOptions: boolean,
+  selector: 'transport-options' | 'shipment-parties' | null,
   view: keyof typeof readers,
 ) {
-  const { cursor, ...filters } = (tripOptions ? tripOptionsQuery : requestQuery).parse(query)
+  const { cursor, ...filters } = (
+    selector === 'shipment-parties'
+      ? shipmentPartiesQuery
+      : selector
+        ? tripOptionsQuery
+        : requestQuery
+  ).parse(query)
   if (
-    !tripOptions &&
+    !selector &&
     'finance_state' in filters &&
     filters.finance_state === 'recorded_settlement' &&
-    view !== '4'
+    view !== '4' &&
+    view !== '5'
   )
     throw new AccessError('INVALID_INPUT')
   const { after, sign } = pageCursor(
-    tripOptions ? 'trip-options' : readers[view].cursor,
+    selector === 'transport-options' ? 'trip-options' : (selector ?? readers[view].cursor),
     context,
     filters,
     cursor,
   )
-  const items = tripOptions ? z.array(tripOption) : readers[view].items
+  const items =
+    selector === 'shipment-parties'
+      ? z.array(shipmentParty)
+      : selector
+        ? z.array(tripOption)
+        : readers[view].items
   return {
     input: { ...filters, after, limit: filters.limit + 1 },
     read(value: unknown) {
@@ -107,11 +133,14 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
   const requestId = randomUUID()
   try {
     const target = parts.length ? z.uuid().safeParse(parts[0]).data?.toLowerCase() : null
-    const options = parts.length === 1 && parts[0] === 'transport-options'
+    const options =
+      parts.length === 1 && (parts[0] === 'transport-options' || parts[0] === 'shipment-parties')
+        ? parts[0]
+        : null
     if (parts.length && !target && !options) throw new Error('NOT_FOUND')
     const usagePath = parts.length === 4 && parts[1] === 'usage'
     const path = options
-      ? 'transport-options'
+      ? options
       : usagePath
         ? ':id/usage/:day/:vehicle'
         : target
@@ -119,7 +148,10 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
           : ''
     if (!has(routes, path)) throw new Error('NOT_FOUND')
     const methods: Partial<
-      Record<string, 'list' | 'get' | 'transport' | 'tripOptions' | keyof typeof writes>
+      Record<
+        string,
+        'list' | 'get' | 'transport' | 'tripOptions' | 'shipmentParties' | keyof typeof writes
+      >
     > = routes[path]
     const operation = has(methods, req.method) ? methods[req.method] : undefined
     if (!operation)
@@ -130,14 +162,33 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
     const write = has(writes, operation)
     const { session, params } = await requestAccess(req, write, 'request')
     const version = req.headers.get('x-sgi-request-view')
-    const view = version === '3' || version === '4' ? version : 'original'
+    const view = version === '3' || version === '4' || version === '5' ? version : 'original'
     const list =
       operation === 'list' || options
         ? readList(Object.fromEntries(params), session.view.context, options, view)
         : null
     if (!list && params.size) throw new AccessError('INVALID_INPUT')
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
-    const input = write ? writes[operation].parse(await readJsonBody(req)) : (list?.input ?? {})
+    let input: object = list?.input ?? {}
+    if (write) {
+      const body = await readJsonBody(req)
+      if (view === '5' && (operation === 'create' || operation === 'resubmit')) {
+        const data = (operation === 'create' ? v5CreateRequest : v5ResubmitRequest).parse(body)
+        input =
+          data.kind === 'people'
+            ? data
+            : {
+                ...data,
+                shipment: {
+                  ...data.shipment,
+                  attachments: data.shipment.attachments.map(({ file_id, draft_handle }) => ({
+                    file_id,
+                    ...(draft_handle && { draft_handle_digest: digest(draft_handle) }),
+                  })),
+                },
+              }
+      } else input = writes[operation].parse(body)
+    }
     const payload =
       operation === 'usage'
         ? {
@@ -146,7 +197,10 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
             vehicle_id: z.uuid().parse(parts[3]).toLowerCase(),
           }
         : input
-    let sql = 'select sgi.request_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+    let sql =
+      view === '5'
+        ? 'select sgi.request_command_v5($1,$2,$3,$4,$5::text::jsonb,$6) as result'
+        : 'select sgi.request_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
     let operationName = 'requests.' + operation
     if (operation === 'transport' || has(transportWrites, operation)) {
       sql = 'select sgi.trip_command($1,$2,$3,$4,$5::text::jsonb,$6) as result'
@@ -163,14 +217,19 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
     if (operation === 'get') {
       sql = readers[view].sql
       args = [...caller, target ?? null]
-    } else if (operation === 'list' && (view === '3' || view === '4')) {
+    } else if (operation === 'list' && view !== 'original') {
       sql =
-        view === '4'
-          ? 'select sgi.request_list_v4($1,$2,$3::text::jsonb) as result'
-          : 'select sgi.request_list_v3($1,$2,$3::text::jsonb) as result'
+        view === '5'
+          ? 'select sgi.request_list_v5($1,$2,$3::text::jsonb) as result'
+          : view === '4'
+            ? 'select sgi.request_list_v4($1,$2,$3::text::jsonb) as result'
+            : 'select sgi.request_list_v3($1,$2,$3::text::jsonb) as result'
       args = [...caller, JSON.stringify(payload)]
     } else if (options) {
-      sql = 'select sgi.trip_options($1,$2,$3::text::jsonb) as result'
+      sql =
+        options === 'shipment-parties'
+          ? 'select sgi.request_shipment_parties($1,$2,$3::text::jsonb) as result'
+          : 'select sgi.trip_options($1,$2,$3::text::jsonb) as result'
       args = [...caller, JSON.stringify(payload)]
     }
     const [row] = await db.rows<{ result: unknown }>(sql, args)

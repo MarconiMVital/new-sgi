@@ -118,6 +118,11 @@ export function detail(state: RequestSummary['state'] = 'pending', legacy = fals
   }
 }
 export function fixtureData(path: string, returned: boolean = false) {
+  if (path.endsWith('/shipment-parties'))
+    return [
+      { id, name: 'Marina Lima' },
+      { id: second, name: 'Rafael Nunes' },
+    ]
   if (path.endsWith('/employees')) return [person]
   if (path.endsWith('/municipalities')) return cities
   if (path.endsWith('/projects')) return [project]

@@ -135,13 +135,18 @@ export function SetupStatus({
           </div>
         )}
         {available && reserved && (
-          <p>Os dados desta configuração estão reservados e serão reutilizados na retomada.</p>
+          <p>
+            {retry
+              ? 'Reserva recuperável. A retomada usa a matriz e o colaborador já reservados.'
+              : 'A matriz e o colaborador estão reservados para o primeiro acesso.'}
+          </p>
         )}
         {reserved && ['failed', 'cancelled'].includes(item.provision_job_state ?? '') && (
           <p role="status">O provisionamento foi interrompido antes do envio do convite.</p>
         )}
         {item.provisioning_state === 'complete' && (
           <div className="platform-notice" role="status">
+            <p>Conta do primeiro Admin criada.</p>
             <strong>
               {
                 {

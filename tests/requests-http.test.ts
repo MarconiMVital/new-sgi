@@ -517,3 +517,61 @@ test('a versão 4 distingue prestação registrada por beneficiário e mantém a
   expect((await call('/' + id, 'GET', undefined, current)).status).toBe(503)
   expect((await call('/' + id)).status).toBe(200)
 })
+
+test('v5 valida e transmite materiais, preservando o segredo do rascunho no broker', async () => {
+  const v5 = { 'X-SGI-Request-View': '5' }
+  const file_id = randomUUID(),
+    draft_handle = 'a'.repeat(64)
+  const shipment = {
+    transport_need: 'Refrigeração',
+    items: [{ description: 'Amostras', quantity: 2 }],
+    recipient_account_id: emp,
+    attachments: [{ file_id, draft_handle }],
+  }
+  const common = {
+    origin: trip.origin,
+    destination: trip.destination,
+    departure_date: trip.departure_date,
+    departure_time: trip.departure_time,
+    project_ids: [project],
+  }
+  const materials = { ...common, kind: 'materials', shipment }
+  expect((await call('', 'POST', materials, v5)).status).toBe(201)
+  expect(rows.mock.lastCall?.[0]).toContain('request_command_v5')
+  const sqlBody = JSON.parse(rows.mock.lastCall?.[1][4])
+  expect(sqlBody.shipment.attachments[0]).toEqual({
+    file_id,
+    draft_handle_digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
+  expect(sqlBody.shipment.attachments[0].draft_handle_digest).not.toBe(draft_handle)
+  expect((await call('', 'POST', { ...trip, kind: 'mixed', shipment }, v5)).status).toBe(201)
+  for (const invalid of [
+    { ...materials, employee_ids: [emp] },
+    { ...materials, shipment: { ...shipment, items: [] } },
+    { ...materials, shipment: { ...shipment, items: [{ description: 'Item', quantity: 0 }] } },
+    { ...materials, shipment: { ...shipment, attachments: [{ file_id }, { file_id }] } },
+    { ...materials, return_date: '2026-01-01' },
+    { ...materials, kind: 'mixed' },
+  ])
+    expect((await call('', 'POST', invalid, v5)).status).toBeGreaterThanOrEqual(400)
+  expect((await call('', 'POST', materials)).status).toBeGreaterThanOrEqual(400)
+  expect(
+    (
+      await call(
+        '/' + id + '/resubmissions',
+        'POST',
+        { ...materials, revision: 3, shipment: { ...shipment, sender_account_id: project } },
+        v5,
+      )
+    ).status,
+  ).toBe(400)
+  returned = { items: [{ id: emp, name: 'Remetente' }], total: 1 }
+  expect((await call('/shipment-parties?limit=2&q=Rem', 'GET', undefined, v5)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('request_shipment_parties')
+  returned = { items: [{ ...summary, kind: 'mixed' }], total: 1 }
+  expect((await call('', 'GET', undefined, v5)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('request_list_v5')
+  returned = { ...detail, kind: 'people', shipment: null }
+  expect((await call('/' + id, 'GET', undefined, v5)).status).toBe(200)
+  expect(rows.mock.lastCall?.[0]).toContain('request_detail_v5')
+})

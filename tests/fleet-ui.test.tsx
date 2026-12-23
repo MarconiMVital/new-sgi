@@ -376,7 +376,8 @@ test('transferência envia exclusivamente revisão e nova unidade, preservando m
   let edits = 0,
     reads = 0
   const f = api((p, req) => {
-    if (p.endsWith('?view=edit')) return ok({ ...vehicle, revision: ++reads })
+    if (p.endsWith('?view=edit-v2'))
+      return ok({ ...vehicle, document_series: [], revision: ++reads })
     if (req.method === 'PATCH' && !edits++)
       return Response.json({ error: { code: 'STALE_REVISION' } }, { status: 409 })
   })
@@ -497,7 +498,7 @@ test('aviso próprio abre o alvo e marca apenas o item selecionado', async () =>
 test('o solicitante abre a própria correção e perde a ação após o reenvio', async () => {
   let correct = true
   api((p) => {
-    if (p === 'notifications?view=workspace-v2')
+    if (p === 'notifications?view=workspace-v3')
       return ok([
         {
           id,
@@ -526,7 +527,7 @@ test('o solicitante abre a própria correção e perde a ação após o reenvio'
 
 test('a decisão financeira informa o motivo como texto e abre a solicitação própria', async () => {
   api((path) => {
-    if (path === 'notifications?view=workspace-v2')
+    if (path === 'notifications?view=workspace-v3')
       return ok([
         {
           source: 'allowance',
@@ -550,4 +551,77 @@ test('a decisão financeira informa o motivo como texto e abre a solicitação p
     'href',
     '/workspace/requests/' + second,
   )
+})
+
+test('a inbox informa o protocolo e seu autor sem abrir o pedido completo', async () => {
+  api((path) => {
+    if (path === 'notifications?view=workspace-v3')
+      return ok([
+        {
+          id,
+          source: 'material',
+          protocol_id: second,
+          creator_name: 'Rafael Lima',
+          occurred_at: '2026-12-21T10:00:00Z',
+          read_at: null,
+          email_state: 'pending',
+        },
+      ])
+  })
+  const party = rights(['protocol.read'])
+  party.actions[0]!.scope = 'party'
+  show({ mode: 'notifications' }, party)
+  await screen.findByRole('heading', { name: 'Protocolo de materiais' })
+  expect(screen.getByText(second)).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Ver solicitação' })).toBeNull()
+})
+
+test('o escritor escolhe a série CRLV e salva a segunda versão sem abrir conteúdo', async () => {
+  vi.spyOn(files, 'reserveFile').mockResolvedValue({
+    id: second,
+    state: 'reserved',
+    upload_url: 'https://upload.invalid',
+    expires_at: '2030-01-01T00:00:00Z',
+    ticket: 'ticket',
+    draft_handle: 'draft',
+  })
+  vi.spyOn(files, 'transferFile').mockResolvedValue()
+  vi.spyOn(files, 'finishFile').mockResolvedValue(true)
+  const fetcher = api((path) =>
+    path.endsWith('?view=edit-v2')
+      ? ok({
+          ...vehicle,
+          document_series: [
+            {
+              document_id: id,
+              kind: 'crlv',
+              name: 'CRLV da frota',
+              reference_year: 2025,
+              version: 1,
+            },
+          ],
+        })
+      : undefined,
+  )
+  show({ mode: 'edit', id }, rights(['fleet.write']))
+  await screen.findByRole('combobox', { name: 'Série documental' })
+  change('Série documental', id)
+  click('Nova versão')
+  expect(screen.getByLabelText('Nome do documento')).toHaveValue('CRLV da frota')
+  fireEvent.change(screen.getByLabelText('Arquivo', { exact: true }), {
+    target: { files: [new File(['pdf'], 'crlv.pdf', { type: 'application/pdf' })] },
+  })
+  click('Salvar documento')
+  await screen.findByRole('button', { name: 'Remover anexo do rascunho' })
+  click('Salvar alterações')
+  await waitFor(() =>
+    expect(fetcher.mock.calls.filter(([, r]) => r.method === 'PATCH')).toHaveLength(1),
+  )
+  const payload = fetcher.mock.calls.find(([, r]) => r.method === 'PATCH')![1]
+  expect(JSON.parse(String(payload.body)).document).toMatchObject({
+    document_id: id,
+    file_id: second,
+    kind: 'crlv',
+  })
+  expect(fetcher.mock.calls.some(([path]) => path.includes('/content'))).toBe(false)
 })

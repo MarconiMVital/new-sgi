@@ -40,7 +40,7 @@ export function FleetNotifications({
 }) {
   const [cursor, setCursor] = useState('')
   const params = new URLSearchParams()
-  if (combined) params.set('view', 'workspace-v2')
+  if (combined) params.set('view', 'workspace-v3')
   if (cursor) params.set('cursor', cursor)
   const feed = useRead<z.infer<typeof workspaceNotification>[]>(
     context,
@@ -77,15 +77,29 @@ export function FleetNotifications({
         <section key={n.id} className="fleet-notice">
           <div className="platform-card">
             <h2>
-              {n.source === 'allowance'
-                ? decisionTitles[n.decision]
-                : n.source === 'fleet'
-                  ? 'Alteração na filial'
-                  : 'Solicitação devolvida'}
+              {n.source === 'material'
+                ? 'Protocolo de materiais'
+                : n.source === 'allowance'
+                  ? decisionTitles[n.decision]
+                  : n.source === 'fleet'
+                    ? 'Alteração na filial'
+                    : 'Solicitação devolvida'}
             </h2>
             <p>
               {formatInstant(n.occurred_at)} · {n.read_at ? 'Lida' : 'Não lida'}
             </p>
+            {n.source === 'material' && (
+              <dl className="platform-fields">
+                <div>
+                  <dt>Protocolo</dt>
+                  <dd>{n.protocol_id}</dd>
+                </div>
+                <div>
+                  <dt>Autor</dt>
+                  <dd>{n.creator_name}</dd>
+                </div>
+              </dl>
+            )}
             {n.source === 'allowance' && (
               <dl className="platform-fields">
                 <div>
@@ -129,7 +143,7 @@ export function FleetNotifications({
                   onClick={async () => {
                     if (
                       await command.send(
-                        'notifications/' + n.id + '/read' + (combined ? '?view=workspace-v2' : ''),
+                        'notifications/' + n.id + '/read' + (combined ? '?view=workspace-v3' : ''),
                         {},
                         'PUT',
                       )

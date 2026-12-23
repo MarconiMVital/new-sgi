@@ -18,11 +18,12 @@ import {
   transportOption,
   vehicle,
   vehicleDetail,
+  vehicleEdit,
   vehicleDocument,
   vehicleHistory,
   vehicleQuery,
 } from './contracts'
-import { fleetNotification, workspaceNotification } from './notifications'
+import { fleetNotification, workspaceNotification, workspaceNotificationV2 } from './notifications'
 
 type Area = 'vehicles' | 'selectors' | 'notifications'
 const empty = z.strictObject({})
@@ -55,13 +56,14 @@ const paged = {
   },
   'notifications.list': { query: listParams, item: fleetNotification },
   'workspace.list': {
-    query: listParams.extend({ view: z.enum(['workspace', 'workspace-v2']) }),
+    query: listParams.extend({ view: z.enum(['workspace', 'workspace-v2', 'workspace-v3']) }),
     item: workspaceNotification,
   },
 }
 const responses = {
   'vehicles.get': vehicleDetail,
   'vehicles.edit': vehicleDetail,
+  'vehicles.edit-v2': vehicleEdit,
   'vehicles.history': z.array(vehicleHistory),
   'vehicles.facets': fleetFacets,
   'vehicles.create': mutationResult,
@@ -138,8 +140,12 @@ function readPage(op: keyof typeof paged, raw: Record<string, string>, context: 
         items = row.data.items
         total = row.data.total
       }
+      const schema =
+        op === 'workspace.list' && raw.view !== 'workspace-v3'
+          ? workspaceNotificationV2
+          : paged[op].item
       const list = z
-        .array(paged[op].item)
+        .array(schema)
         .max(filters.limit + 1)
         .safeParse(items)
       if (!list.success || (total !== undefined && total < list.data.length))
@@ -252,15 +258,16 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     if (new Set(params.keys()).size !== params.size) throw new AccessError('INVALID_INPUT')
     const query = Object.fromEntries(params)
     const combinedInbox =
-      area === 'notifications' && (query.view === 'workspace' || query.view === 'workspace-v2')
+      area === 'notifications' &&
+      (query.view === 'workspace' || query.view === 'workspace-v2' || query.view === 'workspace-v3')
     if (combinedInbox) operation = write ? 'workspace.read' : 'workspace.list'
     const page = has(paged, operation) ? readPage(operation, query, session.view.context) : null
     if (!page) {
-      if (operation === 'vehicles.get' && query.view === 'edit') {
-        z.strictObject({ view: z.literal('edit') }).parse(query)
-        operation = 'vehicles.edit'
+      if (operation === 'vehicles.get' && (query.view === 'edit' || query.view === 'edit-v2')) {
+        z.strictObject({ view: z.enum(['edit', 'edit-v2']) }).parse(query)
+        operation = query.view === 'edit' ? 'vehicles.edit' : 'vehicles.edit-v2'
       } else if (operation === 'workspace.read')
-        z.strictObject({ view: z.enum(['workspace', 'workspace-v2']) }).parse(query)
+        z.strictObject({ view: z.enum(['workspace', 'workspace-v2', 'workspace-v3']) }).parse(query)
       else empty.parse(query)
     }
     const key = write ? z.uuid().parse(req.headers.get('idempotency-key')) : null
@@ -269,11 +276,13 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
     const [row] =
       area === 'notifications'
         ? await db.rows<{ result: unknown }>(
-            query.view === 'workspace-v2'
-              ? 'select sgi.workspace_notifications_v2($1,$2,$3,$4,$5) as result'
-              : combinedInbox
-                ? 'select sgi.workspace_notifications($1,$2,$3,$4,$5) as result'
-                : 'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
+            query.view === 'workspace-v3'
+              ? 'select sgi.workspace_notifications_v3($1,$2,$3,$4,$5) as result'
+              : query.view === 'workspace-v2'
+                ? 'select sgi.workspace_notifications_v2($1,$2,$3,$4,$5) as result'
+                : combinedInbox
+                  ? 'select sgi.workspace_notifications($1,$2,$3,$4,$5) as result'
+                  : 'select sgi.fleet_notifications($1,$2,$3,$4,$5) as result',
             [
               ...actor,
               write ? 'read' : 'list',
@@ -281,15 +290,24 @@ export async function fleetRoute(req: NextRequest, area: Area, parts: string[]) 
               page?.input.limit ?? 1,
             ],
           )
-        : await db.rows<{ result: unknown }>(
-            'select sgi.fleet_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
-            [...actor, operation, target, JSON.stringify(input), key],
-          )
+        : operation === 'vehicles.edit-v2'
+          ? await db.rows<{ result: unknown }>('select sgi.fleet_edit_v2($1,$2,$3) as result', [
+              ...actor,
+              target,
+            ])
+          : await db.rows<{ result: unknown }>(
+              'select sgi.fleet_command($1,$2,$3,$4,$5::text::jsonb,$6) as result',
+              [...actor, operation, target, JSON.stringify(input), key],
+            )
     let data: unknown
     let meta: { next_cursor?: string | null; total?: number } = {}
     if (page) ({ data, meta } = page.envelope(row?.result))
     else if (has(responses, operation)) {
-      const checked = responses[operation].safeParse(row?.result)
+      const schema =
+        operation === 'workspace.read' && query.view !== 'workspace-v3'
+          ? workspaceNotificationV2
+          : responses[operation]
+      const checked = schema.safeParse(row?.result)
       if (!checked.success || (target && 'id' in checked.data && checked.data.id !== target))
         throw new Error('DEPENDENCY_UNAVAILABLE')
       data = checked.data

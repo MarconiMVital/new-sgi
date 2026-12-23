@@ -69,6 +69,7 @@ export function ReferenceField<T extends UnitOption>({
   purpose,
   kind,
   optionsVersion,
+  collection = 'selectors',
   withRevision,
   required = true,
   error,
@@ -83,6 +84,7 @@ export function ReferenceField<T extends UnitOption>({
   description?: string
   purpose?: string
   kind?: string
+  collection?: 'selectors' | 'requests'
   optionsVersion?: number
   withRevision?: boolean
   required?: boolean
@@ -110,7 +112,13 @@ export function ReferenceField<T extends UnitOption>({
   if (purpose) params.set('purpose', purpose)
   if (query) params.set('q', query)
   if (cursor) params.set('cursor', cursor)
-  const rows = useRead(context, 'selectors/' + path + '?' + params, schema, true, optionsVersion)
+  const rows = useRead(
+    context,
+    collection + '/' + path + '?' + params,
+    schema,
+    true,
+    optionsVersion,
+  )
   const pending = text.trim() !== query
   const options = pending ? [] : (rows.data ?? [])
   const selectedListed = options.some((row) => row.id === selected?.id)

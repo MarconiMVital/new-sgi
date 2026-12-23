@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { requestNotifications } from '../request-notifications/handler.ts'
 
 const events = {
+  direct_created: ['aviso.material.v1', 'Envio de materiais'],
   approved: ['aviso.aprovar.v1', 'Logística aprovada'],
   returned: ['aviso.corrigir.v1', 'Solicitação devolvida'],
   rejected: ['aviso.reprovar.v1', 'Solicitação reprovada'],
@@ -39,18 +40,19 @@ async function run(
     attempt_id: crypto.randomUUID(),
     delivery_id: crypto.randomUUID(),
     event_kind: kind,
+    creator_name: kind === 'direct_created' ? 'Pessoa Gestora' : null,
     email: 'solicitante@sgi.example',
   }
   const handler = requestNotifications(env, async (url, options) => {
     const req = new Request(url, options)
     const args = await req.json()
-    if (req.url.endsWith('sgi_request_notice_templates')) {
+    if (req.url.endsWith('sgi_request_notice_templates_v2')) {
       templateQueries++
       assert.deepEqual(args, {})
       return Response.json(templates)
     }
     calls.push(args)
-    if (req.url.endsWith('sgi_claim_request_notice')) {
+    if (req.url.endsWith('sgi_claim_request_notice_v2')) {
       return Response.json(args.mail_versions[kind] ? [claimed] : [])
     }
     if (req.url.endsWith('sgi_finish_request_notice')) return new Response(null, { status: 204 })
@@ -67,14 +69,18 @@ async function run(
 }
 
 Deno.test('cada decisão reserva sua versão e envia o modelo do evento ao destino controlado', async () => {
-  for (const kind of ['approved', 'returned', 'rejected'] as const) {
+  for (const kind of ['approved', 'returned', 'rejected', 'direct_created'] as const) {
     const { calls, claimed } = await run(kind)
     assert.deepEqual(calls[0]?.mail_versions, {
+      direct_created: null,
       approved: null,
       returned: null,
       rejected: null,
       [kind]: events[kind][0],
     })
+    if (kind === 'direct_created') {
+      assert.match((calls[1]?.params as { message: string }).message, /Gestor Geral Pessoa Gestora/)
+    }
     assert.equal(calls[1]?.templateId, 32)
     assert.equal((calls[1]?.params as { title: string }).title, events[kind][1])
     assert.deepEqual(calls[1]?.tags, [
@@ -139,6 +145,8 @@ Deno.test('pares existentes na Edge prevalecem e configuração parcial não mis
     {
       SGI_REQUEST_APPROVED_TEMPLATE_ID: '35',
       SGI_REQUEST_APPROVED_TEMPLATE_VERSION: 'aviso.aprovar.v1',
+      SGI_REQUEST_DIRECT_CREATED_TEMPLATE_ID: '37',
+      SGI_REQUEST_DIRECT_CREATED_TEMPLATE_VERSION: 'aviso.material.v1',
       SGI_REQUEST_REJECTED_TEMPLATE_ID: '36',
       SGI_REQUEST_REJECTED_TEMPLATE_VERSION: 'aviso.reprovar.v1',
     },

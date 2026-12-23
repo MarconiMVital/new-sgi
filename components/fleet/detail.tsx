@@ -1,8 +1,7 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
-import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { useRead, Loading, usePlatformCommand } from '@/components/platform/data'
 import { CommandFeedback } from '@/components/directory/fields'
@@ -10,9 +9,8 @@ import { vehicleHistory, type VehicleDetail, type DocumentVersion } from '@/lib/
 import { mutationResult } from '@/lib/directory/contracts'
 import { formatBusinessDate, formatInstant } from '@/lib/format'
 import { AttachmentPicker, type DraftDocument } from '@/components/files/dialog'
-import { openPrivateFile } from '@/components/files/content'
+import { DocumentViewer } from '@/components/files/viewer'
 import { cancelFile } from '@/components/files/upload'
-import { keepDialogFocus } from '@/components/ui/dialog-focus'
 import { listReturnHref } from '@/components/ui/list-navigation'
 import { SuccessNotice } from '@/components/ui/feedback'
 import { fleetRoot } from './routes'
@@ -20,98 +18,6 @@ import { projectLabel } from './list'
 import { documentInput } from './form'
 
 const historyRows = vehicleHistory.array()
-
-function DocumentViewer({
-  context,
-  doc,
-  close,
-}: {
-  context: string
-  doc: DocumentVersion
-  close: () => void
-}) {
-  const element = useRef<HTMLDialogElement>(null)
-  const [opened, setOpened] = useState<{ url: string; mediaType: string }>()
-  const [issue, setIssue] = useState('')
-  useEffect(() => {
-    const lifetime = new AbortController()
-    const dialog = element.current!
-    const focused = document.activeElement
-    dialog.showModal()
-    function invalidate() {
-      if (!lifetime.signal.aborted) {
-        setOpened(undefined)
-        setIssue('A visualização foi encerrada. Reabra o documento para verificar seu acesso.')
-      }
-    }
-    void openPrivateFile(context, doc.file_id, 'original', lifetime.signal, invalidate)
-      .then((result) => {
-        if (lifetime.signal.aborted) result.release()
-        else setOpened(result)
-      })
-      .catch(() => {
-        if (!lifetime.signal.aborted) setIssue('Não foi possível abrir o documento.')
-      })
-    return () => {
-      lifetime.abort()
-      dialog.close()
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
-    }
-  }, [context, doc.file_id])
-  return (
-    <dialog
-      ref={element}
-      className="directory-dialog fleet-viewer"
-      aria-labelledby="view-title"
-      onKeyDown={keepDialogFocus}
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-    >
-      <h2 id="view-title">{doc.name}</h2>
-      <p>
-        Versão {doc.version} · {doc.reference_year ?? 'Sem ano de referência'}
-      </p>
-      {opened ? (
-        <>
-          {opened.mediaType.startsWith('image/') && (
-            <Image
-              className="fleet-document-image"
-              src={opened.url}
-              alt={doc.name}
-              width={800}
-              height={600}
-              unoptimized
-            />
-          )}
-          <Button asChild>
-            <a
-              href={opened.url}
-              download={
-                doc.name +
-                (opened.mediaType === 'application/pdf'
-                  ? '.pdf'
-                  : opened.mediaType === 'image/jpeg'
-                    ? '.jpg'
-                    : opened.mediaType === 'image/png'
-                      ? '.png'
-                      : '')
-              }
-            >
-              Baixar original
-            </a>
-          </Button>
-        </>
-      ) : (
-        <p role="status">{issue || 'Abrindo documento…'}</p>
-      )}
-      <Button variant="outline" onClick={close}>
-        Fechar documento
-      </Button>
-    </dialog>
-  )
-}
 
 function Documents({
   context,

@@ -42,8 +42,7 @@ export async function request<T>(
   },
 ) {
   const headers = new Headers({ 'x-sgi-context': context })
-  if (options?.directory && !options.method && /^requests(?:[/?]|$)/.test(path))
-    headers.set('X-SGI-Request-View', '4')
+  if (options?.directory && /^requests(?:[/?]|$)/.test(path)) headers.set('X-SGI-Request-View', '5')
   if (options?.directory && /^allowances(?:[/?]|$)/.test(path))
     headers.set('X-SGI-Allowance-View', '2')
   if (options?.body) headers.set('Content-Type', 'application/json')

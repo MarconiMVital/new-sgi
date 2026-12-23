@@ -341,9 +341,24 @@ try {
     stage = 'documentos'
     if (documents && canRead) {
       const first = await grantDocument(writer.ctx, record.id, record.revision, 1)
-      const versions = detail.parse((await api(reader, vehiclePath, 200)).data).data.documents
-      const earlier = versions.find((v) => v.file_id === first.file_id)
-      assert.ok(earlier)
+      // O operador de escrita descobre a série pela própria ficha, sem consultar o leitor.
+      const series = z.strictObject({
+        document_id: z.uuid(),
+        kind: z.literal('crlv'),
+        name: z.string(),
+        reference_year: z.int(),
+        version: z.int(),
+      })
+      const editing = z
+        .object({
+          data: z.object({ documents: z.array(z.unknown()), document_series: z.array(series) }),
+        })
+        .parse((await api(writer.ctx, vehiclePath + '?view=edit-v2', 200)).data).data
+      assert.deepEqual(editing.documents, [])
+      assert.equal(editing.document_series.length, 1)
+      const earlier = editing.document_series[0]!
+      assert.equal(earlier.version, 1)
+      await api(writer.ctx, 'files/' + first.file_id + '/content', [403, 404])
       const second = await grantDocument(
         writer.ctx,
         record.id,
@@ -376,6 +391,45 @@ try {
         }
       }
       for (const ctx of readers) await checkVersions(ctx)
+      if (process.argv.includes('--preview-proof')) {
+        const access = scopes.get(reader)
+        assert.ok(access && pin)
+        const folder = 'artifacts/preview/spec11-' + pin.receipt.sha.slice(0, 12)
+        mkdirSync(folder, { recursive: true })
+        writeFileSync(
+          folder + '/derivacao.json',
+          JSON.stringify({ context: access.context, file: first.file_id, vehicle: record.id }),
+          { mode: 0o600 },
+        )
+        console.log(
+          'Aguardando a derivação privada solicitada pelo operador para a fixture deste ensaio.',
+        )
+        const end = Date.now() + 240_000
+        while (true) {
+          const previewFile = await api(
+            reader,
+            'files/' + first.file_id + '/content?variant=preview',
+            [200, 404],
+            'GET',
+            undefined,
+            undefined,
+            true,
+          )
+          if (previewFile.status === 200) {
+            const bytes = z.instanceof(Buffer).parse(previewFile.data)
+            assert.ok(bytes.subarray(0, 8).equals(first.bytes.subarray(0, 8)))
+            assert.ok(!bytes.equals(first.bytes))
+            break
+          }
+          if (Date.now() > end)
+            throw new Error('A derivação controlada não ficou disponível a tempo.')
+          await wait(5000)
+        }
+        await checkVersions(reader)
+        stageResults.push(
+          'Prévia PNG lida após derivação, conteúdo diferente e original integral conferido novamente.',
+        )
+      }
       verifyVersions = checkVersions
       revision = second.revision
       stageResults.push(
