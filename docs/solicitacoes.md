@@ -1,6 +1,6 @@
-# Solicitações de viagens de Pessoas
+# Solicitações de logística
 
-O solicitante abre **Minhas solicitações** para acompanhar suas viagens e criar um pedido. Informa os municípios IBGE, a data e o horário de saída, os projetos, a equipe e suas necessidades de transporte, hospedagem e verba. Um participante pode ser colaborador sem conta. A verba é individual e usa centavos inteiros. O pedido pode ter um tipo de veículo comum ou tipos distintos para deslocamento e execução. A solicitação de tipo usa o catálogo ativo da empresa. A escolha do veículo concreto cabe à matriz.
+O solicitante abre **Minhas solicitações** para acompanhar as solicitações e criar um pedido de Pessoas, Materiais ou Pessoas e materiais. No transporte de pessoas, percorre o trajeto, a equipe e as necessidades da viagem. Informa os municípios do IBGE, a data e o horário de saída, os projetos, a equipe e suas necessidades de transporte, hospedagem e verba. Um participante pode ser colaborador sem conta. A verba é individual e usa centavos inteiros. O pedido pode ter um tipo de veículo comum ou tipos distintos para deslocamento e execução. A solicitação de tipo usa o catálogo ativo da empresa. A escolha do veículo concreto cabe à matriz.
 
 | Quem atua | Direito e resultado |
 | --- | --- |
@@ -17,6 +17,7 @@ A entrada é `/workspace/requests`. O formulário em `/new`, a fila em `/queue` 
 | Método e caminho em `/api/v1` | Contrato |
 | --- | --- |
 | `GET /requests` e `GET /requests/{id}` | Lista paginada e detalhe com autoria, eventos e revisões. O cursor assinado está vinculado à sessão e aos filtros. |
+| `GET /requests/shipment-parties` | Pesquisa paginada das contas elegíveis da empresa para o envio. Cada opção contém o identificador da conta e o nome do colaborador. |
 | `POST /requests` | Criação comum pendente. A criação direta do titular registra uma única revisão aprovada, com suas atribuições e verbas. |
 | `POST /requests/{id}/resubmissions` | Recebe a revisão devolvida e o formulário corrigido. Preserva o ID e as fotografias anteriores. Um pedido legado sem projeto exige seleção antes do reenvio. |
 | `POST /requests/{id}/decisions` | Aceita uma decisão por revisão pendente. Aprovação confirma veículo ativo da empresa e valor positivo de cada beneficiário. |
@@ -24,8 +25,18 @@ A entrada é `/workspace/requests`. O formulário em `/new`, a fila em `/queue` 
 
 Os comandos usam a origem, o contexto de sessão e uma chave de idempotência. O recibo vincula intenção, autor e conteúdo. A gravação reúne revisão, fotografia, auditoria e obrigações de aviso em uma transação. Decisões concorrentes sobre a mesma revisão têm um único resultado de negócio. Devolução e reprovação conservam o motivo no histórico. A reprovação encerra a viagem sem criar atribuição, custo ou avaliação financeira. [Avisos, entrega e conciliação](solicitacoes-avisos.md)
 
-## Contratos das próximas etapas
+## Envio de materiais
+
+A aplicação usa `X-SGI-Request-View: 5` nas leituras e mutações de solicitações. Clientes das versões anteriores continuam com a representação de Pessoas. O seletor de modalidade determina a sequência do formulário. Materiais tem três etapas, Pessoas quatro e a modalidade mista cinco. Ao mudar de modalidade, o formulário descarta os dados das etapas removidas.
+
+O pedido de Materiais exige necessidade de transporte, ao menos um item com descrição e quantidade inteira positiva e destinatário ativo. O remetente vem da sessão. Na criação direta, o Gestor Geral pode indicar outro remetente elegível. A modalidade mista valida a equipe e o envio na mesma solicitação. Cada anexo novo passa pela reserva e inspeção de arquivos. O comando de gravação recebe a referência do rascunho, encaminha seu digest ao banco e mantém o vínculo com o envio. A correção preserva a fotografia das revisões anteriores.
+
+A aprovação comum e a criação direta de materiais geram um protocolo com conteúdo congelado. A entrega do arquivo e do aviso ocorre após a confirmação da transação. Na criação direta, a comunicação às partes identifica a autoria. O feed de avisos `workspace-v3` apresenta o número do protocolo e a pessoa que criou a solicitação.
+
+O roteiro de aceitação usa `node scripts/requests-dev-check.ts --dev --materials` em loopback com a aplicação ligada a `sgi-dev`, ou `--preview --materials` com o SHA e deployment da branch. O cenário solicita material, devolve e corrige a quantidade, confere o histórico, aprova, repete o comando e cria uma solicitação mista direta com verba. [Matriz dos critérios](evidencias/auditoria-specs-01-16.md)
+
+## Integrações com as demais especificações
 
 - **SPEC 13.** A aprovação grava `transport_assignments` com veículo, etapa, autor e início de vigência calculado pela partida em `America/Sao_Paulo`. A SPEC 13 usa essa atribuição para substituição, quilometragem e término.
 - **SPECs 15 e 16.** `allowances` conserva o valor solicitado e o revisto pela matriz. A aprovação inicia `awaiting_finance` por beneficiário. O valor final, a decisão financeira individual, os complementos e a prestação pelo uso real têm seus próprios comandos posteriores.
-- **SPEC 14.** Materiais, Pessoas e Materiais, arquivos do envio, protocolo, recebimento e seus avisos aguardam essa integração. O formulário da SPEC 12 oferece somente Pessoas. A SPEC 09 e os documentos da frota conservam seus caminhos próprios.
+- **SPEC 14.** A consulta própria das partes e a confirmação de recebimento constituem o fluxo posterior do protocolo. O pedido de materiais, seus anexos, a emissão e a autoria pertencem à solicitação.
