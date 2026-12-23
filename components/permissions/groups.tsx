@@ -253,7 +253,7 @@ export function GroupEditor({
     )
   }
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [confirm, setConfirm] = useState<number>()
+  const [confirm, setConfirm] = useState<{ revision: number; trigger: HTMLButtonElement }>()
   const formRef = useRef<HTMLFormElement>(null)
   const command = usePlatformCommand(context, mutationResult, true)
   const needsBranches = [
@@ -585,7 +585,9 @@ export function GroupEditor({
           <Button
             variant="outline"
             className="permission-destructive"
-            onClick={() => setConfirm(item?.revision)}
+            onClick={(event) =>
+              setConfirm({ revision: item.revision, trigger: event.currentTarget })
+            }
           >
             Desativar grupo
           </Button>
@@ -594,14 +596,15 @@ export function GroupEditor({
       {confirm !== undefined && item && (
         <ConfirmDialog
           title="Desativar este grupo?"
+          returnFocus={confirm.trigger}
           busy={command.busy}
-          blocked={confirm !== item.revision || command.issue?.code === 'STALE_REVISION'}
+          blocked={confirm.revision !== item.revision || command.issue?.code === 'STALE_REVISION'}
           label="Desativar"
           issue={
             <CommandFeedback
               issue={
                 command.issue ??
-                (confirm !== item.revision
+                (confirm.revision !== item.revision
                   ? {
                       code: 'STALE_REVISION',
                       message: 'A revisão mudou. Confira o grupo novamente.',
@@ -617,7 +620,7 @@ export function GroupEditor({
           }
           onCancel={() => setConfirm(undefined)}
           onConfirm={async () => {
-            if (await command.send(existingPath + '/deactivations', { revision: confirm }))
+            if (await command.send(existingPath + '/deactivations', { revision: confirm.revision }))
               done(
                 'Grupo desativado',
                 'Os demais grupos e o histórico foram preservados.',

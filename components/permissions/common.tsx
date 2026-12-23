@@ -238,6 +238,7 @@ export function ConfirmDialog({
   onConfirm,
   label,
   issue,
+  returnFocus,
   blocked = false,
 }: {
   title: string
@@ -246,6 +247,7 @@ export function ConfirmDialog({
   onCancel: () => void
   onConfirm: () => void
   label: string
+  returnFocus?: HTMLElement
   blocked?: boolean
   issue?: ReactNode
 }) {
@@ -254,14 +256,14 @@ export function ConfirmDialog({
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const el = ref.current
-    const previous = document.activeElement
+    const previous = returnFocus ?? document.activeElement
     el?.showModal()
     cancel.current?.focus()
     return () => {
       el?.close()
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
     }
-  }, [])
+  }, [returnFocus])
   return (
     <dialog
       className="directory-dialog"
