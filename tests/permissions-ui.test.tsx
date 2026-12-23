@@ -655,14 +655,17 @@ test.each([false, true])(
     click('Salvar grupo')
     await screen.findByRole('alert')
     expect(button('Salvar grupo')).toBeDisabled()
+    expect(button('Reabrir cadastro')).toHaveFocus()
     click('Reabrir cadastro')
     await screen.findByText(/Revisão 2/)
     if (overlap) {
       expect(button('Salvar grupo')).toBeDisabled()
       expect(screen.getByText('Original · Aurora')).toBeVisible()
       expect(button('Usar versão consultada · Campinas')).toBeVisible()
+      expect(button('Usar minha edição · Bauru')).toHaveFocus()
       click('Usar minha edição · Bauru')
     }
+    expect(button('Salvar grupo')).toHaveFocus()
     expect(screen.getByRole('checkbox', { name: /Avaliar verba individual/ })).toBeChecked()
     click('Salvar grupo')
     await screen.findByRole('heading', { name: 'Grupo salvo' })
