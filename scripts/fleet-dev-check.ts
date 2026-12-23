@@ -8,7 +8,7 @@ import { chromium, expect, type BrowserContext } from '@playwright/test'
 import { z } from 'zod'
 import { accountPreviewHeaders, pinAccountPreview } from './account-preview.ts'
 import { catalogSmokeOrigin } from './catalogs-dev-check.ts'
-import { samplePng } from './files-sample.ts'
+import { samplePng, uploadDevFixture } from './files-sample.ts'
 import { authorizePreviewPage } from '../tests/e2e/preview-access.ts'
 
 const mode = process.argv[2] ?? ''
@@ -147,43 +147,7 @@ async function grantDocument(
     ).data
   let committed = false
   try {
-    const url = new URL(reserved.upload_url)
-    assert.equal(
-      url.href,
-      'https://' + personalRef + '.supabase.co/functions/v1/file-transfer/' + reserved.id,
-    )
-    const tus = async (
-      method: string,
-      status: number,
-      headers: Record<string, string>,
-      bytes?: Buffer<ArrayBuffer>,
-    ) => {
-      const res = await fetch(url, {
-        method,
-        redirect: 'error',
-        signal: AbortSignal.timeout(30000),
-        headers: {
-          Origin: origin,
-          Authorization: 'Bearer ' + reserved.ticket,
-          'Tus-Resumable': '1.0.0',
-          ...headers,
-        },
-        body: bytes,
-      })
-      await res.body?.cancel()
-      assert.equal(res.status, status)
-      return res.headers
-    }
-    assert.equal(
-      (await tus('POST', 201, { 'Upload-Length': String(original.length) })).get('location'),
-      url.pathname,
-    )
-    await tus(
-      'PATCH',
-      204,
-      { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0' },
-      original,
-    )
+    await uploadDevFixture(reserved, origin, original)
     const key = randomUUID(),
       end = Date.now() + 240_000
     while (true) {

@@ -10,6 +10,7 @@ import { z } from 'zod'
 import type { verifyAllowances } from './allowances-dev-check.ts'
 import type { verifySettlements } from './settlements-dev-check.ts'
 import { accountPreviewHeaders, pinAccountPreview } from './account-preview.ts'
+import { samplePng, uploadDevFixture } from './files-sample.ts'
 import { catalogSmokeOrigin } from './catalogs-dev-check.ts'
 import { authorizePreviewPage } from '../tests/e2e/preview-access.ts'
 
@@ -285,6 +286,7 @@ export async function runRequestSmoke(
     )
     return list.filter((n) => n.source === 'request').filter((n) => n.request_id === id)
   }
+  let unbound: { ctx: BrowserContext; id: string } | undefined
   let stage = 'origem e preflight'
   let failed = false
   try {
@@ -419,12 +421,54 @@ export async function runRequestSmoke(
       }
       const recipient = await findAccount(manager),
         sender = await findAccount(requester)
+      const attachments: { file_id: string; draft_handle?: string }[] = []
+      if (preview) {
+        stage = 'anexo privado do rascunho de materiais'
+        const bytes = samplePng(803)
+        const reserved = envelope(
+          await protectedApi(
+            requester.ctx,
+            'files',
+            201,
+            'POST',
+            {
+              name: 'material-sintetico.png',
+              media_type: 'image/png',
+              size_bytes: bytes.length,
+              purpose: 'material_attachment',
+            },
+            randomUUID(),
+          ),
+          z.object({ id: uid, ticket: z.string(), draft_handle: z.string(), upload_url: z.url() }),
+        )
+        unbound = { ctx: requester.ctx, id: reserved.id }
+        await uploadDevFixture(reserved, origin, bytes)
+        const sameKey = randomUUID(),
+          end = Date.now() + 240_000
+        while (true) {
+          const inspected = envelope(
+            await protectedApi(
+              requester.ctx,
+              'files/' + reserved.id + '/completion',
+              [200, 202],
+              'POST',
+              {},
+              sameKey,
+            ),
+            z.object({ state: z.enum(['pending', 'approved']) }),
+          )
+          if (inspected.state === 'approved') break
+          if (Date.now() > end) throw Error('Inspeção de anexo em espera.')
+          await wait(5000)
+        }
+        attachments.push({ file_id: reserved.id, draft_handle: reserved.draft_handle })
+      }
       const shipment = {
         transport_need: 'Transporte em caixa',
         items: [{ description: 'Material de ensaio', quantity: 2 }],
         recipient_account_id: recipient,
         shipment_notes: run,
-        attachments: [],
+        attachments,
       }
       const materialForm = {
         kind: 'materials',
@@ -447,6 +491,7 @@ export async function runRequestSmoke(
         finance_state: z.string(),
         shipment: z.object({
           protocol_id: uid.nullable(),
+          attachments: z.array(z.object({ id: uid })),
           sender: z.object({ id: uid }),
           recipient: z.object({ id: uid }),
           items: z.array(z.object({ quantity: z.int() })),
@@ -463,6 +508,7 @@ export async function runRequestSmoke(
         envelope(await protectedApi(a.ctx, 'requests/' + id, 200), materialState)
       stage = 'envio, devolução e correção dos materiais'
       const created = await command(requester, 'requests', materialForm)
+      unbound = undefined
       const path = 'requests/' + created.id
       let data = await materialDetail(requester, created.id)
       assert.deepEqual(
@@ -481,7 +527,11 @@ export async function runRequestSmoke(
       const corrected = await command(requester, path + '/resubmissions', {
         ...materialForm,
         revision: returned.revision,
-        shipment: { ...shipment, items: [{ description: 'Material de ensaio', quantity: 3 }] },
+        shipment: {
+          ...shipment,
+          attachments: attachments.map((a) => ({ file_id: a.file_id })),
+          items: [{ description: 'Material de ensaio', quantity: 3 }],
+        },
       })
       data = await materialDetail(requester, created.id)
       assert.deepEqual(
@@ -500,6 +550,10 @@ export async function runRequestSmoke(
       data = await materialDetail(requester, created.id)
       assert.ok(data.shipment.protocol_id)
       assert.equal(data.shipment.items[0]?.quantity, 3)
+      assert.deepEqual(
+        data.shipment.attachments.map((a) => a.id),
+        attachments.map((a) => a.file_id),
+      )
       await screen(requester, '/workspace/' + path, 'materials-approved', (p) =>
         p.getByText(data.shipment.protocol_id!, { exact: true }).first(),
       )
@@ -508,7 +562,7 @@ export async function runRequestSmoke(
       const mixed = {
         ...form,
         kind: 'mixed',
-        shipment: { ...shipment, sender_account_id: sender },
+        shipment: { ...shipment, attachments: [], sender_account_id: sender },
         assignments: [{ stage: 'common', transport: 'rental' }],
         reviewed_allowances: [{ employee_id: passengerId, reviewed_cents: '10000' }],
       }
@@ -929,6 +983,18 @@ export async function runRequestSmoke(
       process.exitCode = 1
       stage = 'conferência final do deployment'
     }
+    if (unbound)
+      await protectedApi(
+        unbound.ctx,
+        'files/' + unbound.id + '/cancellation',
+        [200, 409],
+        'POST',
+        {},
+        randomUUID(),
+      ).catch(() => {
+        failed = true
+        process.exitCode = 1
+      })
     for (const ctx of sessions.keys()) {
       try {
         await protectedApi(ctx, 'auth/logout', 200, 'POST', {})
