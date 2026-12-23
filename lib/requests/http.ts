@@ -181,7 +181,9 @@ export async function requestRoute(req: NextRequest, parts: string[]) {
                 ...data,
                 shipment: {
                   ...data.shipment,
-                  attachments: data.shipment.attachments.map(({ file_id, draft_handle }) => ({
+                  attachments: (
+                    data.shipment.attachments ?? (operation === 'create' ? [] : undefined)
+                  )?.map(({ file_id, draft_handle }) => ({
                     file_id,
                     ...(draft_handle && { draft_handle_digest: digest(draft_handle) }),
                   })),

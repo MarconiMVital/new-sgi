@@ -19,5 +19,10 @@ begin
   perform sgi.settlement_command(writer.sid,writer.subject,'settlements.record',line,'{"revision":2,"used_cents":"8500"}',gen_random_uuid());
   perform sgi.settlement_command(writer.sid,writer.subject,'settlements.record',line,
     '{"revision":3,"used_cents":"8500","returned_cents":"1000"}',gen_random_uuid());
+  -- Duas linhas antigas por categoria. Uma ganhará guarda somente após o snapshot.
+  insert into sgi.technical_errors(code,occurred_at) values
+    ('web_request_failed',now()-interval '101 days'),('web_request_failed',now()-interval '100 days');
+  insert into sgi.auth_audit(event,occurred_at) values
+    ('session.admitted',now()-interval '8 months'),('session.admitted',now()-interval '7 months');
 end $$;
 commit;

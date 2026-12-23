@@ -7,7 +7,9 @@ with refs as (
     case when f.purged_at is not null or f.purge_started_at is not null then 'deleted'
       when c.status<>'active' then 'revoked'
       when f.state='linked' and (f.origin='legacy' or (f.purpose='vehicle_document' and v.deleted_at is null and v.id is not null)
-        or (f.purpose='material_attachment' and sa.active and sh.active)) then 'linked'
+        or (f.purpose='material_attachment' and ((sa.active and sh.active) or exists(
+          select from sgi.request_events ev where (ev.org_id,ev.request_id)=(sh.org_id,sh.request_id)
+            and ev.shipment_snapshot->'attachments' @> jsonb_build_array(jsonb_build_object('id',f.id)))))) then 'linked'
       else 'private' end as state
   from sgi.files f join sgi.companies c on c.id=f.org_id
   left join sgi.vehicle_documents d on (d.org_id,d.file_id)=(f.org_id,f.id)

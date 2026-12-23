@@ -544,6 +544,41 @@ test('v5 valida e transmite materiais, preservando o segredo do rascunho no brok
     draft_handle_digest: expect.stringMatching(/^[a-f0-9]{64}$/),
   })
   expect(sqlBody.shipment.attachments[0].draft_handle_digest).not.toBe(draft_handle)
+  const optionalShipment = { ...shipment, attachments: undefined }
+  expect((await call('', 'POST', { ...materials, shipment: optionalShipment }, v5)).status).toBe(
+    201,
+  )
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).shipment.attachments).toEqual([])
+  expect(
+    (
+      await call(
+        '/' + id + '/resubmissions',
+        'POST',
+        {
+          ...materials,
+          revision: 3,
+          shipment: optionalShipment,
+        },
+        v5,
+      )
+    ).status,
+  ).toBe(200)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).shipment).not.toHaveProperty('attachments')
+  expect(
+    (
+      await call(
+        '/' + id + '/resubmissions',
+        'POST',
+        {
+          ...materials,
+          revision: 3,
+          shipment: { ...shipment, attachments: [] },
+        },
+        v5,
+      )
+    ).status,
+  ).toBe(200)
+  expect(JSON.parse(rows.mock.lastCall?.[1][4]).shipment.attachments).toEqual([])
   expect((await call('', 'POST', { ...trip, kind: 'mixed', shipment }, v5)).status).toBe(201)
   for (const invalid of [
     { ...materials, employee_ids: [emp] },

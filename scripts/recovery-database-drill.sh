@@ -40,6 +40,20 @@ pg pg_dump -Fc --no-owner -n auth -n sgi -n public "$source_db" |
 # Simular revogação posterior ao snapshot. Exportar somente as referências correntes necessárias.
 query "$source_db" "update sgi.memberships set revoked_at=clock_timestamp() where group_id in(select id from sgi.groups where name='Prestação sintética')"
 pg psql -X -At -q -d "$source_db" -c 'copy (select id,revoked_at from sgi.memberships where revoked_at is not null) to stdout' > "$scratch/revoked"
+# A guarda e o descarte são posteriores ao ponto cifrado. O inventário atual
+# transporta apenas as chaves persistentes e a referência de guarda, sem conteúdo dos registros.
+query "$source_db" "begin;
+  update sgi.technical_errors set preservation_case=gen_random_uuid()
+    where id=(select id from sgi.technical_errors order by occurred_at limit 1);
+  update sgi.auth_audit set preservation_case=gen_random_uuid()
+    where id=(select id from sgi.auth_audit where event='session.admitted' order by occurred_at limit 1);
+  select sgi.purge_expired_logs();
+  commit;"
+pg psql -X -At -q -v ON_ERROR_STOP=1 -d "$source_db" -c "
+  copy (
+    select 'error',id,preservation_case from sgi.technical_errors
+    union all select 'access',id,preservation_case from sgi.auth_audit where event='session.admitted'
+  ) to stdout" > "$scratch/log-state"
 started=$(date +%s)
 # Nenhum Cron, segredo, executor, fila ou endpoint é copiado. Só o processo do teste conecta-se ao destino.
 "$ssl" cms -decrypt -binary -inform DER -inkey "$scratch/key" -in "$scratch/database.cms" |
@@ -48,11 +62,17 @@ started=$(date +%s)
   echo 'begin; create temp table revoked_members(id uuid,revoked_at timestamptz); copy revoked_members from stdin;'
   cat "$scratch/revoked"
   echo '\.'
+  echo 'create temp table current_log_state(kind text not null,id bigint not null,preservation_case uuid,primary key(kind,id)); copy current_log_state from stdin;'
+  cat "$scratch/log-state"
+  echo '\.'
   cat <<'SQL'
 do $$begin
   if current_database() !~ '^sgi_recovery_target_[a-f0-9]{32}$' or to_regnamespace('cron') is not null
     or to_regnamespace('pgmq') is not null then raise exception 'Isolamento obrigatório'; end if;
 end $$;
+SQL
+  cat scripts/recovery-log-reconciliation.sql
+  cat <<'SQL'
 update sgi.memberships m set revoked_at=r.revoked_at from revoked_members r where m.id=r.id;
 update sgi.sessions set revoked_at=coalesce(revoked_at,clock_timestamp()),vault=null,refresh_lease=null,refresh_until=null;
 update sgi.auth_challenges set state='invalid',verifier=null,vault=null,grant_digest=null where state not in ('invalid','used');
@@ -60,6 +80,13 @@ delete from sgi.file_read_tickets;
 delete from auth.sessions;
 do $$declare a sgi.allowances; s sgi.allowance_settlements; prior sgi.allowance_settlements;
 begin
+  if (select count(*) from sgi.technical_errors where occurred_at < now()-interval '90 days')<>1
+    or (select count(*) from sgi.auth_audit where event='session.admitted' and occurred_at<now()-interval '6 months')<>1
+    or exists(select from sgi.technical_errors t left join current_log_state c on (c.kind,c.id)=('error',t.id)
+          where c.id is null or t.preservation_case is distinct from c.preservation_case)
+    or exists(select from sgi.auth_audit audit left join current_log_state c on (c.kind,c.id)=('access',audit.id)
+          where audit.event='session.admitted' and (c.id is null or audit.preservation_case is distinct from c.preservation_case))
+    then raise exception 'Descarte ou preservação posterior divergente'; end if;
   select * into strict a from sgi.allowances;
   select * into strict s from sgi.allowance_settlements where id=a.current_settlement_id and org_id=a.org_id;
   select * into strict prior from sgi.allowance_settlements where id=s.previous_id and org_id=s.org_id;
@@ -76,4 +103,4 @@ commit;
 SQL
 } | pg psql -X -q -v ON_ERROR_STOP=1 -d "$target_db"
 finished=$(date +%s)
-printf 'Prestação, revisão anterior, devolução, competência, autoria, custo único e revogação conferidos. Idade do ponto: %ss. Restauração e conciliação: %ss.\n' "$((started-snapshot))" "$((finished-started))"
+printf 'Prestação, revisão anterior, devolução, competência, autoria, custo único, revogação, descarte e guardas posteriores conferidos. Idade do ponto: %ss. Restauração e conciliação: %ss.\n' "$((started-snapshot))" "$((finished-started))"

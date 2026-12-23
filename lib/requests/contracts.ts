@@ -134,7 +134,8 @@ const shipmentInput = z.strictObject({
   shipment_notes: z.string().trim().nullish(),
   attachments: z
     .array(attachmentInput)
-    .refine((values) => new Set(values.map((v) => v.file_id.toLowerCase())).size === values.length),
+    .refine((values) => new Set(values.map((v) => v.file_id.toLowerCase())).size === values.length)
+    .optional(),
 })
 const shipmentSnapshot = z.strictObject({
   transport_need: name,

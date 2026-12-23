@@ -7,7 +7,7 @@ $$;
 do $$
 declare common jsonb:=pg_temp.people_form(); material jsonb; shipment jsonb; output jsonb; detail jsonb;
   direct_form jsonb; lead record; owner record; recipient record; signature uuid:=gen_random_uuid(); trip uuid; mixed uuid;
-  receipt uuid; attach uuid; pending uuid; other uuid; delivery record; rounds int; review jsonb; job jsonb;
+  receipt uuid; attach uuid; pending uuid; other uuid; delivery record; rounds int; review jsonb; job jsonb; correction jsonb; replay_key uuid;
 begin
   select * into strict lead from request_users where n='X' and label='lead';
   select * into strict owner from request_users where n='X' and label='requester';
@@ -57,12 +57,30 @@ begin
         jsonb_build_array(jsonb_build_object('file_id',pending,'draft_handle_digest',repeat('a',64))))||jsonb_build_object('revision',rounds*2),gen_random_uuid());
       raise exception 'ANEXO_NAO_APROVADO';
     exception when raise_exception then assert sqlerrm='STATE_CONFLICT',sqlerrm; end;
-    perform pg_temp.material_as('requester','requests.resubmit',trip,jsonb_set(material,'{shipment,attachments}',
-      case when rounds=1 then jsonb_build_array(jsonb_build_object('file_id',attach)) else '[]'::jsonb end)||jsonb_build_object('revision',rounds*2),gen_random_uuid());
+    correction:=(case when rounds=1 then material#-'{shipment,attachments}'
+      else jsonb_set(material,'{shipment,attachments}','[]') end)||jsonb_build_object('revision',rounds*2);
+    replay_key:=gen_random_uuid();
+    output:=pg_temp.material_as('requester','requests.resubmit',trip,correction,replay_key);
+    assert output=pg_temp.material_as('requester','requests.resubmit',trip,correction,replay_key);
+    if rounds=1 then
+      detail:=sgi.request_detail_v5(owner.sid,owner.subject,trip);
+      assert detail#>>'{shipment,attachments,0,id}'=attach::text, 'Omissão removeu anexo vigente';
+    end if;
   end loop;
   detail:=sgi.request_detail_v5(owner.sid,owner.subject,trip);
   assert jsonb_array_length(detail->'events')=5 and detail#>>'{events,2,snapshot,shipment,attachments,0,id}'=attach::text;
   assert detail#>'{shipment,attachments}'='[]' and detail#>>'{shipment,protocol_id}' is null;
+  -- A cópia isolada precisa reconstruir os bytes do histórico mesmo após retirada do anexo.
+  update sgi.files set preview_key=preview_destination,preview_type='image/png',preview_size=12 where id=attach;
+  assert (select count(*)=2 and bool_and(state='linked') from recovery_inventory where entity_id=attach
+    and variant in ('original','preview')), 'Anexo histórico ausente do inventário';
+  perform sgi.authorize_file(owner.sid,owner.subject,owner.org,'material_attachment',
+    (select parent_id from sgi.files where id=attach),false);
+  begin
+    perform sgi.authorize_file(recipient.sid,recipient.subject,recipient.org,'material_attachment',
+      (select parent_id from sgi.files where id=attach),false);
+    raise exception 'ANEXO_HISTORICO_DA_PARTE';
+  exception when raise_exception then assert sqlerrm='NOT_FOUND',sqlerrm; end;
   review:='{"decision":"approve","revision":5,"assignments":[{"stage":"common","transport":"bus"}],"reviewed_allowances":[]}';
   begin
     perform pg_temp.request_as('lead','requests.decide',trip,review,gen_random_uuid());
@@ -112,15 +130,21 @@ begin
   assert (select count(*)=2 and bool_and(d.request_recipient_id=recipient.account) from sgi.deliveries d
     join sgi.request_events e on e.id=d.request_event_id where e.request_id=(output->>'id')::uuid);
   -- A reprovação não solicita geração de documento nem avalia beneficiários.
-  output:=pg_temp.material_as('requester','requests.create',null,material||jsonb_build_object('shipment',shipment),gen_random_uuid());
+  output:=pg_temp.material_as('requester','requests.create',null,material||jsonb_build_object('shipment',shipment-'attachments'),gen_random_uuid());
+  detail:=sgi.request_detail_v5(owner.sid,owner.subject,(output->>'id')::uuid);
+  assert detail#>'{shipment,attachments}'='[]', 'Criação sem lista deve começar sem anexos';
   perform pg_temp.material_as('lead','requests.decide',(output->>'id')::uuid,'{"revision":1,"decision":"reject","reason":"Sem demanda"}',gen_random_uuid());
   assert not exists(select from sgi.shipments s join sgi.protocols p on p.shipment_id=s.id where s.request_id=(output->>'id')::uuid);
   -- Alterar o tipo na correção remove conjuntos antigos apenas da revisão vigente.
+  update sgi.files set state='approved',digest=repeat('b',64),inspected_at=clock_timestamp() where id=pending;
+  shipment:=jsonb_set(shipment,'{attachments}',jsonb_build_array(jsonb_build_object('file_id',pending,'draft_handle_digest',repeat('a',64))));
   output:=pg_temp.material_as('requester','requests.create',null,common||jsonb_build_object('kind','mixed','shipment',shipment),gen_random_uuid());
   perform pg_temp.material_as('lead','requests.decide',(output->>'id')::uuid,'{"revision":1,"decision":"return","reason":"Corrigir tipo"}',gen_random_uuid());
   perform pg_temp.material_as('requester','requests.resubmit',(output->>'id')::uuid,common||'{"revision":2}',gen_random_uuid());
   detail:=sgi.request_detail_v5(owner.sid,owner.subject,(output->>'id')::uuid);
   assert detail->>'kind'='people' and detail->'shipment'='null' and detail#>>'{events,0,snapshot,kind}'='mixed';
+  assert (select count(*)=1 and bool_and(state='linked') from recovery_inventory where entity_id=pending
+    and variant='original'), 'Anexo de revisão anterior à troca de tipo ausente do inventário';
   assert sgi.request_list_v4(owner.sid,owner.subject,'{}')->>'total'='0';
   -- Um pedido exclusivamente Pessoas continua visível no legado sem os campos da v5.
   output:=pg_temp.material_as('requester','requests.create',null,common,gen_random_uuid());

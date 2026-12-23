@@ -200,6 +200,8 @@ export async function restore(
   const approved = join(destination, 'verified')
   const staging = await mkdtemp(join(destination, '.restoring-'))
   const issues: { bucket: string; key: string; reason: string }[] = []
+  const isolated: { bucket: string; key: string }[] = []
+  const verifiedRows: z.infer<typeof archived>[] = []
   let verified = 0,
     excluded = 0,
     orphan = 0
@@ -215,6 +217,7 @@ export async function restore(
       }
       if (r.state === 'orphan') {
         orphan++
+        isolated.push({ bucket: r.bucket, key: r.key })
         continue
       }
       if (!prior) {
@@ -234,22 +237,22 @@ export async function restore(
         issues.push({ bucket: r.bucket, key: r.key, reason: 'divergente' })
         continue
       }
+      let bytes: Buffer
       try {
-        const bytes = cms(
-          'decrypt',
-          privateKey,
-          await readFile(join(source, prior.payload + '.cms')),
-        )
+        bytes = cms('decrypt', privateKey, await readFile(join(source, prior.payload + '.cms')))
         if (fingerprint(bytes) !== prior.hash || bytes.length !== Number(prior.size))
           throw Error('Digest divergente.')
-        await writeFile(join(staging, prior.payload), bytes, fileMode)
       } catch {
         issues.push({ bucket: r.bucket, key: r.key, reason: 'conteúdo indisponível ou divergente' })
         continue
       }
+      // Falha de disco aborta a publicação inteira. Um arquivo parcial jamais entra no mapa.
+      await writeFile(join(staging, prior.payload), bytes, fileMode)
+      verifiedRows.push(prior)
       verified++
     }
     orphan += saved.size
+    for (const r of saved.values()) isolated.push({ bucket: r.bucket, key: r.key })
     const age = started - Date.parse(stored.captured)
     const elapsed = Date.now() - started
     const withinObjectives = age >= 0 && age <= day && elapsed <= 8 * 3600000
@@ -258,18 +261,14 @@ export async function restore(
       excluded,
       orphan,
       issues,
+      isolated,
       withinObjectives,
       ageSeconds: Math.floor(age / 1000),
       elapsedMilliseconds: elapsed,
     }
     await writeFile(join(destination, 'reconciliation.json'), JSON.stringify(report), fileMode)
     // O mapa final é privado e aponta exclusivamente para bytes realmente conferidos.
-    const validFiles = new Set(await readdir(staging))
-    await writeFile(
-      join(staging, 'manifest.json'),
-      JSON.stringify(stored.rows.filter((r) => validFiles.has(r.payload))),
-      fileMode,
-    )
+    await writeFile(join(staging, 'manifest.json'), JSON.stringify(verifiedRows), fileMode)
     await rename(staging, approved)
     return report
   } finally {
@@ -363,7 +362,7 @@ async function main() {
     if (!permissions.isFile() || permissions.mode & 0o077)
       throw Error('A chave de restauração deve ter acesso privado.')
     const r = await restore(repo, name, key, await remoteInventory(), resolve(destination))
-    console.log(JSON.stringify({ ...r, issues: r.issues.length }))
+    console.log(JSON.stringify({ ...r, issues: r.issues.length, isolated: r.isolated.length }))
     if (r.issues.length || !r.withinObjectives) process.exitCode = 2
   } else throw Error('Use backup, status ou restore <cópia> <diretório-novo>.')
 }

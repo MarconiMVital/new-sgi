@@ -110,6 +110,7 @@ test('copia e confere bytes, nomes opacos, expiração e exclusões posteriores 
   const dst = join(root, 'restore')
   const report = await restore(repo, run.name, key, after, dst)
   expect(report).toMatchObject({ verified: 1, excluded: 2, orphan: 1, withinObjectives: true })
+  expect(report.isolated).toEqual([{ bucket: orphan.bucket, key: orphan.key }])
   expect(report.issues.map((i) => i.reason)).toEqual([
     'ausente',
     'divergente',
