@@ -528,9 +528,13 @@ test('reconfirma a designação com a sucessão concorrente atual antes de grava
 test('cancelar o diálogo com Esc deixa o grupo sem alteração', async () => {
   const f = api()
   show('edit', third)
-  fireEvent.click(await screen.findByRole('button', { name: 'Desativar grupo' }))
+  const trigger = await screen.findByRole('button', { name: 'Desativar grupo' })
+  // A ativação por ponteiro ou tecnologia assistiva pode ocorrer com o foco ainda no título.
+  screen.getByRole('heading', { level: 1 }).focus()
+  fireEvent.click(trigger)
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
   expect(screen.queryByRole('dialog')).toBeNull()
+  expect(trigger).toHaveFocus()
   expect(f.mock.calls.every(([, r]) => !r.method)).toBe(true)
 })
 
@@ -655,14 +659,21 @@ test.each([false, true])(
     click('Salvar grupo')
     await screen.findByRole('alert')
     expect(button('Salvar grupo')).toBeDisabled()
+    expect(button('Reabrir cadastro')).toHaveFocus()
     click('Reabrir cadastro')
     await screen.findByText(/Revisão 2/)
     if (overlap) {
       expect(button('Salvar grupo')).toBeDisabled()
       expect(screen.getByText('Original · Aurora')).toBeVisible()
       expect(button('Usar versão consultada · Campinas')).toBeVisible()
+      expect(button('Usar minha edição · Bauru')).toHaveFocus()
       click('Usar minha edição · Bauru')
     }
+    expect(button('Salvar grupo')).toHaveFocus()
+    const deactivate = button('Desativar grupo')
+    fireEvent.click(deactivate)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
+    expect(deactivate).toHaveFocus()
     expect(screen.getByRole('checkbox', { name: /Avaliar verba individual/ })).toBeChecked()
     click('Salvar grupo')
     await screen.findByRole('heading', { name: 'Grupo salvo' })

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { listReturnHref, useListFocus, useListNavigation } from '@/components/ui/list-navigation'
@@ -253,7 +253,8 @@ export function GroupEditor({
     )
   }
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [confirm, setConfirm] = useState<number>()
+  const [confirm, setConfirm] = useState<{ revision: number; trigger: HTMLButtonElement }>()
+  const formRef = useRef<HTMLFormElement>(null)
   const command = usePlatformCommand(context, mutationResult, true)
   const needsBranches = [
     ...grants,
@@ -266,6 +267,17 @@ export function GroupEditor({
     (item && command.issue?.code === 'STALE_REVISION' && sentRevision === item.revision)
   )
   const branches = useBranches(context, needsBranches && !item?.protected && !item?.deactivated)
+  const staleSave = command.issue?.code === 'STALE_REVISION' && sentRevision !== undefined
+  const revision = item?.revision
+  const firstConflict = nameConflict ? 'name' : conflicts[0]?.permission
+  const waitingForUnits = !!firstConflict && !branches.rows && needsBranches
+  useEffect(() => {
+    if (!staleSave || formRef.current?.querySelector('dialog')) return
+    let selector = 'button[type="submit"]'
+    if (sentRevision === revision) selector = '[data-revision-feedback] button'
+    else if (firstConflict) selector = '[data-revision-choice]'
+    formRef.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [staleSave, sentRevision, revision, firstConflict, waitingForUnits])
   const existingPath = 'groups/' + item?.id
   if (item?.deactivated || item?.protected)
     return (
@@ -421,7 +433,13 @@ export function GroupEditor({
     return list.length ? list.map(describeGrant).join(', ') : 'Sem concessão'
   }
   return (
-    <form onSubmit={save} className="platform-form" noValidate aria-busy={command.busy}>
+    <form
+      ref={formRef}
+      onSubmit={save}
+      className="platform-form"
+      noValidate
+      aria-busy={command.busy}
+    >
       <section className="platform-card">
         <h2>Configuração</h2>
         {command.issue?.code === 'STALE_REVISION' && item && (
@@ -449,6 +467,7 @@ export function GroupEditor({
             <legend>Conflito no nome do grupo</legend>
             <p>Original · {nameConflict.previous}</p>
             <Button
+              data-revision-choice
               variant="outline"
               onClick={() => {
                 setName(nameConflict.local)
@@ -480,6 +499,7 @@ export function GroupEditor({
             ).map(([label, choice]) => (
               <Button
                 key={label}
+                data-revision-choice
                 disabled={
                   !branches.rows &&
                   [...c.local, ...c.remote, ...c.previous].some((g) => g.scope === 'unit')
@@ -544,7 +564,9 @@ export function GroupEditor({
             {errors.grants}
           </p>
         )}
-        <CommandFeedback issue={command.issue} onReopen={reload} />
+        <div data-revision-feedback hidden={!command.issue}>
+          <CommandFeedback issue={command.issue} onReopen={reload} />
+        </div>
       </section>
       <div className="platform-actions">
         <Button type="submit" disabled={!entries.data || command.busy || blocked}>
@@ -562,7 +584,9 @@ export function GroupEditor({
           <Button
             variant="outline"
             className="permission-destructive"
-            onClick={() => setConfirm(item?.revision)}
+            onClick={(event) =>
+              setConfirm({ revision: item.revision, trigger: event.currentTarget })
+            }
           >
             Desativar grupo
           </Button>
@@ -571,14 +595,15 @@ export function GroupEditor({
       {confirm !== undefined && item && (
         <ConfirmDialog
           title="Desativar este grupo?"
+          returnFocus={confirm.trigger}
           busy={command.busy}
-          blocked={confirm !== item.revision || command.issue?.code === 'STALE_REVISION'}
+          blocked={confirm.revision !== item.revision || command.issue?.code === 'STALE_REVISION'}
           label="Desativar"
           issue={
             <CommandFeedback
               issue={
                 command.issue ??
-                (confirm !== item.revision
+                (confirm.revision !== item.revision
                   ? {
                       code: 'STALE_REVISION',
                       message: 'A revisão mudou. Confira o grupo novamente.',
@@ -594,7 +619,7 @@ export function GroupEditor({
           }
           onCancel={() => setConfirm(undefined)}
           onConfirm={async () => {
-            if (await command.send(existingPath + '/deactivations', { revision: confirm }))
+            if (await command.send(existingPath + '/deactivations', { revision: confirm.revision }))
               done(
                 'Grupo desativado',
                 'Os demais grupos e o histórico foram preservados.',

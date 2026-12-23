@@ -108,9 +108,14 @@ export function PermissionsScreen({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const previousTitle = useRef(title)
   useEffect(() => {
-    if (previousTitle.current !== title) headingRef.current?.focus()
+    // O nome vindo da leitura pode chegar depois que a pessoa já começou a interagir.
+    if (
+      previousTitle.current !== title &&
+      (success || heading || document.activeElement === document.body)
+    )
+      headingRef.current?.focus()
     previousTitle.current = title
-  }, [title])
+  }, [title, heading, success])
   const descriptions: Record<Mode, string> = {
     groups: 'As permissões vêm dos grupos e conservam seu escopo.',
     new: 'Selecione as permissões do grupo no catálogo da empresa.',
