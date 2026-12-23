@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { verifyDevSupabase, verifyPreview, verifyPromotion } from '@/scripts/ci'
+import { verifyDevelopAlias, verifyDevSupabase, verifyPreview, verifyPromotion } from '@/scripts/ci'
 
 const sha = 'a'.repeat(40)
 const repo = 'example/sgi'
@@ -232,4 +232,39 @@ describe('Preview de desenvolvimento', () => {
     http.mockResolvedValueOnce(Response.json({}))
     await expect(verifyPreview(vercel)).rejects.toThrow('Resposta inesperada')
   })
+})
+
+test('recusa o alias da develop quando a URL imutável já exibe o novo commit', async () => {
+  const http = api()
+  const project = {
+    id: preview.projectId,
+    name: 'new-sgi',
+    accountId: preview.ownerId,
+    link: { type: 'github', org: 'MarconiMVital', repo: 'new-sgi', repoId: 12 },
+  }
+  const immutable = {
+    ...preview,
+    id: 'dpl_new',
+    team: { id: preview.ownerId, slug: 'osiris-7bfb' },
+    name: 'new-sgi',
+  }
+  for (const stale of [true, false]) {
+    http
+      .mockResolvedValueOnce(Response.json(immutable))
+      .mockResolvedValueOnce(Response.json(project))
+      .mockResolvedValueOnce(
+        Response.json(
+          stale
+            ? {
+                ...immutable,
+                id: 'dpl_old',
+                gitSource: { ...preview.gitSource, sha: 'b'.repeat(40) },
+              }
+            : immutable,
+        ),
+      )
+    const alias = verifyDevelopAlias(vercel, 'https://' + immutable.url)
+    if (stale) await expect(alias).rejects.toThrow('diverge')
+    else await expect(alias).resolves.toBe('https://new-sgi-git-develop-osiris-7bfb.vercel.app')
+  }
 })

@@ -95,6 +95,7 @@ jobs:
         env:
           SGI_DEV_PROJECT_REF: ${{ vars.SGI_DEV_PROJECT_REF }}
           SGI_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          SGI_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
           SGI_PREVIEW_SHA: ${{ github.sha }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
@@ -102,8 +103,12 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           test -n "$SGI_PREVIEW_URL"
-          if test -n "$VERCEL_AUTOMATION_BYPASS_SECRET"; then
-            npm run test:e2e
-          else
-            npx --yes --package=vercel@69.1.0 -- vercel env run --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --environment development -- npm run test:e2e
-          fi
+          test -n "$SGI_PREVIEW_ALIAS"
+          for target in "$SGI_PREVIEW_URL" "$SGI_PREVIEW_ALIAS"; do
+            export SGI_PREVIEW_URL="$target"
+            if test -n "$VERCEL_AUTOMATION_BYPASS_SECRET"; then
+              npm run test:e2e
+            else
+              npx --yes --package=vercel@69.1.0 -- vercel env run --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --environment development -- npm run test:e2e
+            fi
+          done
