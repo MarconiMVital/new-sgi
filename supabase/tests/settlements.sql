@@ -145,7 +145,7 @@ do $$
 declare company request_tenants:=(select t from request_tenants t where n='X');
   evaluator request_users:=(select u from request_users u where (n,label)=('X','finance'));
   lead_user request_users:=(select u from request_users u where (n,label)=('X','lead'));
-  trip uuid; line uuid; review jsonb; settlement jsonb; notice_count bigint;
+  trip uuid; line uuid; review jsonb; settlement jsonb; notice_count bigint; audit_count bigint;
 begin
   assert not exists(select from sgi.accounts where org_id=company.org and employee_id=company.traveler);
   assert not ('allocation'=any(sgi.enabled_capability_codes(company.org)));
@@ -165,6 +165,10 @@ begin
   settlement:=pg_temp.settle('local','record',line,'{"revision":2,"used_cents":"8500"}',gen_random_uuid());
   assert settlement->>'authorized_cents'='10000' and settlement->>'used_cents'='8500' and settlement->>'returned_cents' is null;
   assert (select (recorded_at at time zone 'America/Sao_Paulo')::date=date '2026-02-02' from sgi.allowance_settlements where allowance_id=line);
+  -- A janela técnica vence sem alcançar a decisão nem a auditoria financeira vinculada.
+  select count(*) into strict audit_count from sgi.audit_events where org_id=company.org;
+  perform sgi.purge_expired_logs(clock_timestamp()+interval '1 year');
+  assert (select count(*)=audit_count from sgi.audit_events where org_id=company.org);
   assert (select count(*)=1 and min(used_cents)=8500 and min(departure_date)=date '2026-01-30' from sgi.settlement_cost_sources where allowance_id=line);
   perform sgi.trip_command(lead_user.sid,lead_user.subject,'trips.finish',trip,'{"revision":2,"final_date":"2026-02-02"}',gen_random_uuid());
   assert (select final_date=date '2026-02-02' from sgi.requests where id=trip);

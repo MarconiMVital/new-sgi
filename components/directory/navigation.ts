@@ -9,6 +9,7 @@ export function workspaceAccess(permissions: SessionPermissions) {
   const requestGrant = (permission: string, scope: string) =>
     permissions.actions.some((g) => g.permission === permission && g.scope === scope)
   const readRequests = granted('request.read') || requestGrant('request.read', 'self')
+  const readProtocols = granted('protocol.read') || requestGrant('protocol.read', 'party')
   const direct = permissions.lead && requestGrant('request.create', 'own_direct')
   const review = permissions.lead && requestGrant('request.review', 'lead')
   return {
@@ -21,7 +22,8 @@ export function workspaceAccess(permissions: SessionPermissions) {
     request_review: review,
     trip_usage: permissions.lead && requestGrant('trip.usage', 'lead'),
     request_direct: direct && review,
-    notifications: (permissions.lead && fleetRead) || readRequests,
+    protocol_read: readProtocols,
+    notifications: (permissions.lead && fleetRead) || readRequests || readProtocols,
     admin: permissions.admin,
     employee_read: allows('employee.read'),
     employee_write: allows('employee.write'),

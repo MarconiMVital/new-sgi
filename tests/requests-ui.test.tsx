@@ -114,7 +114,7 @@ test('calcula centavos exatos e valida os conjuntos condicionais', () => {
   expect(draftErrors(d, 0)).toHaveProperty('return_date')
   d.same_vehicle = false
   expect(draftErrors(d, 1)).toHaveProperty('execution_type')
-  expect(draftBody(d).common_type).toBeNull()
+  expect(draftBody(d)).toHaveProperty('common_type', null)
   d.needs_lodging = true
   d.lodging_type = ''
   d.amounts = {}
@@ -125,7 +125,7 @@ test('calcula centavos exatos e valida os conjuntos condicionais', () => {
   d.amounts = { [id]: '-1' }
   expect(draftErrors(d, 2)).toHaveProperty('amount-' + id)
   d.needs_allowance = false
-  expect(draftBody(d).allowances).toEqual([])
+  expect(draftBody(d)).toHaveProperty('allowances', [])
 })
 test.each([false, true])(
   'envia pedido comum com equipe e verba; reclassificação de projeto = %s',
@@ -430,4 +430,65 @@ test('projeto reclassificado permite nova seleção e conserva revisão do pedid
     allowances: [{ employee_id: second, requested_cents: '12000' }],
     notes: 'Visita ao projeto.',
   })
+})
+
+test.each(['materials', 'mixed'] as const)(
+  'envia a modalidade %s com a sequência aplicável e os itens revisados',
+  async (kind) => {
+    const writes = setup({ mode: 'new' })
+    await choose('Modalidade da solicitação', kind)
+    await itinerary()
+    next()
+    if (kind === 'mixed') {
+      next()
+      expect(screen.getByLabelText('Selecionar colaborador')).toHaveFocus()
+      await choose('Selecionar colaborador', second)
+      await choose('O mesmo veículo será usado no translado e na execução?', 'yes')
+      await choose('Tipo de veículo · Translado e execução', 'car')
+      await choose('O veículo de execução precisa estar mobilizado?', 'no')
+      next()
+      await choose('A equipe precisa de hospedagem?', 'no')
+      await choose('Solicitar verba?', 'no')
+      next()
+    }
+    next()
+    expect(screen.getByLabelText('Necessidade de transporte')).toHaveFocus()
+    fireEvent.change(screen.getByLabelText('Necessidade de transporte'), {
+      target: { value: 'Carga frágil' },
+    })
+    await choose('Destinatário', second)
+    fireEvent.change(screen.getByLabelText('Descrição'), { target: { value: 'Medidor' } })
+    fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '0' } })
+    next()
+    expect(screen.getByLabelText('Quantidade')).toHaveFocus()
+    fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '2' } })
+    next()
+    expect(screen.getByText('Medidor')).toBeVisible()
+    expect(screen.getByText('Rafael Nunes')).toBeVisible()
+    if (kind === 'materials') expect(screen.queryByText('Hospedagem')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar para revisão' }))
+    await screen.findByRole('heading', { name: 'Solicitação enviada' })
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.body).toMatchObject({
+      kind,
+      shipment: { recipient_account_id: second, items: [{ description: 'Medidor', quantity: 2 }] },
+    })
+    if (kind === 'materials') expect(writes[0]?.body).not.toHaveProperty('employee_ids')
+    else expect(writes[0]?.body).toHaveProperty('employee_ids', [second])
+  },
+)
+
+test('descarta dados das etapas abandonadas durante a troca de modalidade', async () => {
+  const { changeKind } = await import('@/components/requests/model')
+  const d = draftFrom(detail())
+  const mixed = changeKind(d, 'mixed')
+  mixed.shipment.transport_need = 'Refrigeração'
+  const materials = changeKind(mixed, 'materials')
+  expect(materials.team).toEqual([])
+  expect(materials.amounts).toEqual({})
+  expect(draftBody(materials)).not.toHaveProperty('allowances')
+  expect(changeKind(materials, 'mixed').needs_lodging).toBeNull()
+  const people = changeKind(materials, 'people')
+  expect(people.shipment.transport_need).toBe('')
+  expect(draftBody(people)).not.toHaveProperty('shipment')
 })

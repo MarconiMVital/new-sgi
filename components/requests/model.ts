@@ -1,5 +1,5 @@
 import type { TransportKind } from '@/lib/requests/transport'
-import type { RequestDetail } from '@/lib/requests/contracts'
+import type { RequestDetail, RequestKind } from '@/lib/requests/contracts'
 import type { UnitOption } from '@/lib/directory/contracts'
 
 export interface ProjectChoice extends UnitOption {
@@ -33,7 +33,32 @@ export const eventLabels = {
   returned: 'Solicitação devolvida',
   rejected: 'Solicitação reprovada',
 }
-export const stepNames = ['Viagem e projetos', 'Equipe e veículo', 'Hospedagem e verba', 'Revisão']
+export const kindLabels = {
+  people: 'Pessoas',
+  materials: 'Materiais',
+  mixed: 'Pessoas e materiais',
+} satisfies Record<RequestKind, string>
+export const stepNames = [
+  'Viagem e projetos',
+  'Equipe e veículo',
+  'Hospedagem e verba',
+  'Revisão',
+  'Envio de materiais',
+]
+export const requestSteps: Record<RequestKind, number[]> = {
+  people: [0, 1, 2, 3],
+  materials: [0, 4, 3],
+  mixed: [0, 1, 2, 4, 3],
+}
+export interface ShipmentDraft {
+  transport_need: string
+  items: { description: string; quantity: string }[]
+  recipient: UnitOption | null
+  sender: UnitOption | null
+  shipment_notes: string
+  attachments: { id: string; name: string; draft_handle?: string }[]
+  protocol_id: string | null
+}
 export type Stage = keyof typeof stageLabels
 export const transportLabels: Record<TransportKind, string> = {
   company_vehicle: 'Veículo da empresa',
@@ -48,6 +73,8 @@ export interface AssignmentChoice {
 export type Assignments = Partial<Record<Stage, AssignmentChoice>>
 export type Amounts = Record<string, string>
 export interface Draft {
+  kind: RequestKind
+  shipment: ShipmentDraft
   origin: UnitOption | null
   destination: UnitOption | null
   departure_date: string
@@ -94,6 +121,19 @@ export function draftFrom(d?: RequestDetail['events'][number]['snapshot']): Draf
   const type = (code?: string | null, label?: string | null) =>
     code ? { id: code, name: label ?? code } : null
   return {
+    kind: d?.kind ?? 'people',
+    shipment: {
+      transport_need: d?.shipment?.transport_need ?? '',
+      items: d?.shipment?.items.map((i) => ({
+        description: i.description,
+        quantity: String(i.quantity),
+      })) ?? [{ description: '', quantity: '1' }],
+      recipient: d?.shipment?.recipient ?? null,
+      sender: d?.shipment?.sender ?? null,
+      shipment_notes: d?.shipment?.shipment_notes ?? '',
+      attachments: d?.shipment?.attachments ?? [],
+      protocol_id: d?.shipment?.protocol_id ?? null,
+    },
     origin: d ? { id: d.origin, name: d.origin_label } : null,
     destination: d ? { id: d.destination, name: d.destination_label } : null,
     departure_date: d?.departure_date ?? '',
@@ -114,6 +154,33 @@ export function draftFrom(d?: RequestDetail['events'][number]['snapshot']): Draf
       d?.allowances.map((a) => [a.employee_id, brlInput(a.requested_cents)]) ?? [],
     ),
     notes: d?.notes ?? '',
+  }
+}
+export function changeKind(draft: Draft, kind: RequestKind): Draft {
+  const empty = draftFrom()
+  if (kind === 'people') return { ...draft, kind, shipment: empty.shipment }
+  if (kind === 'mixed') return { ...draft, kind }
+  const {
+    origin,
+    destination,
+    departure_date,
+    departure_time,
+    return_date,
+    projects,
+    notes,
+    shipment,
+  } = draft
+  return {
+    ...empty,
+    kind,
+    origin,
+    destination,
+    departure_date,
+    departure_time,
+    return_date,
+    projects,
+    notes,
+    shipment,
   }
 }
 export function draftErrors(d: Draft, step: number) {
@@ -149,11 +216,23 @@ export function draftErrors(d: Draft, step: number) {
             'Informe um valor positivo em reais com até duas casas decimais.'
     }
   }
+  if (step === 4) {
+    const sh = d.shipment
+    if (!sh.transport_need.trim()) errors.transport_need = 'Descreva a necessidade de transporte.'
+    if (!sh.recipient) errors.recipient_account_id = 'Selecione o destinatário.'
+    if (!sh.items.length) errors.items = 'Adicione pelo menos um item.'
+    sh.items.forEach((item, index) => {
+      if (!item.description.trim()) errors['description-' + index] = 'Descreva o item.'
+      if (!/^[1-9]\d*$/.test(item.quantity) || Number(item.quantity) > 2147483647)
+        errors['quantity-' + index] = 'Informe uma quantidade inteira positiva.'
+    })
+  }
   return errors
 }
-export function draftBody(d: Draft) {
-  return {
-    kind: 'people' as const,
+export function draftBody(d: Draft, direct = false) {
+  const base = {
+    kind: d.kind,
+    notes: d.notes.trim() || null,
     origin: d.origin?.id,
     destination: d.destination?.id,
     departure_date: d.departure_date,
@@ -161,6 +240,25 @@ export function draftBody(d: Draft) {
     return_date: d.return_date || null,
     project_ids: d.projects.map((p) => p.id),
     project_revisions: Object.fromEntries(d.projects.map((p) => [p.id, p.revision])),
+  }
+  const shipment = {
+    transport_need: d.shipment.transport_need.trim(),
+    items: d.shipment.items.map((i) => ({
+      description: i.description.trim(),
+      quantity: Number(i.quantity),
+    })),
+    recipient_account_id: d.shipment.recipient?.id,
+    ...(direct && d.shipment.sender && { sender_account_id: d.shipment.sender.id }),
+    shipment_notes: d.shipment.shipment_notes.trim() || null,
+    attachments: d.shipment.attachments.map(({ id, draft_handle }) => ({
+      file_id: id,
+      ...(draft_handle && { draft_handle }),
+    })),
+  }
+  if (d.kind === 'materials') return { ...base, shipment }
+  return {
+    ...base,
+    ...(d.kind === 'mixed' && { shipment }),
     employee_ids: d.team.map((p) => p.id),
     same_vehicle: d.same_vehicle,
     mobilized: d.mobilized,
@@ -176,7 +274,6 @@ export function draftBody(d: Draft) {
           requested_cents: signedCents(v),
         }))
       : [],
-    notes: d.notes.trim() || null,
   }
 }
 export function assignmentBody(stages: Stage[], vehicles: Assignments) {

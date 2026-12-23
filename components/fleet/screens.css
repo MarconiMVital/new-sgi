@@ -35,16 +35,6 @@
 .fleet-filters .platform-actions {
   align-self: end;
 }
-.fleet-viewer {
-  width: min(880px, calc(100vw - 32px));
-}
-.fleet-document-image {
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: 60dvh;
-  object-fit: contain;
-}
 .fleet-doc summary {
   padding-block: 12px;
   min-height: var(--sgi-controle-toque);

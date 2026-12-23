@@ -19,7 +19,7 @@ export const fleetNotification = z.strictObject({
 export type FleetNotification = z.infer<typeof fleetNotification>
 export const fleetNotificationList = z.array(fleetNotification)
 
-export const workspaceNotification = z.discriminatedUnion('source', [
+export const workspaceNotificationV2 = z.discriminatedUnion('source', [
   fleetNotification.extend({ source: z.literal('fleet') }),
   fleetNotification.omit({ vehicle_id: true }).extend({
     source: z.literal('request'),
@@ -32,5 +32,14 @@ export const workspaceNotification = z.discriminatedUnion('source', [
     decision: z.enum(['approve', 'adjust', 'reject']),
     beneficiary: z.string().min(1),
     reason: z.string().nullable(),
+  }),
+])
+
+export const workspaceNotification = z.discriminatedUnion('source', [
+  ...workspaceNotificationV2.options,
+  fleetNotification.omit({ vehicle_id: true }).extend({
+    source: z.literal('material'),
+    protocol_id: z.uuid(),
+    creator_name: z.string().min(1),
   }),
 ])

@@ -20,6 +20,12 @@ import type { TripMode } from './routes'
 import { tripStage } from './trip-overview'
 import { saoPauloTime, tripInstant, vehiclesOnDay } from './trip-time'
 
+function projectLabel(project?: TripDetail['projects'][number]) {
+  return project
+    ? [project.code, project.name, project.client_name ?? 'Interno'].join(' · ')
+    : 'Projeto indisponível'
+}
+
 interface EditorProps {
   mode: TripMode
   data: TripDetail
@@ -113,7 +119,7 @@ export function TripEditor({ data, mode, context, back, onTitle, onRefresh, retr
               <p key={[row.day, row.vehicle_id, row.project_id].join('/')}>
                 {dateLabel(row.day)} ·{' '}
                 {data.assignments.find((a) => a.vehicle_id === row.vehicle_id)?.plate} ·{' '}
-                {data.projects.find((p) => p.id === row.project_id)?.code} ·{' '}
+                {projectLabel(data.projects.find((p) => p.id === row.project_id))} ·{' '}
                 {row.km.replace('.', ',')} km
               </p>
             ))}
@@ -362,7 +368,7 @@ function UsageEditor({ data, busy, feedback, cancel, send }: FormProps) {
               <AmountField
                 key={p.id}
                 name={'km-' + p.id}
-                label={[p.code, p.name, p.client_name ?? 'Interno'].join(' · ') + ' (km)'}
+                label={projectLabel(p) + ' (km)'}
                 value={value(p.id)}
                 onChange={(v) => {
                   setSelected(vehicle)

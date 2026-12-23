@@ -68,6 +68,7 @@ beforeAll(async () => {
       (x) =>
         !x.endsWith('_sgi_jobs.sql') &&
         !x.includes('_private_file_') &&
+        !/_(file_digest|vehicle_edit|shipment|protocol_|direct_material_notices)/.test(x) &&
         !x.includes('_fleet_') &&
         !x.includes('_trip_') &&
         !x.includes('_allowance_') &&

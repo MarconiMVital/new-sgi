@@ -15,14 +15,18 @@ import { Button } from '@/components/ui/button'
 import { SuccessNotice } from '@/components/ui/feedback'
 import type { Scope } from '@/lib/auth/contracts'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
-import { requestDetail, type RequestResult } from '@/lib/requests/contracts'
+import {
+  uiRequestDetail as requestDetail,
+  type RequestKind,
+  type RequestResult,
+} from '@/lib/requests/contracts'
 import { TripList } from './trip-list'
 import { TripEditor } from './trip-editor'
 import { tripDetail } from '@/lib/requests/transport'
 import { TripOverview, TripReceipt } from './trip-overview'
 import { RequestDetails } from './detail'
 import { RequestsList } from './list'
-import { financeLabels, reference, stepNames } from './model'
+import { financeLabels, kindLabels, requestSteps, reference, stepNames } from './model'
 import { requestsRoot, type RequestPage } from './routes'
 import { RequestWizard } from './wizard'
 import './screens.css'
@@ -53,6 +57,7 @@ export function RequestScreen({
   const access = workspaceAccess(permissions ?? { admin: false, lead: false, actions: [] })
   const [step, setStep] = useState(0),
     [saved, setSaved] = useState<RequestResult>()
+  const [selectedKind, setKind] = useState<RequestKind>()
   const heading = useRef<HTMLHeadingElement>(null)
   const context = initial.context
   const queue = page.mode === 'queue'
@@ -206,11 +211,14 @@ export function RequestScreen({
     title = 'Correção indisponível'
     content = <p role="alert">Esta revisão não está disponível para correção.</p>
   } else if (wizard) {
+    const kind = selectedKind ?? record.data?.kind ?? 'people'
+    const steps = requestSteps[kind]
     section =
-      (page.mode === 'correct' ? 'Correção' : direct ? 'Criação direta' : 'Pessoas') +
+      (page.mode === 'correct' ? 'Correção' : direct ? 'Criação direta' : kindLabels[kind]) +
       ' / Etapa ' +
-      (step + 1) +
-      ' de 4'
+      (steps.indexOf(step) + 1) +
+      ' de ' +
+      steps.length
     title =
       page.mode === 'correct' && (step === 0 || step === 3)
         ? 'Corrigir ' + reference(page.id)
@@ -220,12 +228,15 @@ export function RequestScreen({
       'Identifique quem vai viajar e o veículo necessário para o serviço.',
       'Informe o que a equipe precisa durante a viagem.',
       'Confira os dados antes de concluir.',
+      'Identifique os itens e o destinatário do envio.',
     ][step]
     if (page.mode === 'correct' && step === 0)
       description = 'A matriz devolveu a solicitação para correção.'
     content = (
       <RequestWizard
         unitName={initial.unit_name}
+        senderName={initial.employee_name}
+        onKindChange={setKind}
         context={context}
         initial={record.data}
         direct={direct}

@@ -9,7 +9,7 @@ import {
 } from '@/components/directory/navigation'
 import { DirectoryScreen } from '@/components/directory/workspace'
 import { RequestScreen } from '@/components/requests/workspace'
-import { TripOverview } from '@/components/requests/trip-overview'
+import { TripOverview, TripReceipt } from '@/components/requests/trip-overview'
 import { type TripMode, requestPage } from '@/components/requests/routes'
 import { assignmentBody } from '@/components/requests/model'
 import { saoPauloTime, tripInstant, vehiclesOnDay } from '@/components/requests/trip-time'
@@ -401,3 +401,33 @@ test.each(['trip.usage', 'request.review'])(
     )
   },
 )
+
+test('o comprovante de uma revisão antiga mantém os quilômetros e o término daquela revisão', () => {
+  const d = trip()
+  d.usage = [{ project_id: id, vehicle_id: id, day: '2026-12-10', km: '99' }]
+  d.effective_end = '2027-01-01'
+  d.events = [
+    {
+      revision: 3,
+      operation: 'trips.usage',
+      actor_name: 'Gestor',
+      at: '2026-12-10T17:00:00Z',
+      changes: { vehicle_id: id, day: '2026-12-10', after: [{ project_id: id, km: '8.125' }] },
+    },
+    {
+      revision: 4,
+      operation: 'trips.finish',
+      actor_name: 'Gestor',
+      at: '2026-12-12T12:00:00Z',
+      changes: { return_date: null, effective_end: '2026-12-11' },
+    },
+  ]
+  const receipt = render(<TripReceipt data={d} revision={3} mode="usage" back="/workspace" />)
+  expect(screen.getByText('8,125 km distribuídos · 1 projeto')).toBeVisible()
+  receipt.rerender(<TripReceipt data={d} revision={4} mode="return-date" back="/workspace" />)
+  expect(screen.getByText('11/12/2026')).toBeVisible()
+  expect(screen.getByText('Encerrada')).toBeVisible()
+  expect(screen.queryByText('01/01/2027')).toBeNull()
+  receipt.rerender(<TripReceipt data={d} revision={1} mode="usage" back="/workspace" />)
+  expect(screen.getByText('Quilometragem indisponível nesta revisão.')).toBeVisible()
+})

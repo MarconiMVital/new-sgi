@@ -66,3 +66,14 @@
 .file-dialog form > button {
   justify-self: start;
 }
+
+.file-viewer {
+  width: min(880px, calc(100vw - 32px));
+}
+.file-document-image {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 60dvh;
+  object-fit: contain;
+}

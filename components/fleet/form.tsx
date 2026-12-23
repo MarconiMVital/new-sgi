@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
-import { fleetUnit, vehicleDetail, type VehicleDetail } from '@/lib/fleet/contracts'
+import { fleetUnit, vehicleEdit, type VehicleDetail } from '@/lib/fleet/contracts'
 import { city } from '@/lib/platform/contracts'
 import { vehicleOption } from '@/lib/catalogs/contracts'
 import { mutationResult } from '@/lib/directory/contracts'
@@ -74,6 +74,8 @@ export function FleetForm({
       : null,
   )
   const [draft, setDraft] = useState<DraftDocument>()
+  const [seriesId, setSeriesId] = useState('')
+  const selectedSeries = base?.document_series?.find((s) => s.document_id === seriesId)
   const [periods, setPeriods] = useState<PeriodDraft[]>([])
   const [endings, setEndings] = useState<Record<string, string>>({})
   const [localErrors, setErrors] = useState<Record<string, string>>({})
@@ -137,7 +139,11 @@ export function FleetForm({
       }))
     if (Object.keys(endings).length)
       changes.end_projects = Object.entries(endings).map(([id, valid_to]) => ({ id, valid_to }))
-    if (draft) changes.document = documentInput(draft)
+    if (draft)
+      changes.document = {
+        ...documentInput(draft),
+        ...(selectedSeries && { document_id: seriesId }),
+      }
     if (base && !Object.keys(changes).length) {
       setErrors({ form: 'Altere os dados antes de salvar.' })
       return
@@ -251,6 +257,24 @@ export function FleetForm({
       </section>
       <section className="platform-card">
         <h2>Documentos</h2>
+        {!!base?.document_series?.length && (
+          <label>
+            Série documental
+            <select
+              value={seriesId}
+              onChange={(event) => setSeriesId(event.target.value)}
+              disabled={!!draft}
+            >
+              <option value="">Novo documento</option>
+              {base.document_series.map((series) => (
+                <option key={series.document_id} value={series.document_id}>
+                  {series.name} · {series.reference_year ? series.reference_year + ' · ' : ''}Versão{' '}
+                  {series.version}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {draft ? (
           <>
             <p>
@@ -272,6 +296,7 @@ export function FleetForm({
             context={context}
             purpose="vehicle_document"
             parentRef={base?.id}
+            replacing={selectedSeries}
             vehicleMetadata
             onReady={setDraft}
           />
@@ -315,11 +340,20 @@ export function FleetForm({
       <RevisionFeedback
         issue={projectChanged ? undefined : command.issue}
         context={context}
-        path={base ? target + '?view=edit' : null}
-        schema={vehicleDetail}
+        path={base ? target + '?view=edit-v2' : null}
+        schema={vehicleEdit}
         previousRevision={base?.revision}
         values={(v) => [
           ['Placa', v.plate],
+          ...(selectedSeries
+            ? [
+                [
+                  'Série documental',
+                  v.document_series.find((s) => s.document_id === seriesId)?.version.toString() ??
+                    'Indisponível',
+                ] as [string, string],
+              ]
+            : []),
           ['Unidade', v.unit_name],
           ['Município', v.municipality_name ?? 'Não informado'],
           ['Marca', v.make ?? 'Não informada'],

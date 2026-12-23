@@ -157,7 +157,7 @@ export function LinkAccount({
                   onChange={(e) => {
                     setEmployeeId(e.target.value)
                     setAccepted(false)
-                    setErrors({})
+                    if (e.target.value) setErrors((previous) => ({ ...previous, employee_id: '' }))
                     command.reset()
                   }}
                   required
@@ -219,6 +219,10 @@ export function LinkAccount({
             autoComplete="off"
             required
             error={errors.email}
+            onChange={(value) => {
+              if (errors.email && email.safeParse(value).success)
+                setErrors((previous) => ({ ...previous, email: '' }))
+            }}
           />
           <label className="auth-field">
             Grupo inicial
@@ -363,7 +367,13 @@ export function ChangeLogin({
                   acesso atual continua válido.
                 </p>
               </div>
-              <CommandFeedback issue={cmd.issue} />
+              <CommandFeedback
+                issue={cmd.issue}
+                onReopen={() => {
+                  cmd.reset()
+                  reload()
+                }}
+              />
               <div className="platform-actions">
                 <Button type="submit" disabled={cmd.busy}>
                   {cmd.busy ? 'Enviando…' : 'Enviar verificação'}

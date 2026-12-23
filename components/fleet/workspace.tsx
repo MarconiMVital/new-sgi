@@ -15,7 +15,7 @@ import { SuccessNotice } from '@/components/ui/feedback'
 import { listReturnHref } from '@/components/ui/list-navigation'
 import type { Scope } from '@/lib/auth/contracts'
 import type { SessionPermissions } from '@/lib/permissions/contracts'
-import { vehicleDetail } from '@/lib/fleet/contracts'
+import { vehicleScreenData } from '@/lib/fleet/contracts'
 import { FleetList } from './list'
 import { FleetForm } from './form'
 import { VehicleDetails, VehicleHistoryPanel } from './detail'
@@ -57,9 +57,9 @@ export function FleetScreen({
   const detail = useRead(
     context,
     allowed && !saved && 'id' in page && mode !== 'history'
-      ? 'vehicles/' + page.id + (mode === 'edit' ? '?view=edit' : '')
+      ? 'vehicles/' + page.id + (mode === 'edit' ? '?view=edit-v2' : '')
       : null,
-    vehicleDetail,
+    vehicleScreenData,
     true,
   )
   let title = 'Registro veicular',
@@ -105,7 +105,7 @@ export function FleetScreen({
       <FleetNotifications
         context={context}
         read={access.fleet_read}
-        combined={access.request_read}
+        combined={access.request_read || access.protocol_read}
       />
     )
   } else if (mode === 'list') {

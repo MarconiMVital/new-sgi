@@ -315,3 +315,31 @@ test('a inbox v2 consulta a projeção financeira e rejeita decisão malformada'
   result = [{ ...decision, decision: 'returned' }]
   expect((await call('notifications?view=workspace-v2')).status).toBe(503)
 })
+
+test('a edição v2 só aceita as chaves mínimas das séries documentais', async () => {
+  const series = { document_id: key, name: 'CRLV', kind: 'crlv', reference_year: 2026, version: 1 }
+  result = { ...detail, document_series: [series] }
+  expect((await call('vehicles/' + id + '?view=edit-v2')).status).toBe(200)
+  result = { ...detail, document_series: [{ ...series, file_id: id }] }
+  expect((await call('vehicles/' + id + '?view=edit-v2')).status).toBe(503)
+})
+
+test('o protocolo de materiais usa exclusivamente a projeção de inbox v3', async () => {
+  const protocol = {
+    id,
+    source: 'material',
+    protocol_id: unit,
+    creator_name: 'Gestor',
+    occurred_at: notice.occurred_at,
+    read_at: null,
+    email_state: 'pending',
+  }
+  result = [protocol]
+  expect((await (await call('notifications?view=workspace-v3')).json()).data).toEqual([protocol])
+  expect(rows.mock.lastCall?.[0]).toContain('workspace_notifications_v3')
+  expect((await call('notifications?view=workspace-v2')).status).toBe(503)
+  result = { ...protocol, read_at: notice.occurred_at }
+  expect((await call('notifications/' + id + '/read?view=workspace-v3', 'PUT', {})).status).toBe(
+    200,
+  )
+})

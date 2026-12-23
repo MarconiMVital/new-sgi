@@ -10,6 +10,7 @@ import { z } from 'zod'
 import type { verifyAllowances } from './allowances-dev-check.ts'
 import type { verifySettlements } from './settlements-dev-check.ts'
 import { accountPreviewHeaders, pinAccountPreview } from './account-preview.ts'
+import { samplePng, uploadDevFixture } from './files-sample.ts'
 import { catalogSmokeOrigin } from './catalogs-dev-check.ts'
 import { authorizePreviewPage } from '../tests/e2e/preview-access.ts'
 
@@ -155,11 +156,20 @@ export async function runRequestSmoke(
   transportOnly: boolean,
   financeJourney?: typeof verifyAllowances,
   settlementJourney?: typeof verifySettlements,
+  materialsOnly = false,
 ) {
   const origin = catalogSmokeOrigin(mode, process.env)
   const preview = mode === '--preview'
   const pin = preview ? await pinAccountPreview(process.env) : null
-  const spec = settlementJourney ? '16' : financeJourney ? '15' : transportOnly ? '13' : '12'
+  const spec = settlementJourney
+    ? '16'
+    : financeJourney
+      ? '15'
+      : transportOnly
+        ? '13'
+        : materialsOnly
+          ? '12-materials'
+          : '12'
   const folder = 'artifacts/preview/spec' + spec + '-' + (pin?.receipt.sha ?? 'pre-merge')
   mkdirSync(folder, { recursive: true })
   const run = 'SPEC' + spec + '-' + randomUUID()
@@ -190,8 +200,8 @@ export async function runRequestSmoke(
       timeout: 45000,
       headers: {
         Origin: origin,
-        ...(method === 'GET' && /^requests(?:[/?]|$)/.test(path)
-          ? { 'X-SGI-Request-View': settlementJourney ? '4' : '3' }
+        ...((materialsOnly || method === 'GET') && /^requests(?:[/?]|$)/.test(path)
+          ? { 'X-SGI-Request-View': materialsOnly ? '5' : settlementJourney ? '4' : '3' }
           : {}),
         ...(settlementJourney && path.startsWith('allowances')
           ? { 'X-SGI-Allowance-View': '2' }
@@ -276,6 +286,7 @@ export async function runRequestSmoke(
     )
     return list.filter((n) => n.source === 'request').filter((n) => n.request_id === id)
   }
+  let unbound: { ctx: BrowserContext; id: string } | undefined
   let stage = 'origem e preflight'
   let failed = false
   try {
@@ -344,10 +355,9 @@ export async function runRequestSmoke(
     const matches = authorRows.filter((p) => p.label === authorName)
     assert.equal(matches.length, 1)
     const authorEmployee = matches[0]!.employee_id
-    const passengerId = transportOnly
-      ? authorEmployee
-      : uid.parse(process.env.SGI_TEST_PASSENGER_ID)
-    if (!transportOnly) assert.notEqual(authorEmployee, passengerId)
+    const passengerId =
+      transportOnly || materialsOnly ? authorEmployee : uid.parse(process.env.SGI_TEST_PASSENGER_ID)
+    if (!transportOnly && !materialsOnly) assert.notEqual(authorEmployee, passengerId)
     let cursor: string | null = null
     let found = false
     do {
@@ -394,6 +404,190 @@ export async function runRequestSmoke(
       notes: run,
     }
     const selections = [{ stage: 'common', transport: 'company_vehicle', vehicle_id: car.id }]
+    if (materialsOnly) {
+      stage = 'partes elegíveis da empresa de ensaio'
+      const findAccount = async (actor: Actor) => {
+        const name = actor.session.employee_name
+        const matches = envelope(
+          await protectedApi(
+            requester.ctx,
+            'requests/shipment-parties?q=' + encodeURIComponent(name) + '&limit=100',
+            200,
+          ),
+          z.array(z.object({ id: uid, name: z.string() })),
+        ).filter((p) => p.name === name)
+        assert.equal(matches.length, 1)
+        return matches[0]!.id
+      }
+      const recipient = await findAccount(manager),
+        sender = await findAccount(requester)
+      const attachments: { file_id: string; draft_handle?: string }[] = []
+      if (preview) {
+        stage = 'anexo privado do rascunho de materiais'
+        const bytes = samplePng(803)
+        const reserved = envelope(
+          await protectedApi(
+            requester.ctx,
+            'files',
+            201,
+            'POST',
+            {
+              name: 'material-sintetico.png',
+              media_type: 'image/png',
+              size_bytes: bytes.length,
+              purpose: 'material_attachment',
+            },
+            randomUUID(),
+          ),
+          z.object({ id: uid, ticket: z.string(), draft_handle: z.string(), upload_url: z.url() }),
+        )
+        unbound = { ctx: requester.ctx, id: reserved.id }
+        await uploadDevFixture(reserved, origin, bytes)
+        const sameKey = randomUUID(),
+          end = Date.now() + 240_000
+        while (true) {
+          const inspected = envelope(
+            await protectedApi(
+              requester.ctx,
+              'files/' + reserved.id + '/completion',
+              [200, 202],
+              'POST',
+              {},
+              sameKey,
+            ),
+            z.object({ state: z.enum(['pending', 'approved']) }),
+          )
+          if (inspected.state === 'approved') break
+          if (Date.now() > end) throw Error('Inspeção de anexo em espera.')
+          await wait(5000)
+        }
+        attachments.push({ file_id: reserved.id, draft_handle: reserved.draft_handle })
+      }
+      const shipment = {
+        transport_need: 'Transporte em caixa',
+        items: [{ description: 'Material de ensaio', quantity: 2 }],
+        recipient_account_id: recipient,
+        shipment_notes: run,
+        attachments,
+      }
+      const materialForm = {
+        kind: 'materials',
+        origin: form.origin,
+        destination: form.destination,
+        departure_date: form.departure_date,
+        departure_time: form.departure_time,
+        project_ids: form.project_ids,
+        project_revisions: form.project_revisions,
+        shipment,
+        notes: run,
+      }
+      const materialState = z.object({
+        kind: z.enum(['people', 'materials', 'mixed']),
+        state: z.string(),
+        created_by: uid,
+        creation_mode: z.string(),
+        projects: z.array(project),
+        participants: z.array(participant),
+        finance_state: z.string(),
+        shipment: z.object({
+          protocol_id: uid.nullable(),
+          attachments: z.array(z.object({ id: uid })),
+          sender: z.object({ id: uid }),
+          recipient: z.object({ id: uid }),
+          items: z.array(z.object({ quantity: z.int() })),
+        }),
+        events: z.array(
+          z.object({
+            snapshot: z.object({
+              shipment: z.object({ items: z.array(z.object({ quantity: z.int() })) }),
+            }),
+          }),
+        ),
+      })
+      const materialDetail = async (a: Actor, id: string) =>
+        envelope(await protectedApi(a.ctx, 'requests/' + id, 200), materialState)
+      stage = 'envio, devolução e correção dos materiais'
+      const created = await command(requester, 'requests', materialForm)
+      unbound = undefined
+      const path = 'requests/' + created.id
+      let data = await materialDetail(requester, created.id)
+      assert.deepEqual(
+        [
+          data.kind,
+          data.state,
+          data.shipment.protocol_id,
+          data.shipment.sender.id,
+          data.participants.length,
+        ],
+        ['materials', 'pending', null, sender, 0],
+      )
+      materialForm.project_revisions[office.id] = data.projects[0]!.revision
+      await protectedApi(other.ctx, path, [403, 404])
+      const returned = await decision(lead, created, 'return', 'Conferir quantidade')
+      const corrected = await command(requester, path + '/resubmissions', {
+        ...materialForm,
+        revision: returned.revision,
+        shipment: {
+          ...shipment,
+          attachments: attachments.map((a) => ({ file_id: a.file_id })),
+          items: [{ description: 'Material de ensaio', quantity: 3 }],
+        },
+      })
+      data = await materialDetail(requester, created.id)
+      assert.deepEqual(
+        data.events.map((e) => e.snapshot.shipment.items[0]?.quantity),
+        [2, 2, 3],
+      )
+      const approve = {
+        decision: 'approve',
+        revision: corrected.revision,
+        assignments: [{ stage: 'common', transport: 'rental' }],
+        reviewed_allowances: [],
+      }
+      const key = randomUUID()
+      const approved = await command(lead, path + '/decisions', approve, key)
+      assert.deepEqual(await command(lead, path + '/decisions', approve, key), approved)
+      data = await materialDetail(requester, created.id)
+      assert.ok(data.shipment.protocol_id)
+      assert.equal(data.shipment.items[0]?.quantity, 3)
+      assert.deepEqual(
+        data.shipment.attachments.map((a) => a.id),
+        attachments.map((a) => a.file_id),
+      )
+      await screen(requester, '/workspace/' + path, 'materials-approved', (p) =>
+        p.getByText(data.shipment.protocol_id!, { exact: true }).first(),
+      )
+      stage = 'criação direta mista com remetente distinto e verba em avaliação'
+      const directKey = randomUUID()
+      const mixed = {
+        ...form,
+        kind: 'mixed',
+        shipment: { ...shipment, attachments: [], sender_account_id: sender },
+        assignments: [{ stage: 'common', transport: 'rental' }],
+        reviewed_allowances: [{ employee_id: passengerId, reviewed_cents: '10000' }],
+      }
+      const direct = await command(lead, 'requests', mixed, directKey)
+      assert.deepEqual(await command(lead, 'requests', mixed, directKey), direct)
+      data = await materialDetail(lead, direct.id)
+      assert.deepEqual(
+        [
+          data.kind,
+          data.creation_mode,
+          data.state,
+          data.finance_state,
+          data.shipment.sender.id,
+          data.shipment.recipient.id,
+        ],
+        ['mixed', 'direct', 'approved', 'awaiting_finance', sender, recipient],
+      )
+      assert.notEqual(data.created_by, sender)
+      assert.ok(data.shipment.protocol_id)
+      stages.push(
+        'Materiais enviados, devolvidos, corrigidos com histórico, aprovados com um protocolo e consultados em desktop e celular.',
+        'Mista direta aprovada com autor distinto do remetente, protocolo e verba em avaliação. Replays preservaram os resultados.',
+      )
+      return
+    }
     if (settlementJourney) {
       stage = 'A34 com responsáveis distintos por decisão, registro e consulta'
       const actors = [...Object.values(fleet), files.writer, files.other]
@@ -789,6 +983,18 @@ export async function runRequestSmoke(
       process.exitCode = 1
       stage = 'conferência final do deployment'
     }
+    if (unbound)
+      await protectedApi(
+        unbound.ctx,
+        'files/' + unbound.id + '/cancellation',
+        [200, 409],
+        'POST',
+        {},
+        randomUUID(),
+      ).catch(() => {
+        failed = true
+        process.exitCode = 1
+      })
     for (const ctx of sessions.keys()) {
       try {
         await protectedApi(ctx, 'auth/logout', 200, 'POST', {})
@@ -824,5 +1030,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.argv.includes('--preflight'),
     !process.argv.includes('--manager-without-request-grant'),
     process.argv.includes('--transport'),
+    undefined,
+    undefined,
+    process.argv.includes('--materials'),
   )
 }

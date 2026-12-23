@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { formatInstant } from '@/lib/format'
-import type { TripDetail } from '@/lib/requests/transport'
+import { z } from 'zod'
+import { saoPauloTime } from './trip-time'
+import { transportWrites, type TripDetail } from '@/lib/requests/transport'
 import { dateLabel, transportLabels } from './model'
 import { requestsRoot } from './routes'
 
@@ -121,9 +123,17 @@ export function TripReceipt({
     </Button>
   )
   if (mode === 'usage') {
-    const lines = data.usage.filter(
-      (u) => u.vehicle_id === event?.changes.vehicle_id && u.day === event?.changes.day,
+    const snapshot = transportWrites.usage.shape.entries.safeParse(
+      event?.operation === 'trips.usage' ? event.changes.after : undefined,
     )
+    if (!snapshot.success)
+      return (
+        <div className="request-form">
+          <p>Quilometragem indisponível nesta revisão.</p>
+          <div className="platform-actions">{done}</div>
+        </div>
+      )
+    const lines = snapshot.data
     const total = lines.reduce(
       (sum, line) =>
         sum +
@@ -144,6 +154,23 @@ export function TripReceipt({
       </div>
     )
   }
+  const dates = z
+    .object({ return_date: z.iso.date().nullable(), effective_end: z.iso.date() })
+    .safeParse(
+      event?.operation === 'trips.finish' || event?.operation === 'trips.extend'
+        ? event.changes
+        : undefined,
+    )
+  const moment = event && saoPauloTime(new Date(event.at))
+  const status =
+    dates.success && moment
+      ? moment < data.departure_date + 'T' + data.departure_time
+        ? 'scheduled'
+        : moment.slice(0, 10) > dates.data.effective_end
+          ? 'ended'
+          : 'in_progress'
+      : null
+  const missing = 'Indisponível nesta revisão'
   const replacement = data.assignments.find((a) => a.id === event?.changes.assignment_id)
   const previous = data.assignments.find((a) => a.id === replacement?.replaces_id)
   const current = data.assignments.filter((a) => a.vehicle_id && !a.valid_until)
@@ -178,15 +205,15 @@ export function TripReceipt({
             <>
               <div>
                 <dt>Situação</dt>
-                <dd>{statusLabels[data.status]}</dd>
+                <dd>{status ? statusLabels[status] : missing}</dd>
               </div>
               <div>
                 <dt>Retorno efetivo</dt>
-                <dd>{dateLabel(data.effective_end)}</dd>
+                <dd>{dates.success ? dateLabel(dates.data.effective_end) : missing}</dd>
               </div>
               <div>
                 <dt>Previsão original</dt>
-                <dd>{dateLabel(data.return_date)}</dd>
+                <dd>{dates.success ? dateLabel(dates.data.return_date) : missing}</dd>
               </div>
             </>
           )}
@@ -201,7 +228,7 @@ export function TripReceipt({
         <div className="platform-actions">{done}</div>
       </section>
       <aside className="platform-card">
-        <h2>Disponibilidade</h2>
+        <h2>Disponibilidade atual</h2>
         {(mode === 'transport' && previous ? [previous] : current)
           .filter((a) => a.vehicle_id)
           .map((a) => (

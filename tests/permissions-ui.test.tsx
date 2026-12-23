@@ -613,3 +613,66 @@ test.each([true, false])(
     expect(f.mock.calls.filter(([path]) => path.endsWith('accounts/' + second))).toHaveLength(1)
   },
 )
+
+test.each([false, true])(
+  'concilia mudança de filial e ação simultânea; sobreposição=%s',
+  async (overlap) => {
+    const grant = (unit_id: string): Group['grants'][number] => ({
+      permission: 'service.write',
+      scope: 'unit',
+      unit_id,
+    })
+    const financial: Group['grants'][number] = {
+      permission: 'allowance.decide',
+      scope: 'org',
+      unit_id: null,
+    }
+    let revision = 1
+    const fetcher = api((path, request) => {
+      if (path.startsWith('units?'))
+        return ok(
+          [
+            [first, 'Aurora'],
+            [second, 'Bauru'],
+            [third, 'Campinas'],
+          ].map(([id, name]) => ({ id, name, kind: 'branch', revision: 1, city: null })),
+        )
+      if (path !== 'groups/' + third) return
+      if (!request.method)
+        return ok({
+          ...team,
+          revision,
+          grants: revision === 1 ? [grant(first)] : [grant(overlap ? third : first), financial],
+        })
+      if (revision === 1) {
+        revision++
+        return failure('STALE_REVISION')
+      }
+    })
+    show('edit', third)
+    await screen.findByRole('option', { name: 'Bauru' })
+    fireEvent.change(screen.getByLabelText(/^Filial de/), { target: { value: second } })
+    click('Salvar grupo')
+    await screen.findByRole('alert')
+    expect(button('Salvar grupo')).toBeDisabled()
+    click('Reabrir cadastro')
+    await screen.findByText(/Revisão 2/)
+    if (overlap) {
+      expect(button('Salvar grupo')).toBeDisabled()
+      expect(screen.getByText('Original · Aurora')).toBeVisible()
+      expect(button('Usar versão consultada · Campinas')).toBeVisible()
+      click('Usar minha edição · Bauru')
+    }
+    expect(screen.getByRole('checkbox', { name: /Avaliar verba individual/ })).toBeChecked()
+    click('Salvar grupo')
+    await screen.findByRole('heading', { name: 'Grupo salvo' })
+    const patches = fetcher.mock.calls.filter(([, req]) => req.method === 'PATCH')
+    expect(patches).toHaveLength(2)
+    const saved = JSON.parse(String(patches[1]![1].body))
+    expect(saved).toEqual({
+      revision: 2,
+      grants: expect.arrayContaining([grant(second), financial]),
+    })
+    expect(saved.grants).toHaveLength(2)
+  },
+)

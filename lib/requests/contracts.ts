@@ -84,7 +84,7 @@ const requestInput = z.strictObject({
   allowances: z.array(requestedAllowance),
   notes: z.string().trim().nullish(),
 })
-function checkTrip(v: z.infer<typeof requestInput>, ctx: z.RefinementCtx) {
+function checkTrip(v: Omit<z.infer<typeof requestInput>, 'kind'>, ctx: z.RefinementCtx) {
   const invalid = (field: keyof typeof v) =>
     ctx.addIssue({ code: 'custom', path: [field], message: 'Confira o campo informado.' })
   if (v.return_date && v.return_date < v.departure_date) invalid('return_date')
@@ -111,6 +111,87 @@ export const createRequest = requestInput
   })
   .superRefine(checkTrip)
 export const resubmitRequest = requestInput.extend({ revision }).superRefine(checkTrip)
+export const requestKind = z.enum(['people', 'materials', 'mixed'])
+export type RequestKind = z.infer<typeof requestKind>
+export const shipmentParty = z.strictObject({ id, name })
+export const shipmentPartiesQuery = directoryQuery.pick({ q: true, limit: true, cursor: true })
+const shipmentItem = z.strictObject({
+  description: z.string().trim().min(1),
+  quantity: z.int().positive().max(2147483647),
+})
+const attachmentInput = z.strictObject({
+  file_id: id,
+  draft_handle: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+})
+const shipmentInput = z.strictObject({
+  transport_need: z.string().trim().min(1),
+  items: z.array(shipmentItem).min(1),
+  recipient_account_id: id,
+  sender_account_id: id.optional(),
+  shipment_notes: z.string().trim().nullish(),
+  attachments: z
+    .array(attachmentInput)
+    .refine((values) => new Set(values.map((v) => v.file_id.toLowerCase())).size === values.length)
+    .optional(),
+})
+const shipmentSnapshot = z.strictObject({
+  transport_need: name,
+  items: z.array(shipmentItem).min(1),
+  recipient: shipmentParty,
+  sender: shipmentParty,
+  shipment_notes: z.string().nullable(),
+  attachments: z.array(shipmentParty),
+  protocol_id: id.nullable(),
+})
+const materials = requestInput
+  .pick({
+    origin: true,
+    destination: true,
+    departure_date: true,
+    departure_time: true,
+    return_date: true,
+    project_ids: true,
+    project_revisions: true,
+    notes: true,
+  })
+  .extend({ kind: z.literal('materials'), shipment: shipmentInput })
+const mixed = requestInput.extend({ kind: z.literal('mixed'), shipment: shipmentInput })
+const directFields = {
+  assignments: assignments.optional(),
+  reviewed_allowances: z.array(directReview).optional(),
+}
+function checkMaterials(v: z.infer<typeof materials>, ctx: z.RefinementCtx) {
+  if (v.return_date && v.return_date < v.departure_date)
+    ctx.addIssue({ code: 'custom', path: ['return_date'], message: 'Confira a data de retorno.' })
+  const projects = new Set(v.project_ids.map((id) => id.toLowerCase()))
+  if (Object.keys(v.project_revisions ?? {}).some((key) => !projects.has(key)))
+    ctx.addIssue({ code: 'custom', path: ['project_revisions'], message: 'Confira os projetos.' })
+}
+export const v5CreateRequest = z.discriminatedUnion('kind', [
+  createRequest,
+  mixed.extend(directFields).superRefine(checkTrip),
+  materials
+    .extend({
+      assignments: z
+        .array(companyAssignment.or(externalAssignment).refine((a) => a.stage === 'common'))
+        .length(1)
+        .optional(),
+      reviewed_allowances: z.array(directReview).length(0).optional(),
+    })
+    .superRefine(checkMaterials),
+])
+export const v5ResubmitRequest = z.discriminatedUnion('kind', [
+  resubmitRequest,
+  mixed
+    .extend({ revision, shipment: shipmentInput.omit({ sender_account_id: true }) })
+    .superRefine(checkTrip),
+  materials
+    .extend({ revision, shipment: shipmentInput.omit({ sender_account_id: true }) })
+    .superRefine(checkMaterials),
+])
 export const decideRequest = z.discriminatedUnion('decision', [
   z.strictObject({
     revision,
@@ -242,8 +323,24 @@ export const legacyRequestDetail = requestDetail.extend({
   ...legacySnapshot.shape,
   events: z.array(requestDetail.shape.events.element.extend({ snapshot: legacySnapshot })),
 })
+export const v5RequestList = z.array(requestSummary.extend({ kind: requestKind }))
+const v5SnapshotFields = { kind: requestKind, shipment: shipmentSnapshot.nullable() }
+const v5Snapshot = requestSnapshot.extend(v5SnapshotFields)
+export const v5RequestDetail = v4RequestDetail.extend({
+  ...v5SnapshotFields,
+  events: z.array(requestDetail.shape.events.element.extend({ snapshot: v5Snapshot })),
+})
+// As versões anteriores preservam seus contratos estritos na negociação HTTP.
+const uiShipment = { kind: requestKind.optional(), shipment: shipmentSnapshot.nullish() }
+export const uiRequestDetail = requestDetail.extend({
+  ...uiShipment,
+  events: z.array(
+    requestDetail.shape.events.element.extend({ snapshot: requestSnapshot.extend(uiShipment) }),
+  ),
+})
+export const uiRequestList = z.array(requestSummary.extend({ kind: requestKind.optional() }))
 export type RequestResult = z.infer<typeof requestResult>
-export type RequestDetail = z.infer<typeof requestDetail>
+export type RequestDetail = z.infer<typeof uiRequestDetail>
 export type RequestSummary = z.infer<typeof requestSummary>
 export type CreateRequest = z.infer<typeof createRequest>
 export type ResubmitRequest = z.infer<typeof resubmitRequest>

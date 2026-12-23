@@ -322,6 +322,7 @@ test('reserva pendente limita consultas automáticas e mantém consulta e retoma
       />,
     )
     expect(screen.getByText('Configuração pendente')).toBeVisible()
+    expect(screen.getByText(/Reserva recuperável/)).toBeVisible()
     vi.advanceTimersByTime(90000)
     expect(refresh).toHaveBeenCalledTimes(24)
     vi.advanceTimersByTime(90000)

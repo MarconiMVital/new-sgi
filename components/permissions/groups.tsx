@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { listReturnHref, useListFocus, useListNavigation } from '@/components/ui/list-navigation'
-import { CommandFeedback, TextField, showInvalid } from '@/components/directory/fields'
+import { CommandFeedback, showInvalid } from '@/components/directory/fields'
 import { request, errorMessage } from '@/components/platform/request'
 import { usePlatformCommand, useRead } from '@/components/platform/data'
 import { account } from '@/lib/accounts/contracts'
@@ -31,6 +31,8 @@ import {
   scopeLabels,
   scopeSummary,
 } from './common'
+import { equalGrants, mergeGroupRevision } from './group-revision'
+
 const membershipsByAccount = account.pick({ id: true, groups: true }).strip()
 const groups = group.array()
 const catalog = permissionEntry.array()
@@ -227,12 +229,42 @@ export function GroupEditor({
   done: Completed
 }) {
   const entries = useRead(context, 'permissions', catalog, true)
-  const [original] = useState(item)
-  const [grants, setGrants] = useState<Grant[]>(original?.grants ?? [])
+  const [base, setBase] = useState(item)
+  const [name, setName] = useState(item?.name ?? '')
+  const [grants, setGrants] = useState<Grant[]>(item?.grants ?? [])
+  const [conflicts, setConflicts] = useState<ReturnType<typeof mergeGroupRevision>['conflicts']>([])
+  const [nameConflict, setNameConflict] =
+    useState<ReturnType<typeof mergeGroupRevision>['nameConflict']>()
+  const [sentRevision, setSentRevision] = useState<number>()
+  if (item && base && item.revision !== base.revision) {
+    const merged = mergeGroupRevision(base, name, grants, item)
+    setBase(item)
+    setName(merged.name)
+    setGrants(merged.grants)
+    // Uma nova leitura não resolve por si só uma escolha que ainda estava pendente.
+    const remaining = conflicts
+      .filter((c) => !merged.conflicts.some((n) => n.permission === c.permission))
+      .map((c) => ({ ...c, remote: item.grants.filter((g) => g.permission === c.permission) }))
+      .filter((c) => !equalGrants(c.local, c.remote))
+    setConflicts([...remaining, ...merged.conflicts])
+    setNameConflict(
+      merged.nameConflict ??
+        (nameConflict && name !== item.name ? { ...nameConflict, remote: item.name } : undefined),
+    )
+  }
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState<number>()
   const command = usePlatformCommand(context, mutationResult, true)
-  const needsBranches = grants.some((g) => g.scope === 'unit')
+  const needsBranches = [
+    ...grants,
+    ...(item?.grants ?? []),
+    ...conflicts.flatMap((c) => [...c.previous, ...c.local, ...c.remote]),
+  ].some((g) => g.scope === 'unit')
+  const blocked = !!(
+    nameConflict ||
+    conflicts.length ||
+    (item && command.issue?.code === 'STALE_REVISION' && sentRevision === item.revision)
+  )
   const branches = useBranches(context, needsBranches && !item?.protected && !item?.deactivated)
   const existingPath = 'groups/' + item?.id
   if (item?.deactivated || item?.protected)
@@ -257,6 +289,7 @@ export function GroupEditor({
     )
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (blocked) return
     const form = e.currentTarget
     const result = createGroup.safeParse({ name: new FormData(form).get('name'), grants })
     if (!result.success) {
@@ -278,21 +311,13 @@ export function GroupEditor({
       return
     }
     setErrors({})
-    const changedName =
-      item && result.data.name !== original?.name && result.data.name !== item.name
-    const sameGrants = (list: Grant[]) =>
-      list
-        .map((g) => [g.permission, g.scope, g.unit_id].join('/'))
-        .sort()
-        .join('|')
-    const changedGrants =
-      item &&
-      sameGrants(grants) !== sameGrants(original?.grants ?? []) &&
-      sameGrants(grants) !== sameGrants(item.grants)
+    const changedName = item && result.data.name !== item.name
+    const changedGrants = item && !equalGrants(grants, item.grants)
     if (item && !changedName && !changedGrants) {
       setErrors({ grants: 'Altere o nome ou uma permissão antes de salvar.' })
       return
     }
+    setSentRevision(item?.revision)
     const saved = await command.send(
       item ? existingPath : 'groups',
       item
@@ -338,7 +363,12 @@ export function GroupEditor({
   function renderGrant(entry: PermissionEntry) {
     const active = grants.filter((g) => g.permission === entry.code)
     return (
-      <div className="permission-choice" key={entry.code}>
+      <fieldset
+        className="permission-choice"
+        aria-label={actionLabels[entry.code] ?? entry.code}
+        key={entry.code}
+        disabled={conflicts.some((c) => c.permission === entry.code)}
+      >
         <label className="permission-check">
           <input
             type="checkbox"
@@ -376,8 +406,19 @@ export function GroupEditor({
             Adicionar outra filial
           </Button>
         )}
-      </div>
+      </fieldset>
     )
+  }
+  function describeGrant(g: Grant) {
+    if (g.scope !== 'unit') return scopeLabels[g.scope] ?? g.scope
+    if (!g.unit_id) return 'Filial a selecionar'
+    if (!branches.rows) return 'Consultando filial…'
+    return (
+      branches.rows.find((u) => u.id === g.unit_id)?.name ?? 'Filial indisponível · ' + g.unit_id
+    )
+  }
+  function describeGrants(list: Grant[]) {
+    return list.length ? list.map(describeGrant).join(', ') : 'Sem concessão'
   }
   return (
     <form onSubmit={save} className="platform-form" noValidate aria-busy={command.busy}>
@@ -392,18 +433,92 @@ export function GroupEditor({
             <ul>
               {item.grants.map((g) => (
                 <li key={[g.permission, g.scope, g.unit_id].join('/')}>
-                  {actionLabels[g.permission] ?? g.permission} · {scopeLabels[g.scope] ?? g.scope}
+                  {actionLabels[g.permission] ?? g.permission} · {describeGrant(g)}
                 </li>
               ))}
             </ul>
             <p>
-              Reabra o cadastro e confira a revisão consultada com sua edição antes de salvar
-              novamente.
+              {sentRevision === item.revision
+                ? 'Reabra o cadastro para comparar as alterações.'
+                : 'Confira as alterações e salve a revisão atualizada.'}
             </p>
           </div>
         )}
+        {nameConflict && (
+          <fieldset className="platform-notice warning">
+            <legend>Conflito no nome do grupo</legend>
+            <p>Original · {nameConflict.previous}</p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setName(nameConflict.local)
+                setNameConflict(undefined)
+              }}
+            >
+              Usar minha edição · {nameConflict.local}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setName(nameConflict.remote)
+                setNameConflict(undefined)
+              }}
+            >
+              Usar versão consultada · {nameConflict.remote}
+            </Button>
+          </fieldset>
+        )}
+        {conflicts.map((c) => (
+          <fieldset key={c.permission} className="platform-notice warning">
+            <legend>Conflito em {actionLabels[c.permission] ?? c.permission}</legend>
+            <p>Original · {describeGrants(c.previous)}</p>
+            {(
+              [
+                ['Usar minha edição', c.local],
+                ['Usar versão consultada', c.remote],
+              ] as const
+            ).map(([label, choice]) => (
+              <Button
+                key={label}
+                disabled={
+                  !branches.rows &&
+                  [...c.local, ...c.remote, ...c.previous].some((g) => g.scope === 'unit')
+                }
+                variant="outline"
+                onClick={() => {
+                  setGrants((current) => [
+                    ...current.filter((g) => g.permission !== c.permission),
+                    ...choice,
+                  ])
+                  setConflicts((current) =>
+                    current.filter((other) => other.permission !== c.permission),
+                  )
+                }}
+              >
+                {label} · {describeGrants(choice)}
+              </Button>
+            ))}
+          </fieldset>
+        ))}
         <div className="permission-group-fields">
-          <TextField name="name" label="Nome" initial={item?.name} error={errors.name} required />
+          <div className="auth-field">
+            <label htmlFor="name">Nome</label>
+            <input
+              id="name"
+              name="name"
+              required
+              value={name}
+              disabled={!!nameConflict}
+              onChange={(event) => setName(event.currentTarget.value)}
+              aria-invalid={!!errors.name}
+              aria-describedby={errors.name ? 'name-error' : undefined}
+            />
+            {errors.name && (
+              <p id="name-error" className="auth-error">
+                {errors.name}
+              </p>
+            )}
+          </div>
           <div className="directory-property">
             <span>Escopo</span>
             <output>{scopeSummary(grants)}</output>
@@ -432,7 +547,7 @@ export function GroupEditor({
         <CommandFeedback issue={command.issue} onReopen={reload} />
       </section>
       <div className="platform-actions">
-        <Button type="submit" disabled={!entries.data || command.busy}>
+        <Button type="submit" disabled={!entries.data || command.busy || blocked}>
           {command.busy ? 'Salvando…' : 'Salvar grupo'}
         </Button>
         {item && (

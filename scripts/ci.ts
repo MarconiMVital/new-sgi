@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
 import { z } from 'zod'
+import { accountPreviewHost, pinAccountPreview } from './account-preview.ts'
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
 const name = z.string().regex(/^[a-zA-Z0-9_-]+$/)
@@ -197,6 +198,33 @@ export async function verifyPreview(env: Source) {
   throw new CheckError('Busca do deployment READY · Preview da develop indisponível ou divergente.')
 }
 
+export async function verifyDevelopAlias(env: Source, immutable: string) {
+  const config = preview.parse(env)
+  const read = (path: string) => {
+    const params = new URLSearchParams({ teamId: config.VERCEL_ORG_ID })
+    if (path.startsWith('/v13/')) params.set('withGitRepoInfo', 'true')
+    return readJSON('https://api.vercel.com' + path + '?' + params, {
+      Authorization: 'Bearer ' + config.VERCEL_TOKEN,
+    })
+  }
+  const current = deployment
+    .extend({ id: z.string().regex(/^dpl_[A-Za-z0-9]+$/) })
+    .parse(await read('/v13/deployments/' + new URL(immutable).hostname))
+  if (
+    immutable !== 'https://' + current.url ||
+    current.ownerId !== config.VERCEL_ORG_ID ||
+    current.projectId !== config.VERCEL_PROJECT_ID ||
+    current.gitSource.sha !== config.GITHUB_SHA ||
+    String(current.gitSource.repoId) !== config.GITHUB_REPOSITORY_ID
+  )
+    throw new CheckError('O deployment imutável diverge do commit integrado.')
+  await pinAccountPreview(
+    { SGI_PREVIEW_SHA: config.GITHUB_SHA, SGI_PREVIEW_DEPLOYMENT_ID: current.id },
+    read,
+  )
+  return 'https://' + accountPreviewHost
+}
+
 if (import.meta.main) {
   if (process.argv[2] === 'supabase') {
     // Ignorar credenciais globais e o ambiente local do Next.js.
@@ -210,7 +238,8 @@ if (import.meta.main) {
   } else if (process.argv[2] === 'promotion') await verifyPromotion(process.env)
   else if (process.argv[2] === 'preview' && process.env.GITHUB_OUTPUT) {
     const url = await verifyPreview(process.env)
-    appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`)
+    const alias = await verifyDevelopAlias(process.env, url)
+    appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\nalias=${alias}\n`)
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,

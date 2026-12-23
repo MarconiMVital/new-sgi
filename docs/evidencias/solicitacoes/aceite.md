@@ -1,5 +1,7 @@
 # Aceite da SPEC 12 · viagens de Pessoas
 
+A tabela inicial registra o alcance do ensaio de Pessoas realizado em 21/12/2026. Para os ajustes de Materiais e Mista de 23/12/2026, consulte a [matriz por critério](../auditoria-specs-01-16.md) e o [contrato atual](../../solicitacoes.md).
+
 | Critério | Cenário | Evidência local e fronteira de integração |
 | --- | --- | --- |
 | A01 e A34 | Solicitante indica colaborador sem conta, veículo por tipo e verba de R$ 120,00. A matriz escolhe veículo ativo e revisa para R$ 100,00. | A viagem fica aprovada, com uma atribuição e uma verba em avaliação. A decisão financeira individual e a independência após essa decisão aguardam a SPEC 15. [SQL](../../../supabase/tests/requests.sql) |
