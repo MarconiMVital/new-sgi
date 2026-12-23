@@ -267,13 +267,12 @@ export function GroupEditor({
     (item && command.issue?.code === 'STALE_REVISION' && sentRevision === item.revision)
   )
   const branches = useBranches(context, needsBranches && !item?.protected && !item?.deactivated)
-  const staleSave =
-    command.issue?.code === 'STALE_REVISION' && sentRevision !== undefined && confirm === undefined
+  const staleSave = command.issue?.code === 'STALE_REVISION' && sentRevision !== undefined
   const revision = item?.revision
   const firstConflict = nameConflict ? 'name' : conflicts[0]?.permission
   const waitingForUnits = !!firstConflict && !branches.rows && needsBranches
   useEffect(() => {
-    if (!staleSave) return
+    if (!staleSave || formRef.current?.querySelector('dialog')) return
     let selector = 'button[type="submit"]'
     if (sentRevision === revision) selector = '[data-revision-feedback] button'
     else if (firstConflict) selector = '[data-revision-choice]'

@@ -670,6 +670,10 @@ test.each([false, true])(
       click('Usar minha edição · Bauru')
     }
     expect(button('Salvar grupo')).toHaveFocus()
+    const deactivate = button('Desativar grupo')
+    fireEvent.click(deactivate)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
+    expect(deactivate).toHaveFocus()
     expect(screen.getByRole('checkbox', { name: /Avaliar verba individual/ })).toBeChecked()
     click('Salvar grupo')
     await screen.findByRole('heading', { name: 'Grupo salvo' })
