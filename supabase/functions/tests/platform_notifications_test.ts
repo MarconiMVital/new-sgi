@@ -109,7 +109,12 @@ Deno.test('alertas hospedados identificam o recurso, o percentual e a gravidade'
 Deno.test('instrução hospedada usa o modelo Brevo existente e o código da empresa', async () => {
   const r = await run({ mode: 'development' })
   check(r.letters[0]?.templateId === 12)
-  check(JSON.stringify(r.letters[0]?.params).includes('http://localhost:3107/activate'))
+  check(
+    JSON.stringify(r.letters[0]?.params).includes(
+      'https://new-sgi-git-develop-osiris-7bfb.vercel.app/activate',
+    ),
+  )
+  check(!JSON.stringify(r.letters[0]?.params).includes('localhost'))
   check(JSON.stringify(r.letters[0]?.params).includes('NOVA'))
 })
 Deno.test('somente instruções de primeiro acesso usam os destinatários adicionais do Dev', async () => {
