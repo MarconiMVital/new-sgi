@@ -40,3 +40,22 @@ O roteiro de aceitação usa `node scripts/requests-dev-check.ts --dev --materia
 - **SPEC 13.** A aprovação grava `transport_assignments` com veículo, etapa, autor e início de vigência calculado pela partida em `America/Sao_Paulo`. A SPEC 13 usa essa atribuição para substituição, quilometragem e término.
 - **SPECs 15 e 16.** `allowances` conserva o valor solicitado e o revisto pela matriz. A aprovação inicia `awaiting_finance` por beneficiário. O valor final, a decisão financeira individual, os complementos e a prestação pelo uso real têm seus próprios comandos posteriores.
 - **SPEC 14.** A consulta própria das partes e a confirmação de recebimento constituem o fluxo posterior do protocolo. O pedido de materiais, seus anexos, a emissão e a autoria pertencem à solicitação.
+
+### Retomar um documento de protocolo no Dev
+
+O renderizador reserva o mesmo protocolo até seis vezes. O operador do banco consulta a situação e a última retomada no inventário.
+
+```sql
+select org_id, protocol_id, revision, attempts, available_at, state, last_recovery_at
+from sgi.protocol_render_inventory
+where state in ('exhausted', 'ineligible', 'missing_job')
+order by issued_at;
+```
+
+Para uma linha `exhausted`, confirme a recuperação do Storage, da Edge ou do agendador. No SQL do operador, use o UUID do protocolo identificado no inventário e um UUID novo para essa intervenção. Guarde a chave para repetir a mesma tentativa se a resposta for perdida.
+
+```sql
+select sgi.retry_protocol_render(:'protocol_id'::uuid, 'renderer_restored', :'command_id'::uuid);
+```
+
+No exemplo, os nomes precedidos por dois-pontos são variáveis do psql. Os motivos aceitos são `storage_restored`, `renderer_restored` e `worker_restored`. A agenda existente recolhe o job pelo mesmo ID. Consulte o inventário até `rendered` e confira o motivo, o horário e o operador em `sgi.protocol_render_recoveries`. O conteúdo e a revisão vêm da aprovação original. Uma empresa suspensa ou de outra geração exige conciliação do contexto. Um lease em vigor deve terminar ou expirar antes da retomada.
