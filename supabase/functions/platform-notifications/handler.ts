@@ -81,18 +81,11 @@ export function platformWorker(env: Config, send: typeof fetch = fetch) {
             base.origin !== 'https://voiwimgnyneiakdcksot.supabase.co'
       ) return response(503)
       const service = z.string().min(1).parse(env.get('SUPABASE_SERVICE_ROLE_KEY'))
-      const originSchema = local
+      const origin = local
         ? z.url({ protocol: /^http$/, hostname: /^127\.0\.0\.1$|^localhost$/ }).refine((v) =>
           new URL(v).origin === v
-        )
-        : z.enum([
-          'http://127.0.0.1:3107',
-          'http://localhost:3107',
-          'https://new-sgi-git-develop-osiris-7bfb.vercel.app',
-        ])
-      const origin = originSchema.parse(
-        env.get('SGI_APP_ORIGIN') ?? (local ? 'http://127.0.0.1:3107' : undefined),
-      )
+        ).parse(env.get('SGI_APP_ORIGIN') ?? 'http://127.0.0.1:3107')
+        : 'https://new-sgi-git-develop-osiris-7bfb.vercel.app'
       const recipients = recipientPolicy(env, local)
       const sender = (name: string) => z.email().parse(local ? 'acesso@sgi.example' : env.get(name))
       const accessFrom = sender('BREVO_ACCESS_FROM')
