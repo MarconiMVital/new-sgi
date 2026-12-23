@@ -79,6 +79,15 @@ begin
   assert (job->>'id')::uuid=fid;
   assert public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'retry',hash,10000000,null);
   assert (select state='pending' and digest=hash from sgi.files where id=fid);
+  -- Ensaiar a divergência sem consumir a reserva dos testes de retomada abaixo.
+  begin
+    update sgi.file_jobs set available_at=clock_timestamp() where file_id=fid;
+    job:=public.sgi_claim_file_job();
+    assert public.sgi_finish_file_job(fid,(job->>'lease')::uuid,'invalid',repeat('e',64),10000000,'FILE_TYPE_REJECTED');
+    assert (select state='rejected' and error_code='FILE_TYPE_REJECTED' and digest=hash from sgi.files where id=fid);
+    raise exception using errcode='ZX001';
+  exception when sqlstate 'ZX001' then null;
+  end;
   -- A décima primeira falha agenda a última tentativa próxima ao vencimento original.
   update sgi.file_jobs set attempts=10,available_at=clock_timestamp() where file_id=fid;
   job:=public.sgi_claim_file_job();

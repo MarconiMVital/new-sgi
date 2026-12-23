@@ -78,6 +78,22 @@ begin
   assert (select state='failed' from sgi.account_identity_changes where account_id=account);
   assert (select subject=old_id from sgi.accounts where id=account);
 
+  -- O recibo representa o aceite da solicitação. A tela lê a situação vigente da tentativa.
+  assert sgi.account_delivery_command(admin_sid,admin,'change',account,body,command)=response;
+  assert sgi.account_detail_v2(admin_sid,admin,account)#>>'{identity_change,state}'='failed';
+  update sgi.command_receipts set created_at=clock_timestamp()-interval '24 hours'
+    where org_id=company and operation='accounts.change_login' and command_key=command;
+  begin
+    perform sgi.account_delivery_command(admin_sid,admin,'change',account,body,command);
+    raise exception 'Recibo vencido reutilizado';
+  exception when others then assert sqlerrm='STATE_CONFLICT'; end;
+  delete from sgi.command_receipts where org_id=company and operation='accounts.change_login' and command_key=command;
+  begin
+    perform sgi.account_delivery_command(admin_sid,admin,'change',account,body,command);
+    raise exception 'Intenção expurgada foi repetida';
+  exception when others then assert sqlerrm='STATE_CONFLICT'; end;
+  assert (select count(*) from sgi.auth_challenges where account_id=account and purpose='change_login')=1;
+
   -- O destino é ocupado depois que o Admin inicia a segunda tentativa.
   perform sgi.request_identity_change(admin_sid,admin,account,body,gen_random_uuid());
   insert into sgi.employees(id,org_id,unit_id,name) values(alternate,company,unit_a,'Outra pessoa');

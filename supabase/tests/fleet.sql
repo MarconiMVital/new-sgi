@@ -126,6 +126,10 @@ begin
  perform pg_temp.refuse('local','vehicles.document',vehicle,(document-'reference_year')||'{"revision":7}',gen_random_uuid(),'VALIDATION_FAILED');
  perform pg_temp.fleet('local','vehicles.document',vehicle,document||'{"revision":7}',generation_key);
  perform pg_temp.fleet('local','vehicles.document',vehicle,document||'{"revision":7}',generation_key);
+ select sgi.fleet_edit_v2(sid,subject,vehicle) into strict result from operators where n='X' and role_name='local';
+ assert result->'documents'='[]' and jsonb_array_length(result->'document_series')=1;
+ assert (result->'document_series'->0)-array['document_id','name','kind','version','reference_year']='{}';
+ assert result->'document_series'->0->>'version'='1';
  result:=pg_temp.fleet('reader_a','vehicles.get',vehicle,'{}')->'documents';
  assert jsonb_array_length(result)=1 and result->0->>'name'='Certificado' and result->0->>'actor_name'='local';
  series:=(result->0->>'document_id')::uuid; original:=(result->0->>'id')::uuid;

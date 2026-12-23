@@ -23,7 +23,7 @@ declare
   fixture_code text := 'F'||upper(left(replace(create_key::text,'-',''),11));
   admin_email text := subject_id::text||'@sgi.example';
   company uuid; other_company uuid; legacy uuid;
-  delivery_id uuid; first_account uuid; provision_job uuid; unit uuid; employee uuid;
+  stale_job uuid; delivery_id uuid; first_account uuid; provision_job uuid; unit uuid; employee uuid;
   found_company jsonb; create_data jsonb; setup jsonb; saved jsonb;
   revision int; i int; global_count int := 0; page jsonb; page_query jsonb := '{"limit":100}';
 begin
@@ -194,6 +194,34 @@ begin
   perform sgi.platform_command(provider,actor,'setup',legacy,setup,gen_random_uuid());
   assert exists(select from sgi.provisioning where org_id=legacy and headquarters_id=unit and employee_id=employee);
   assert (select count(*) from sgi.employees where org_id=legacy)=1;
+  -- A empresa suspende com o primeiro vínculo pendente. A resposta antiga não finaliza a nova tentativa.
+  select job_id into strict stale_job from sgi.provisioning where org_id=legacy;
+  saved:=sgi.platform_command(provider,actor,'detail',legacy,'{}',null);
+  saved:=sgi.platform_command(provider,actor,'suspend',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  assert not (sgi.platform_setup_status(provider,actor,legacy)->>'retry_allowed')::boolean;
+  saved:=sgi.platform_command(provider,actor,'reactivate',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  assert (sgi.platform_setup_status(provider,actor,legacy)->>'retry_allowed')::boolean;
+  insert into sgi.accounts(org_id,employee_id,subject) values(legacy,employee,subject_id) returning id into first_account;
+  insert into sgi.authority_assignments(org_id,account_id,kind) values(legacy,first_account,'company_admin');
+  saved:=sgi.platform_command(provider,actor,'resume',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  select job_id into strict provision_job from sgi.provisioning where org_id=legacy and generation=2;
+  assert provision_job<>stale_job;
+  perform public.sgi_finish_provision(stale_job,false);
+  perform public.sgi_finish_provision(stale_job,true);
+  assert (select state='pending' from sgi.account_provisions where id=provision_job);
+  perform sgi.platform_command(provider,actor,'resume',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  assert (select count(*) from sgi.account_provisions where org_id=legacy and state='pending')=1;
+  perform public.sgi_finish_provision(provision_job,true);
+  assert (select account_id=first_account and employee_id=employee and headquarters_id=unit and state='complete' from sgi.provisioning where org_id=legacy);
+  assert (select count(*) from sgi.accounts where org_id=legacy)=1;
+  assert (select count(*) from sgi.platform_deliveries where org_id=legacy and kind='first_access')=1;
+  -- Mesmo após criar a conta, uma fila antiga ainda não enviada é recuperável.
+  saved:=sgi.platform_command(provider,actor,'detail',legacy,'{}',null);
+  saved:=sgi.platform_command(provider,actor,'suspend',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  saved:=sgi.platform_command(provider,actor,'reactivate',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  assert (sgi.platform_setup_status(provider,actor,legacy)->>'retry_allowed')::boolean;
+  perform sgi.platform_command(provider,actor,'resume',legacy,jsonb_build_object('revision',saved->'revision'),gen_random_uuid());
+  assert (select generation=3 and state='pending' from sgi.platform_deliveries where org_id=legacy);
   -- Revogar o principal precisa impedir o replay de um cadastro já aceito.
   delete from sgi.platform_principals where subject=actor;
   perform pg_temp.expect_platform_error(format('select sgi.platform_command(%L,%L,%L,null,%L,%L)',

@@ -52,7 +52,10 @@ begin
   perform sgi.claim_allowance_notice(versions,sunday+interval '1 day');
   assert (select state='ineligible' from sgi.deliveries where org_id=t.org and summary_day='2026-02-02');
   update sgi.employees set department_id=(select id from sgi.departments where org_id=t.org and is_finance) where id=fin.emp;
-  perform sgi.enqueue_allowance_summaries(holiday);
+  perform sgi.enqueue_allowance_summaries(holiday+interval '7 minutes');
+  perform sgi.enqueue_allowance_summaries(holiday+interval '3 hours');
+  assert (select generated=1 and started_at=holiday+interval '7 minutes' and failures=0
+    from sgi.allowance_summary_runs where day='2027-01-01');
   assert (select count(*)=1 from sgi.deliveries where org_id=t.org and summary_day='2027-01-01');
   begin
     perform sgi.allowance_command(fin.sid,fin.subject,'allowances.decide',ids[1],
